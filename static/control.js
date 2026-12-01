@@ -22,7 +22,8 @@ const state = {
     sideView: 'hint',     // hint の列に出すもの（hint / preview / hint_by_qwen。出せないものなら先頭。プロジェクトごとにブラウザに覚える）
     thumbZoomed: false,   // サムネイルを 1.5 倍に広げているか（プロジェクトごとにブラウザに覚える）
     qwen: false,          // qwen 版で起動したか（Qwen の列（🤖🔖🔄🎲）と hint_by_qwen を出す）
-    qwenSamples: 0,       // Qwen に渡す見本の数（サーバーの qwen.py の SAMPLE_COUNT。表を読んだときに入れる）
+    qwenSamples: 0,       // Qwen のために選ぶ行の数（サーバーの qwen.py の SAMPLE_COUNT。表を読んだときに入れる）
+    qwenExamples: 0,      // 選んだ行のうち、見本にする行の数（qwen.py の EXAMPLE_COUNT。残りの行からは、よく使う語句を渡す）
     qwenPublic: 0,        // 見本が足りないときに補う、公開の例の数（サーバーの public_samples.SCENES）
     qwenBusy: new Map(),  // Qwen が書いている行の index → 押したボタン（near / mark / overwrite / random）
     thumbBase: null,      // 広げる前のサムネイルの大きさ（px。picture の欄の高さから測る）
@@ -675,11 +676,12 @@ function headHtml() {
     return [
         thumbHeadHtml(),
         '<th title="キャプションのトークン数 / 上限">token</th>',
-        ...(state.qwen ? ['<th class="qwen-head" title="Qwen（ComfyUI）で、その行の空の欄を下書きする。上から ' +
-            `🤖: 上の ${state.qwenSamples} 行を見本に / 🔖: 同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → ` +
+        ...(state.qwen ? ['<th class="qwen-head" title="Qwen（ComfyUI）で、その行の空の欄を下書きする。' +
+            `選んだ ${state.qwenSamples} 行のうち ${state.qwenExamples} 行を見本に、残りの行からよく使う語句を渡す。上から ` +
+            `🤖: 上の ${state.qwenSamples} 行 / 🔖: 同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → ` +
             `単語① → 複数★ → 排他A）を先に、足りなければランダムに ` +
-            `${state.qwenSamples} 行を見本に / 🔄: 🔖 と同じ見本で、入力のある欄も上書き（外れる単語のマークの語句は残す） / ` +
-            `🎲: ほかの行からランダムに ${state.qwenSamples} 行を見本に（見本が足りなければ、公開の例（映画の場面）で補う）">🤖</th>`] : []),
+            `${state.qwenSamples} 行 / 🔄: 🔖 と同じ行で、入力のある欄も上書き（外れる単語のマークの語句は残す） / ` +
+            `🎲: ほかの行からランダムに ${state.qwenSamples} 行（見本が足りなければ、公開の例（映画の場面）で補う）">🤖</th>`] : []),
         '<th>マーク</th>',
         ...state.sections.map(sectionHeadHtml),
         sideHeadHtml(),
@@ -989,20 +991,22 @@ function samplesAbove(index) {
 }
 
 // Qwen の欄（qwen 版だけ）: 上から 🤖 🔖 🔄 🎲。Qwen でその行の空の欄を下書きする（🔄 は入力のある欄も上書き）。
-// 🤖 は上の行、🔖・🔄 は同じマークの行を先に、🎲 はほかの行からランダムに、見本の数（state.qwenSamples）だけ見本に。
-// 見本が足りなければ、足りない分は公開の例（映画の場面）で補う（何行補うかは title）。書いている間は、押した方が ⏳ で、どれも押せない
+// 🤖 は上の行、🔖・🔄 は同じマークの行を先に、🎲 はほかの行からランダムに、選ぶ行の数（state.qwenSamples）だけ選び、
+// そのうち state.qwenExamples 行を見本に、残りの行からよく使う語句を渡す。見本が足りなければ、足りない分は公開の例（映画の場面）で
+// 補う（何行補うかは title）。書いている間は、押した方が ⏳ で、どれも押せない
 function qwenHtml(row) {
     const busy = state.qwenBusy.get(row.index);
     const n = state.qwenSamples;
+    const k = state.qwenExamples;
     const elsewhere = state.rows.filter(isSample).length - (isSample(row) ? 1 : 0);
     const marked = `同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → 単語① → 複数★ → 排他A）を先に、` +
         `足りなければランダムに ${n} 行`;
     const button = (mode, mark, count, source, does = '空の欄を下書きする') => {
         const ready = !row.is_dead && !busy;
-        const added = Math.min(n - count, state.qwenPublic);
-        const short = count < n ? `。キャプションのある行が ${count} 行なので、公開の例（映画の場面）を ${added} 行足す` : '';
+        const added = Math.min(k - count, state.qwenPublic);
+        const short = count < k ? `。キャプションのある行が ${count} 行なので、公開の例（映画の場面）を ${added} 行足す` : '';
         const title = busy === mode ? 'Qwen が書いています' : row.is_dead ? '元の画像がありません'
-            : `Qwen で、この行の${does}（見本は${source}${short}）`;
+            : `Qwen で、この行の${does}（${source}を選び、${k} 行を見本に、残りの行からよく使う語句を渡す${short}）`;
         return `<button type="button" class="qwen-btn" data-mode="${mode}" title="${title}"${ready ? '' : ' disabled'}>` +
             `${busy === mode ? '⏳' : mark}</button>`;
     };
@@ -1235,6 +1239,7 @@ async function refreshTable() {
     state.hasHints = body.data.some(r => r.hint);
     state.tokenLimit = body.token_limit;
     state.qwenSamples = body.qwen_samples;
+    state.qwenExamples = body.qwen_examples;
     state.qwenPublic = body.qwen_public;
     state.templates = body.templates;
     state.fixedSections = body.fixed_sections;

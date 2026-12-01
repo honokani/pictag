@@ -1,13 +1,16 @@
 """Qwen（ComfyUI の TextGenerate）で空の欄を下書きする: 送る文面・答えの分け方・空の欄への入れ方・API"""
+import random
 import re
 
 import pytest
 
 import app as pictag
 from helpers import FakeComfy, make_images
-from qwen import (INSTRUCTIONS, SAMPLE_COUNT, characters_note, clear_drafts, fill_section, keep_word_marks, match_section,
-                  parse_caption, pick_random_samples, pick_samples, pick_tiered_samples, reference_words, skeleton,
-                  system_prompt, user_prompt, written_skeleton)
+from public_samples import SCENES
+from qwen import (CAUTION, INSTRUCTIONS, SAMPLE_COUNT, characters_note, clear_drafts, comfy_graph, fill_section,
+                  frequent_words, keep_word_marks, match_section, parse_caption, pick_random_samples, pick_samples,
+                  pick_tiered_samples, reference_words, skeleton, system_prompt, user_prompt, words_prompt,
+                  written_skeleton)
 
 PICTURE = ["place", "characters", "vibes", "view", "extra"]
 SUBJECT = ["looks", "clothes", "body"]
@@ -23,7 +26,7 @@ def fill_text(text, lines, keys):
 def test_skeleton_lists_keys_without_values_and_shows_keyless_sections_an_example():
     sections = [("picture", PICTURE), ("action", []), ("girl", SUBJECT), ("else", [])]
     assert skeleton(sections) == ("picture:\n  - place:\n  - characters:\n  - vibes:\n  - view:\n  - extra:\n\n"
-                                  "action:\n  - (e.g. boy is sitting.)\n\n"
+                                  "action:\n  - (e.g. girl is running.)\n\n"
                                   "girl:\n  - looks:\n  - clothes:\n  - body:\n\n"
                                   "else:\n  - (e.g. dog: brown fur, sitting)")
 
@@ -34,9 +37,11 @@ def test_skeleton_takes_the_sentence_example():
         "action:\n  - (e.g. boy sits.)\n\nelse:\n  - (e.g. dog: brown fur, sitting)")
 
 
-def test_system_prompt_is_instructions_and_skeleton():
+def test_system_prompt_is_instructions_caution_and_skeleton():
+    # 指示文のあとに、何行かはもう正しく書けているかもしれない、と断ってから、ひな形
     sections = [("girl", SUBJECT)]
-    assert system_prompt(sections) == f"{INSTRUCTIONS}\n\nFormat:\n{skeleton(sections)}"
+    assert CAUTION == "caution: It is possible that some parts (a few lines) have been filled in correctly."
+    assert system_prompt(sections) == f"{INSTRUCTIONS}\n\n{CAUTION}\n\nFormat:\n{skeleton(sections)}"
 
 
 def test_system_prompt_sends_actions_to_action_and_states_to_each_character():
@@ -74,6 +79,66 @@ def test_user_prompt_tells_who_is_in_the_image_right_before_the_request():
         "girl:\n  - looks: smile\n\n"
         f"{note}\n\n"
         "Write the caption for this image.")
+
+
+def test_frequent_words_counts_phrases_of_picture_action_girl_and_guy():
+    # 段落ごとに、カンマで区切った語句を多い順に（同じ数なら、頼む文に近い＝後ろのキャプションのものが先）。
+    # girl A・girl B は girl にまとめ、characters（自動で作る行）と、ほかの段落（dog など）は数えない
+    captions = [
+        "picture:\n  - place: beach, night\n  - characters: 2 girls (girl A, girl B)\n\n"
+        "action:\n  - girl A waves, girl B sits.\n\n"
+        "girl A:\n  - looks: smile\n\ngirl B:\n  - looks: smile, standing\n\ndog:\n  - body: brown fur",
+        "picture:\n  - place: beach\n  - characters: 1 girl + 1 guy\n\naction:\n  - girl A waves\n\n"
+        "girl:\n  - looks: sitting\n\nguy:\n  - looks: standing",
+    ]
+    assert frequent_words(captions) == [("picture", ["beach", "night"]),
+                                        ("action", ["girl A waves", "girl B sits."]),
+                                        ("girl", ["smile", "sitting", "standing"]),
+                                        ("guy", ["standing"])]
+
+
+def test_frequent_words_takes_ten_per_section_and_leaves_out_sections_without_words():
+    assert frequent_words(["girl:\n  - looks: " + ", ".join(f"p{i}" for i in range(12))]) == [
+        ("girl", [f"p{i}" for i in range(10)])]
+    assert frequent_words([]) == []
+
+
+def test_words_prompt_adds_the_frequent_words_after_the_thinking():
+    # 2段目には、1段目の思考に、ほかのキャプションでよく使う語句を足す（表せなければ縛られずに書いてよい、と添える）
+    assert words_prompt("The girl is on a beach.", [("picture", ["beach", "night"]), ("girl", ["smile"])]) == (
+        "The girl is on a beach.\n\n---\n\n"
+        "Words often used in other captions of the same set:\n"
+        "picture: beach, night\n"
+        "girl: smile\n\n"
+        "Use these words when they fit the image. If they cannot express something in the image, "
+        "do not be bound by them and describe it in your own words.")
+
+
+def test_words_prompt_is_the_thinking_alone_without_words():
+    assert words_prompt("The girl is on a beach.", []) == "The girl is on a beach."
+    assert words_prompt("", [("girl", ["smile"])]).startswith("Words often used")  # 思考が空なら語句だけ
+
+
+def test_comfy_graph_thinks_first_then_writes_the_caption_without_thinking():
+    # どちらの段も Qwen3.5 9B（moss_image）にテキストエンコーダーの LoRA を当て、同じ画像とシステムプロンプトを渡す。
+    # 1段目は思考オンで、思考（2つ目の出力）を受け取る。2段目は思考オフで、生成テキスト（1つ目の出力）を受け取る
+    first = comfy_graph("pictag/a.jpg", "ask", "system", thinking=True)
+    second = comfy_graph("pictag/a.jpg", "thought and words", "system", thinking=False)
+    for graph in (first, second):
+        assert graph["clip"] == {"class_type": "CLIPLoader", "inputs": {
+            "clip_name": "qwen3.5_9b_int8_convrot.safetensors", "type": "moss_image", "device": "default"}}
+        assert graph["lora"] == {"class_type": "LoadLoraTextEncoder", "inputs": {
+            "clip": ["clip", 0], "loras.0.lora_name": "te/qwen35-9b-expanding_rank4_fp32.safetensors",
+            "loras.0.strength": 1.0, "loras.0.enabled": True}}
+        assert graph["img"] == {"class_type": "LoadImage", "inputs": {"image": "pictag/a.jpg"}}
+        tg = graph["tg"]["inputs"]
+        assert (tg["clip"], tg["image"], tg["system_prompt"]) == (["lora", 0], ["img", 0], "system")
+        assert (tg["sampling_mode"], tg["use_default_template"], tg["mtp"]) == ("off", True, "auto")
+    assert (first["tg"]["inputs"]["prompt"], second["tg"]["inputs"]["prompt"]) == ("ask", "thought and words")
+    assert (first["tg"]["inputs"]["thinking"], first["tg"]["inputs"]["max_length"]) == (True, 1024)
+    assert (second["tg"]["inputs"]["thinking"], second["tg"]["inputs"]["max_length"]) == (False, 700)
+    assert first["show"] == {"class_type": "PreviewAny", "inputs": {"source": ["tg", 1]}}
+    assert second["show"] == {"class_type": "PreviewAny", "inputs": {"source": ["tg", 0]}}
 
 
 def test_characters_note_names_the_characters_and_the_words_for_them():
@@ -291,16 +356,27 @@ def qwen_api(api, comfy, tmp_path, monkeypatch):
     return api
 
 
-def sample_captions(comfy, call=0):
-    """call 回目に送った見本（並びのまま）。最後の --- の後ろ（その行に書いてあるものと頼む文）は見ない"""
-    prompt = comfy.prompts[call]["prompt"]["tg"]["inputs"]["prompt"]
+def stage(comfy, fill=0, step=1):
+    """fill 回目に押したときの、step 段目の TextGenerate の入力（1回押すと、1段目・2段目の順に2回頼む）"""
+    return comfy.prompts[2 * fill + step - 1]["prompt"]["tg"]["inputs"]
+
+
+def sample_captions(comfy, fill=0):
+    """fill 回目に押したとき、1段目に送った見本（並びのまま）。最後の --- の後ろ（その行に書いてあるものと頼む文）は見ない"""
+    prompt = stage(comfy, fill)["prompt"]
     head = "Example captions of other images in the same set:\n\n"
     return prompt.rsplit("\n\n---\n\n", 1)[0].removeprefix(head).split("\n\n---\n\n")
 
 
-def sample_numbers(comfy, call=0):
+def sample_numbers(comfy, fill=0):
     """送った見本の looks: poseN の N（並びのまま。公開の例には無い）"""
-    return [int(i) for caption in sample_captions(comfy, call) for i in re.findall(r"looks: pose(\d+)", caption)]
+    return [int(i) for caption in sample_captions(comfy, fill) for i in re.findall(r"looks: pose(\d+)", caption)]
+
+
+def word_numbers(comfy, fill=0):
+    """2段目に送った girl の語句 poseN の N（多い順。同じ数なら頼む文に近い行のものが先）"""
+    line = re.search(r"^girl: (.*)$", stage(comfy, fill, 2)["prompt"], re.M)
+    return [int(i) for i in re.findall(r"pose(\d+)", line.group(1))] if line else []
 
 
 def test_qwen_fill_sends_format_samples_and_image_then_fills_empty_keys(qwen_api, comfy, tool):
@@ -318,12 +394,17 @@ def test_qwen_fill_sends_format_samples_and_image_then_fills_empty_keys(qwen_api
     assert res["row"]["edited_at"]  # Qwen の下書きも、その行の書き換えとして数える（📍）
     assert res["row"]["qwen_hint"] == ANSWER  # 表に無い段落（stick figure）も、答えにはそのまま残る
 
-    inputs = comfy.prompts[0]["prompt"]["tg"]["inputs"]
-    assert "girl:\n  - looks:\n  - face:\n  - clothes:\n  - body:" in inputs["system_prompt"]  # face は girl だけ
-    assert "guy:\n  - looks:\n  - clothes:\n  - body:" in inputs["system_prompt"]
-    assert sample_numbers(comfy) == list(range(16))  # 上の 16 行のキャプションが見本（表の並びのまま）
-    assert inputs["max_length"] > 507  # キャプションの上限より長く書ける
+    first, second = stage(comfy), stage(comfy, step=2)
+    assert "girl:\n  - looks:\n  - face:\n  - clothes:\n  - body:" in first["system_prompt"]  # face は girl だけ
+    assert "guy:\n  - looks:\n  - clothes:\n  - body:" in first["system_prompt"]
+    assert second["system_prompt"] == first["system_prompt"]  # 2段目にも同じシステムプロンプト
+    assert sample_numbers(comfy) == [13, 14, 15]  # 選んだ上の 16 行のうち、近い 3 行が見本（表の並びのまま）
+    assert word_numbers(comfy) == [12, 11, 10, 9, 8, 7, 6, 5, 4, 3]  # 残りの 13 行の語句を多い順に 10 個（同じ数なら近い順）
+    assert second["prompt"].startswith(f"{comfy.thinking}\n\n---\n\nWords often used")  # 1段目の思考に語句を足す
+    assert "Words often used" not in first["prompt"] and "Example captions" not in second["prompt"]  # 見本は1段目、語句は2段目だけ
+    assert second["max_length"] > 507  # キャプションの上限より長く書ける
     stem = ASK.removesuffix(".png")
+    assert len(comfy.uploads) == 1  # 画像は1回だけ送る（2段目も同じ画像）
     assert f'filename="proj_{stem}.jpg"'.encode() in comfy.uploads[0] and b"\xff\xd8\xff" in comfy.uploads[0]  # JPEG で送る
     assert (tool.data_work_target / "qwen" / f"{stem}.txt").read_text(encoding="utf-8") == ANSWER
 
@@ -352,7 +433,7 @@ def test_qwen_fill_sends_what_is_written_but_not_the_previous_draft(qwen_api, co
     # 何も書いていなければ今までの文面。書いてあれば、それを入れたひな形も送る（前に Qwen が入れて直していないものは送らない）
     row = qwen_api.row_index(ASK)
     qwen_api.qwen_fill(row)
-    first = comfy.prompts[0]["prompt"]["tg"]["inputs"]["prompt"]
+    first = stage(comfy)["prompt"]
     assert "already written" not in first and "The characters in this image" not in first
     qwen_api.write(row, "looks: standing\nclothes: red dress, hat")  # Qwen の looks はそのまま、clothes だけ直す
     qwen_api.write(row, "view: guy POV", section="picture")  # Qwen の place・view を消して書く
@@ -363,7 +444,8 @@ def test_qwen_fill_sends_what_is_written_but_not_the_previous_draft(qwen_api, co
             "action:\n\n"  # 直していない Qwen の文も送らない
             "girl:\n  - looks:\n  - face:\n  - clothes: red dress, hat\n  - body:\n\n"
             "The characters in this image: 1 girl. Use these words for them: girl, she, her.\n\n"
-            "Write the caption for this image.") in comfy.prompts[1]["prompt"]["tg"]["inputs"]["prompt"]
+            "Write the caption for this image.") in stage(comfy, 1)["prompt"]
+    assert "already written" not in stage(comfy, 1, 2)["prompt"]  # 書いてあるものは1段目だけ
 
 
 @pytest.mark.parametrize("mode", pictag.QWEN_MODES)
@@ -372,18 +454,15 @@ def test_every_qwen_button_sends_what_is_written(qwen_api, comfy, mode):
     row = qwen_api.row_index(ASK)
     qwen_api.write(row, "view: from side, guy POV", section="picture")
     assert qwen_api.qwen_fill(row, mode=mode)["success"]
-    assert "  - view: from side, guy POV\n" in comfy.prompts[0]["prompt"]["tg"]["inputs"]["prompt"]
+    assert "  - view: from side, guy POV\n" in stage(comfy)["prompt"]
 
 
 def test_qwen_sentence_example_follows_the_majority_verb_form(qwen_api, comfy):
-    # ひな形の文の例は、action の文で多い方の動詞の形（文が無い・同じ数なら boy is sitting.）
-    def system(call):
-        return comfy.prompts[call]["prompt"]["tg"]["inputs"]["system_prompt"]
-
+    # ひな形の文の例は、action の文で多い方の動詞の形（文が無い・同じ数なら girl is running.）
     qwen_api.qwen_fill(qwen_api.row_index(ASK))  # 文はまだ無い。答えで action に「girl waves.」（does の形）が入る
-    assert "action:\n  - (e.g. boy is sitting.)" in system(0)
+    assert "action:\n  - (e.g. girl is running.)" in stage(comfy)["system_prompt"]
     qwen_api.qwen_fill(qwen_api.row_index(SPARE))
-    assert "action:\n  - (e.g. boy sits.)" in system(1)
+    assert "action:\n  - (e.g. girl runs.)" in stage(comfy, 1)["system_prompt"]
 
 
 def test_overwrite_replaces_filled_fields_and_keeps_word_mark_words(qwen_api):
@@ -412,54 +491,58 @@ def test_qwen_answer_stays_for_hint_by_qwen_after_reopening(qwen_api):
 
 
 def test_qwen_fill_fills_up_with_public_samples_when_short(qwen_api, comfy):
-    # 見本が 16 に満たなければ、ある分（上の 5 行）と、足りない分を公開の例（映画の場面。10 個まで）から。
-    # 公開の例は頼む文から遠い前の方
-    res = qwen_api.qwen_fill(qwen_api.row_index("r05.png"))
-    assert res["success"] and res["public"] == 10, res
+    # 見本（3 個）に足りなければ、足りない分を公開の例（映画の場面）から。公開の例は頼む文から遠い前の方。
+    # 語句は、見本にしなかった残りの行からだけ（公開の例からは取らない。残りが無ければ、2段目は思考だけ）
+    res = qwen_api.qwen_fill(qwen_api.row_index("r02.png"))  # 上は 2 行
+    assert res["success"] and res["public"] == 1, res
     samples = sample_captions(comfy)
-    assert len(samples) == 15 and all("third-person POV" in s for s in samples[:10])
-    assert sample_numbers(comfy) == [0, 1, 2, 3, 4]
+    assert len(samples) == 3 and "third-person POV" in samples[0]
+    assert sample_numbers(comfy) == [0, 1]
+    assert stage(comfy, step=2)["prompt"] == comfy.thinking
+    res = qwen_api.qwen_fill(qwen_api.row_index("r05.png"))  # 上は 5 行
+    assert res["success"] and res["public"] == 0, res
+    assert (sample_numbers(comfy, 1), word_numbers(comfy, 1)) == ([2, 3, 4], [1, 0])
 
 
 def test_qwen_fill_works_without_any_samples(api, comfy, tmp_path, monkeypatch):
-    # キャプションのある行が1つも無くても、公開の例（10 個）を見本にして押せる（4つのボタンのどれでも）
+    # キャプションのある行が1つも無くても、公開の例（3 個）を見本にして押せる（4つのボタンのどれでも）
     monkeypatch.setitem(pictag.app.config, "QWEN_URL", comfy.url)
     api.load(make_images(tmp_path / "imgs" / "proj", {"a.png": (100, 100)}))
-    for call, mode in enumerate(pictag.QWEN_MODES):
+    for fill, mode in enumerate(pictag.QWEN_MODES):
         res = api.qwen_fill(api.row_index("a.png"), mode=mode)
-        assert res["success"] and res["public"] == 10, res
-        assert len(sample_captions(comfy, call)) == 10
+        assert res["success"] and res["public"] == 3, res
+        assert len(sample_captions(comfy, fill)) == 3
+        assert stage(comfy, fill, 2)["prompt"] == comfy.thinking
 
 
 def test_public_samples_follow_the_majority_verb_form(api, comfy, tmp_path, monkeypatch):
     # 公開の例の action の文（s を省いた現在形）は、プロジェクトで多い方の形に直して渡す（決まらなければ書いてあるまま）
     monkeypatch.setitem(pictag.app.config, "QWEN_URL", comfy.url)
+    monkeypatch.setattr(pictag, "SCENES", {"titanic.png": SCENES["titanic.png"]})  # 見る場面だけにする
     api.load(make_images(tmp_path / "imgs" / "proj", {"a.png": (100, 100)}))
     row = api.row_index("a.png")
-
-    def prompt(call):
-        return comfy.prompts[call]["prompt"]["tg"]["inputs"]["prompt"]
-
     api.qwen_fill(row)  # action の文がまだ無い
-    assert "girl spread arms, guy hold girl's waist from behind" in prompt(0)
+    assert "girl spread arms, guy hold girl's waist from behind" in stage(comfy)["prompt"]
     api.write(row, "girl is sitting.\nguy is standing.", section="action")
     api.qwen_fill(row)
-    assert "girl is spreading arms, guy is holding girl's waist from behind" in prompt(1)
+    assert "girl is spreading arms, guy is holding girl's waist from behind" in stage(comfy, 1)["prompt"]
     api.write(row, "girl sits.", section="action")
     api.qwen_fill(row)
-    assert "girl spreads arms, guy holds girl's waist from behind" in prompt(2)
+    assert "girl spreads arms, guy holds girl's waist from behind" in stage(comfy, 2)["prompt"]
 
 
-def test_qwen_fill_random_takes_samples_from_the_whole_project(qwen_api, comfy):
-    # 🎲: その行と削除済みを除く、キャプションのある行からランダムに 16 個（下の行も）。足りなければ公開の例で補う
+def test_qwen_fill_random_takes_samples_from_the_whole_project(qwen_api, comfy, monkeypatch):
+    # 🎲: その行と削除済みを除く、キャプションのある行からランダムに 16 個（下の行も）。そのうち 3 個が見本、残りから語句
     row = qwen_api.row_index("r05.png")
     res = qwen_api.qwen_fill(row, mode="random")  # ほかの行は r00〜r04・r06〜r15 の 15 行だけ
-    assert res["success"] and res["public"] == 1, res
-    assert sorted(sample_numbers(comfy)) == [*range(5), *range(6, 16)]
+    assert res["success"] and res["public"] == 0, res
+    used = sample_numbers(comfy) + word_numbers(comfy)  # 見本 3 個と、残り 12 行のうち 10 行の語句
+    assert len(set(used)) == 13 and set(used) <= {*range(5), *range(6, 16)}
     qwen_api.write(qwen_api.row_index(SPARE), "looks: pose17")
+    monkeypatch.setattr(random, "sample", lambda population, k: list(population)[:k])  # 選ぶ順を表の並びにする
     res = qwen_api.qwen_fill(row, mode="random")
     assert res["success"] and res["public"] == 0, res
-    assert sorted(sample_numbers(comfy, 1)) == [*range(5), *range(6, 16), 17]  # ほかに 16 行なので全部。その行（5）は入らない
+    assert sample_numbers(comfy, 1) == [14, 15, 17]  # ほかに 16 行なので全部選び、最後の 3 行が見本。その行（5）は入らない
 
 
 def test_qwen_fill_mark_takes_rows_with_the_same_marks_first(qwen_api, comfy):
@@ -474,8 +557,8 @@ def test_qwen_fill_mark_takes_rows_with_the_same_marks_first(qwen_api, comfy):
     res = qwen_api.qwen_fill(ask, mode="mark")
     assert res["success"], res
     used = sample_numbers(comfy)
-    assert len(set(used)) == 16 and 16 not in used
-    assert used[-1] == 3 and sorted(used[-3:-1]) == [1, 2]  # ★ の行が最後、その前に A の行
+    assert used[-1] == 3 and sorted(used[:2]) == [1, 2]  # 見本の 3 個: ★ の行が最後、その前に A の行
+    assert len({*used, *word_numbers(comfy)}) == 13  # 残りの 13 行のうち 10 行の語句
 
 
 @pytest.mark.parametrize("mode", ["mark", "overwrite"])  # 🔄 も 🔖 と同じ見本
@@ -491,14 +574,15 @@ def test_qwen_fill_mark_orders_word_and_many_marks_before_the_one_mark(qwen_api,
     qwen_api.post("/set_mark", {"rows": [index[5], index[6], ask], "mark": 0})  # A
     res = qwen_api.qwen_fill(ask, mode=mode)
     assert res["success"], res
-    used = sample_numbers(comfy)
+    # ほかの行は 16 行なので全部選ぶ。遠い順に並べ直すと段が分かる（語句は近い順に 10 行分まで。いちばん遠い 3 行は入らない）
+    used = word_numbers(comfy)[::-1] + sample_numbers(comfy)
     words_only = {1, 12, 13, 14, 15}
-    assert sorted(used) == list(range(16))  # ほかの行は 16 行なので全部。並びで段が分かる
-    assert set(used[-2:]) == {10, 11}  # 単語と複数の両方
+    assert len(set(used)) == 13 and set(used) <= set(range(16))
+    assert set(used[-2:]) == {10, 11}  # 単語と複数の両方（見本）
     assert {2, 3, 4} <= set(used[-8:-2]) and len(set(used[-8:-2]) & words_only) == 3  # 複数だけ 3 行と、単語だけ 3 行
     assert set(used[-10:-8]) <= words_only  # 単語の残り（複数の残りは無い）
     assert set(used[-12:-10]) == {5, 6}  # 排他
-    assert set(used[:4]) == {0, 7, 8, 9}  # ほかの行
+    assert used[0] in {0, 7, 8, 9}  # ほかの行
 
 
 def test_qwen_fill_rejects_an_unknown_mode(qwen_api, comfy):
