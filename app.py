@@ -18,10 +18,10 @@ from PIL import Image
 from caption_format import parse_line, phrases_of, render_caption, with_line
 from groups import blocked_by, clean_groups, drop_orphan_groups, group_of, label
 from public_samples import SCENES
-from qwen import (DEFAULT_URL, EXAMPLE_COUNT, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES, characters_note, clear_drafts,
-                  fill_section, frequent_words, generate, jpeg_of, keep_word_marks, match_section, parse_caption,
-                  pick_random_samples, pick_samples, pick_tiered_samples, reference_words, system_prompt, user_prompt,
-                  written_skeleton)
+from qwen import (DEFAULT_URL, EXAMPLE_COUNT, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES, WORD_SECTIONS,
+                  characters_note, clear_drafts, fill_section, frequent_words, generate, jpeg_of, keep_word_marks,
+                  match_section, parse_caption, pick_random_samples, pick_samples, pick_tiered_samples, reference_words,
+                  system_prompt, user_prompt, written_skeleton)
 from subjects import (CAMERA_EMOJI, CAMERA_GROUPS, CANDIDATE_GROUPS, OTHERS, TARGETED, base_name, characters_of, display_names,
                       insert_position, name_for_new, pov_choices, pov_names, template_keys)
 from marks import (AUTO, AUTO_COUNT, MANY, ONE, auto_marks_from_file, auto_marks_of, check_number, check_one, many_from_file,
@@ -1282,7 +1282,8 @@ class CaptionTool:
         example = SENTENCE_EXAMPLES.get(target, SENTENCE_EXAMPLE)  # 文の例は、多い方の動詞の形
         answer = generate(url, jpeg_of(self.image_dir / name), f"{self.dir_name}_{Path(name).stem}.jpg",
                           user_prompt(examples, written, note), system_prompt([(s, keys[s]) for s in sections], example),
-                          frequent_words(rest))
+                          frequent_words(rest, {s: template_keys(s, self.shared['templates'], FIXED_SECTIONS)
+                                                for s in WORD_SECTIONS}))
         self.save_qwen_hint(name, answer)
         # 押し直したときは、前に Qwen が入れて、そのあと直していないもの（前の下書き）を消してから入れる
         before = {s: to_text(self.df.at[row_index, s]) for s in sections}
