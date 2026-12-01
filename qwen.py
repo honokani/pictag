@@ -131,30 +131,48 @@ def user_prompt(samples, written='', note=''):
             + f'\n\n---\n\n{written_part}{note_part}Write the caption for this image.')
 
 
-def frequent_words(captions, sections=WORD_SECTIONS, count=WORD_COUNT):
-    """キャプションでよく使う語句を段落ごとに [(段落, [語句])]（多い順に count 個まで。語句の無い段落は除く）
+def frequent_words(captions, keys=None, sections=WORD_SECTIONS, count=WORD_COUNT):
+    """キャプションでよく使う語句を、段落ごと・キーごとに [(段落, [(キー, [語句])])]（キーごとに多い順に count 個まで。
+    語句の無いキーと段落は除く）
 
-    語句はカンマで区切ったもの。同じ数なら、頼む文に近い（後ろの）キャプションのものが先。人物は A, B を除いた名前で
-    まとめ（girl A・girl B → girl）、characters（自動で作るキー）と、sections に無い段落は数えない
+    語句はカンマで区切ったもの。キーの無い語句（action の文など）のキーは ''。キーの並びは keys（段落 → ひな形の
+    確定タグのキー）の順で、ひな形に無いキーはそのあとに、頼む文に近い方から数えた順。同じ数なら、頼む文に近い
+    （後ろの）キャプションのものが先。人物は A, B を除いた名前でまとめ（girl A・girl B → girl）、characters（自動で
+    作るキー）と、sections に無い段落は数えない
     """
-    counts = {section: Counter() for section in sections}
+    keys = keys or {}
+    counts = {section: {} for section in sections}  # 段落 → キー → 語句の数（キーは数えた順）
     for caption in reversed(captions):
         for block, lines in parse_caption(caption):
-            if (counter := counts.get(base_name(block))) is not None:
-                counter.update(phrase for key, phrases in map(parse_line, lines) if key not in AUTO_KEYS
-                               for phrase in phrases)
-    return [(section, [phrase for phrase, _ in counts[section].most_common(count)]) for section in sections
-            if counts[section]]
+            if (by_key := counts.get(base_name(block))) is not None:
+                for key, phrases in map(parse_line, lines):
+                    if key not in AUTO_KEYS:
+                        by_key.setdefault(key, Counter()).update(phrases)
+
+    def groups(section):
+        by_key, template = counts[section], keys.get(section, [])
+        order = [*(key for key in template if key in by_key), *(key for key in by_key if key not in template)]
+        return [(key, [phrase for phrase, _ in by_key[key].most_common(count)]) for key in order if by_key[key]]
+
+    return [(section, found) for section in sections if (found := groups(section))]
 
 
 def words_prompt(thinking, words):
-    """2段目に渡す文: 1段目の思考のあとに、よく使う語句（frequent_words）と、縛られずに書いてよいという断り。
-    語句が無ければ思考だけ"""
+    """2段目に渡す文: 1段目の思考のあとに、よく使う語句（frequent_words）を段落ごと・キーごとに並べ、縛られずに書いて
+    よいという断りを添える。キーの無い語句だけの段落（action の文）は1行。語句が無ければ思考だけ"""
     thinking = thinking.strip()
     if not words:
         return thinking
-    listed = '\n'.join(f'{section}: {", ".join(phrases)}' for section, phrases in words)
-    block = f'{WORDS_INTRO}\n{listed}\n\n{WORDS_NOTE}'
+
+    def line(key, phrases):
+        return f'{key}: {", ".join(phrases)}' if key else ', '.join(phrases)
+
+    def listed(section, groups):
+        if [key for key, _ in groups] == ['']:  # キーの無い語句だけ（action の文）は1行
+            return line(section, groups[0][1])
+        return '\n'.join([f'{section}:', *(f'  {line(*group)}' for group in groups)])
+
+    block = '\n'.join([WORDS_INTRO, *(listed(*section) for section in words)]) + f'\n\n{WORDS_NOTE}'
     return f'{thinking}\n\n---\n\n{block}' if thinking else block
 
 
