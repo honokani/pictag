@@ -24,7 +24,7 @@ from PIL import Image
 
 from caption_format import parse_line, parse_lines, phrases_of, render_line, with_line
 from marks import auto_marks_of, matches_pattern
-from subjects import FEMALE, MALE, OTHERS, base_name
+from subjects import CAMERA_GROUPS, FEMALE, MALE, OTHERS, TARGETED, base_name
 from verbs import PRESENT, PROGRESSIVE
 from words import AUTO_KEYS
 
@@ -65,6 +65,8 @@ KEYLESS_EXAMPLES = {OTHERS: '(e.g. dog: brown fur, sitting)'}
 # 文の例は、プロジェクトの action の文で多い方の動詞の形に合わせる（形が分からない・同じ数なら進行形）
 SENTENCE_EXAMPLES = {PROGRESSIVE: '(e.g. girl is running.)', PRESENT: '(e.g. girl runs.)'}
 SENTENCE_EXAMPLE = SENTENCE_EXAMPLES[PROGRESSIVE]
+# ボタンの組から選ぶ欄（段落, キー）: picture の view。ひな形に組ごとに1つ選ぶよう書き、答えも組ごとに1つに整え、語句は数えない
+VIEW = ('picture', 'view')
 # Qwen がたまに「値が無い」の意味で返す語（人のいない画像の looks: nan、action: none、ごくまれに non presented など）。
 # タグが無いものとして入れない（大文字・小文字、前後の括弧と文末の . は is_tag がそろえてから比べる）
 NO_TAGS = {'none', 'nan', 'non presented', 'nothing', 'n/a', 'not applicable', 'unknown'}
@@ -77,13 +79,28 @@ VAGUE_THINGS = re.compile(rf'no(?: {VAGUE})* (?:element|detail|feature|object|it
 
 # ---- 送る文面 ----
 
-def skeleton(sections, sentence_example=SENTENCE_EXAMPLE):
-    """[(段落, 確定タグのキー)] から、値を書かないひな形を作る。キーの無い段落には書き方の例を添える"""
+def skeleton(sections, sentence_example=SENTENCE_EXAMPLE, view=''):
+    """[(段落, 確定タグのキー)] から、値を書かないひな形を作る。キーの無い段落には書き方の例を添え、picture の view には
+    選び方 view（view_rule。渡したときだけ）を書く"""
+    def line(name, key):
+        return f'  - {key}: {view}' if view and (name, key) == VIEW else f'  - {key}:'
+
     def block(name, keys):
-        lines = [f'  - {key}:' for key in keys] or [f'  - {KEYLESS_EXAMPLES.get(base_name(name), sentence_example)}']
+        lines = [line(name, key) for key in keys] or [f'  - {KEYLESS_EXAMPLES.get(base_name(name), sentence_example)}']
         return '\n'.join([f'{name}:', *lines])
 
     return '\n\n'.join(block(name, keys) for name, keys in sections)
+
+
+def view_groups(povs):
+    """picture の view の組（ボタンと同じ）: 🎥 の向き・高さ・大きさと、👀 の POV（povs: third-person POV と人物ごとの POV）"""
+    return [*CAMERA_GROUPS, list(povs)]
+
+
+def view_rule(groups):
+    """ひな形の view の行に書く選び方: 組ごとに1つ（(one from each group: [a | b], [c | d])）"""
+    listed = ', '.join('[' + ' | '.join(group) + ']' for group in groups)
+    return f'(one from each group: {listed})'
 
 
 def written_skeleton(sections):
@@ -101,9 +118,10 @@ def written_skeleton(sections):
     return '\n\n'.join(block(*section) for section in sections) if any(parse_lines(text) for _, _, text in sections) else ''
 
 
-def system_prompt(sections, sentence_example=SENTENCE_EXAMPLE):
-    """どちらの段にも送るシステムプロンプト: 指示文、断り、ひな形"""
-    return f'{INSTRUCTIONS}\n\n{CAUTION}\n\nFormat:\n{skeleton(sections, sentence_example)}'
+def system_prompt(sections, sentence_example=SENTENCE_EXAMPLE, groups=()):
+    """どちらの段にも送るシステムプロンプト: 指示文、断り、ひな形（picture の view には、組 groups から1つずつ選ぶよう書く）"""
+    view = view_rule(groups) if groups else ''
+    return f'{INSTRUCTIONS}\n\n{CAUTION}\n\nFormat:\n{skeleton(sections, sentence_example, view)}'
 
 
 def reference_words(present):
@@ -138,15 +156,15 @@ def frequent_words(captions, keys=None, sections=WORD_SECTIONS, count=WORD_COUNT
     語句はカンマで区切ったもの。キーの無い語句（action の文など）のキーは ''。キーの並びは keys（段落 → ひな形の
     確定タグのキー）の順で、ひな形に無いキーはそのあとに、頼む文に近い方から数えた順。同じ数なら、頼む文に近い
     （後ろの）キャプションのものが先。人物は A, B を除いた名前でまとめ（girl A・girl B → girl）、characters（自動で
-    作るキー）と、sections に無い段落は数えない
+    作るキー）と、picture の view（ボタンの組から選ばせる）と、sections に無い段落は数えない
     """
     keys = keys or {}
     counts = {section: {} for section in sections}  # 段落 → キー → 語句の数（キーは数えた順）
     for caption in reversed(captions):
         for block, lines in parse_caption(caption):
-            if (by_key := counts.get(base_name(block))) is not None:
+            if (by_key := counts.get(base := base_name(block))) is not None:
                 for key, phrases in map(parse_line, lines):
-                    if key not in AUTO_KEYS:
+                    if key not in AUTO_KEYS and (base, key) != VIEW:
                         by_key.setdefault(key, Counter()).update(phrases)
 
     def groups(section):
@@ -248,6 +266,38 @@ def is_tag(phrase, key=''):
     p = phrase.strip(' .()').lower()
     vague_key = bool(key) and re.fullmatch(rf'no(?: {VAGUE})+ {re.escape(key.lower())}s?', p)
     return not (p in NO_TAGS or VAGUE_THINGS.fullmatch(p) or vague_key)
+
+
+def tidy_view(lines, groups, targeted=TARGETED):
+    """答えの picture の行のうち、view の語句をボタンと同じに整える: 組 groups ごとに最初の1つだけ残し、どの組にも無い
+    語句は捨てる（語句が残らなければ行ごと）。大文字・小文字と、ハイフン・空白の違いは問わず、ボタンの語句の書き方に
+    そろえる。targeted の語句は、後ろの対象も残す（Close up face → close-up face）。ほかの行はそのまま
+    """
+    def plain(phrase):
+        return re.sub(r'[\s-]+', ' ', phrase.strip(' .').lower())
+
+    def choice(phrase):
+        """(組の番号, ボタンの書き方の語句)。どの組にも無ければ None"""
+        p = plain(phrase)
+        for number, group in enumerate(groups):
+            for member in group:
+                m = plain(member)
+                if p == m:
+                    return number, member
+                if member in targeted and p.startswith(f'{m} '):
+                    return number, f'{member}{p[len(m):]}'
+        return None
+
+    def tidy(line):
+        key, phrases = parse_line(line)
+        if key != VIEW[1]:
+            return line
+        chosen = {}  # 組の番号 → 語句（最初の1つ。答えの並びのまま）
+        for number, phrase in filter(None, map(choice, phrases)):
+            chosen.setdefault(number, phrase)
+        return f'{key}: {", ".join(chosen.values())}' if chosen else None
+
+    return [line for line in map(tidy, lines) if line is not None]
 
 
 def is_sentence(line):

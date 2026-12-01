@@ -18,10 +18,10 @@ from PIL import Image
 from caption_format import parse_line, phrases_of, render_caption, with_line
 from groups import blocked_by, clean_groups, drop_orphan_groups, group_of, label
 from public_samples import SCENES
-from qwen import (DEFAULT_URL, EXAMPLE_COUNT, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES, WORD_SECTIONS,
+from qwen import (DEFAULT_URL, EXAMPLE_COUNT, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES, VIEW, WORD_SECTIONS,
                   characters_note, clear_drafts, fill_section, frequent_words, generate, jpeg_of, keep_word_marks,
                   match_section, parse_caption, pick_random_samples, pick_samples, pick_tiered_samples, reference_words,
-                  system_prompt, user_prompt, written_skeleton)
+                  system_prompt, tidy_view, user_prompt, view_groups, written_skeleton)
 from subjects import (CAMERA_EMOJI, CAMERA_GROUPS, CANDIDATE_GROUPS, OTHERS, TARGETED, base_name, characters_of, display_names,
                       insert_position, name_for_new, pov_choices, pov_names, template_keys)
 from marks import (AUTO, AUTO_COUNT, MANY, ONE, auto_marks_from_file, auto_marks_of, check_number, check_one, many_from_file,
@@ -1280,8 +1280,11 @@ class CaptionTool:
         # 送るのは押したときに書いてあるもの。入れるときは答えが来てから読み直す（待つ間に書いたものも残す）
         written, note = self.written_and_note(self.own_texts(row_index, sections, name), sections, keys)
         example = SENTENCE_EXAMPLES.get(target, SENTENCE_EXAMPLE)  # 文の例は、多い方の動詞の形
+        # picture の view は、ボタンと同じ組（🎥 と、👀 はプロジェクトの人物の段落の POV）から1つずつ選ばせ、答えも整える
+        groups = view_groups(choice['phrase'] for choice in pov_choices(pov_names(self.subjects())))
         answer = generate(url, jpeg_of(self.image_dir / name), f"{self.dir_name}_{Path(name).stem}.jpg",
-                          user_prompt(examples, written, note), system_prompt([(s, keys[s]) for s in sections], example),
+                          user_prompt(examples, written, note),
+                          system_prompt([(s, keys[s]) for s in sections], example, groups),
                           frequent_words(rest, {s: template_keys(s, self.shared['templates'], FIXED_SECTIONS)
                                                 for s in WORD_SECTIONS}))
         self.save_qwen_hint(name, answer)
@@ -1295,6 +1298,8 @@ class CaptionTool:
             section = match_section(block, sections, present)
             if section is None:
                 continue
+            if section == VIEW[0]:  # picture の view は、ボタンと同じく組ごとに1つ（どの組にも無い語句は捨てる）
+                lines = tidy_view(lines, groups)
             texts[section], put = fill_section(texts[section], lines, keys[section], overwrite)
             drafted = added.setdefault(section, {'keys': {}, 'sentences': []})
             drafted['keys'].update(put['keys'])
