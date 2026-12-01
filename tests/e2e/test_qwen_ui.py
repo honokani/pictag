@@ -1,4 +1,5 @@
 """qwen 版の画面（Playwright）: 🤖 の列と、右端の列の hint_by_qwen（ComfyUI は偽物）"""
+import random
 import re
 from itertools import pairwise
 
@@ -99,27 +100,32 @@ def test_qwen_column_sits_between_token_and_marks_at_half_the_token_width(page, 
     boxes = [button(page, ASK).bounding_box() for button in (robot, marker, rewriter, dice)]
     for upper, lower in pairwise(boxes):
         assert lower["y"] >= upper["y"] + upper["height"] - 0.5  # 🤖 の下に 🔖、その下に 🔄、その下に 🎲
-    expect(dice(page, LAST)).to_be_enabled()  # ほかの見本は 15 行（足りない 1 行は公開の例）
+    expect(dice(page, LAST)).to_be_enabled()  # ほかのキャプションのある行は 15 行
 
 
 def test_buttons_fill_up_with_public_samples_when_short(page, project, qwen_mode):
-    # 見本が足りなくても押せる。足りない分は公開の例（映画の場面）で補う（title と、押したあとの知らせに出す）
+    # 選んだ 16 行のうち 3 行を見本に、残りの行からよく使う語句を渡す。見本（3 行）が足りなくても押せる。
+    # 足りない分は公開の例（映画の場面）で補う（title と、押したあとの知らせに出す）
     open_project(page)
-    expect(robot(page, "r05.png")).to_be_enabled()  # 上は 5 行
-    expect(robot(page, "r05.png")).to_have_attribute("title", re.compile("公開の例（映画の場面）を 10 行足す"))
+    expect(robot(page, ASK)).to_have_attribute(
+        "title", re.compile("上の 16 行を選び、3 行を見本に、残りの行からよく使う語句を渡す"))
     expect(robot(page, ASK)).not_to_have_attribute("title", re.compile("公開の例"))  # 上に 16 行
-    expect(marker(page, "r05.png")).to_have_attribute("title", re.compile("単語①と複数★の両方"))
-    robot(page, "r05.png").click()
-    expect(page.locator("#status")).to_contain_text("見本のうち 10 行は公開の例")
+    expect(robot(page, "r05.png")).not_to_have_attribute("title", re.compile("公開の例"))  # 上に 5 行あれば足りる
+    expect(robot(page, "r01.png")).to_be_enabled()  # 上は 1 行
+    expect(robot(page, "r01.png")).to_have_attribute("title", re.compile("公開の例（映画の場面）を 2 行足す"))
+    expect(marker(page, "r01.png")).to_have_attribute("title", re.compile("単語①と複数★の両方"))
+    robot(page, "r01.png").click()
+    expect(page.locator("#status")).to_contain_text("見本のうち 2 行は公開の例")
 
 
-def test_dice_fills_with_samples_from_the_whole_project(page, project, qwen_mode, comfy):
+def test_dice_fills_with_samples_from_the_whole_project(page, project, qwen_mode, comfy, monkeypatch):
     project.write(project.row_index(SPARE), "looks: pose17")
     project.save()
+    monkeypatch.setattr(random, "sample", lambda population, k: list(population)[:k])  # 選ぶ順を表の並びにする
     open_project(page)
     dice(page, "r05.png").click()
     expect(row(page, "r05.png").locator('td.cell[data-section="action"] .ln')).to_have_text(["girl waves."])
-    assert "looks: pose17" in comfy.prompts[0]["prompt"]["tg"]["inputs"]["prompt"]  # 下の行も見本に入る
+    assert "looks: pose17" in comfy.prompts[0]["prompt"]["tg"]["inputs"]["prompt"]  # 下の行も選び、見本に入る
 
 
 def test_robot_fills_empty_keys_and_hint_by_qwen_shows_the_answer(page, project, qwen_mode):

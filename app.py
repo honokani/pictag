@@ -18,9 +18,10 @@ from PIL import Image
 from caption_format import parse_line, phrases_of, render_caption, with_line
 from groups import blocked_by, clean_groups, drop_orphan_groups, group_of, label
 from public_samples import SCENES
-from qwen import (DEFAULT_URL, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES, characters_note, clear_drafts, fill_section,
-                  generate, jpeg_of, keep_word_marks, match_section, parse_caption, pick_random_samples, pick_samples,
-                  pick_tiered_samples, reference_words, system_prompt, user_prompt, written_skeleton)
+from qwen import (DEFAULT_URL, EXAMPLE_COUNT, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES, characters_note, clear_drafts,
+                  fill_section, frequent_words, generate, jpeg_of, keep_word_marks, match_section, parse_caption,
+                  pick_random_samples, pick_samples, pick_tiered_samples, reference_words, system_prompt, user_prompt,
+                  written_skeleton)
 from subjects import (CAMERA_EMOJI, CAMERA_GROUPS, CANDIDATE_GROUPS, OTHERS, TARGETED, base_name, characters_of, display_names,
                       insert_position, name_for_new, pov_choices, pov_names, template_keys)
 from marks import (AUTO, AUTO_COUNT, MANY, ONE, auto_marks_from_file, auto_marks_of, check_number, check_one, many_from_file,
@@ -1225,15 +1226,16 @@ class CaptionTool:
         self.qwen_hints[image_name] = text
 
     def qwen_fill(self, row_index, url, mode='near'):
-        """Qwen に下書きさせ、その行の空の欄（値の無いキーと、文の無い段落）に入れる
+        """Qwen に2段で下書きさせ、その行の空の欄（値の無いキーと、文の無い段落）に入れる
 
-        見本は空でないキャプション SAMPLE_COUNT（16）個（削除済みの行は除く）。mode が near（🤖）なら上にある行から近い順に、
+        空でないキャプションの行を SAMPLE_COUNT（16）行選ぶ（削除済みの行は除く）。mode が near（🤖）なら上にある行から近い順に、
         mark（🔖）なら単語と複数のマークの両方を共有する行 → 単語だけ・複数だけを共有する行を同じ数ずつ → 単語の残り →
         複数の残り → 排他のマークが同じ行 → ほかの行の順にランダムに、
-        random（🎲）ならその行のほかの全部の行からランダムに。overwrite（🔄）は mark と同じ見本で、答えにあるキーと文を
-        入力があっても置き換える（外れる単語のマークの語句は足し直す）。どの mode でも、その行に書いてあるもの（前の下書きは
-        除く）を入れたひな形も送る。見本が足りなければ（0 でも）、足りない分を公開の例（public_samples.SCENES）から
-        ランダムに補う。(画面に渡す1行, 入れた段落, 補った公開の例の数) を返す。
+        random（🎲）ならその行のほかの全部の行からランダムに。overwrite（🔄）は mark と同じ行で、答えにあるキーと文を
+        入力があっても置き換える（外れる単語のマークの語句は足し直す）。選んだ行のうち、頼む文に近い EXAMPLE_COUNT（3）行を
+        1段目の見本に、残りの行でよく使う語句を2段目に渡す。どの mode でも、その行に書いてあるもの（前の下書きは除く）を
+        入れたひな形も1段目に送る。見本が足りなければ（0 でも）、足りない分を公開の例（public_samples.SCENES）から
+        ランダムに補う（公開の例からは語句を数えない）。(画面に渡す1行, 入れた段落, 補った公開の例の数) を返す。
         行・画像の問題は ValueError、ComfyUI の問題は OSError（繋がらない・時間切れ）か RuntimeError（実行の失敗）
         """
         if mode not in QWEN_MODES:
@@ -1247,12 +1249,12 @@ class CaptionTool:
         if to_flag(records[position]['is_dead']) or not (self.image_dir / name).is_file():
             raise ValueError(f'{name} は元の画像がありません')
         if mode == 'near':
-            samples = pick_samples([self.caption_of(r, sections) for r in records[:position] if not to_flag(r['is_dead'])])
+            picked = pick_samples([self.caption_of(r, sections) for r in records[:position] if not to_flag(r['is_dead'])])
         else:
             others = [(i, r) for i, r in enumerate(records) if i != position and not to_flag(r['is_dead'])]
             captions = [(i, self.caption_of(r, sections)) for i, r in others]
             if mode == 'random':
-                samples = pick_random_samples([caption for _, caption in captions])
+                picked = pick_random_samples([caption for _, caption in captions])
             else:  # mark・overwrite
                 def marks_of(r):
                     words = set(auto_marks_of({s: to_text(r[s]) for s in sections}, self.auto_marks))
@@ -1267,17 +1269,20 @@ class CaptionTool:
                 multi = {i for i, _ in captions if many & marks[i][2]}  # 複数のマークを共有する行
                 same = {i for i, _ in captions if one and marks[i][1] == one}  # 排他のマークが同じ行
                 # 単語と複数の両方 → 単語だけ・複数だけを同じ数ずつ → 単語の残り → 複数の残り → 排他 → ほかの行
-                samples = pick_tiered_samples([[rows_in(word & multi)], [rows_in(word - multi), rows_in(multi - word)],
-                                               [rows_in(word)], [rows_in(multi)], [rows_in(same)], [captions]])
+                picked = pick_tiered_samples([[rows_in(word & multi)], [rows_in(word - multi), rows_in(multi - word)],
+                                              [rows_in(word)], [rows_in(multi)], [rows_in(same)], [captions]])
+        # 選んだ行は、頼む文に近いものほど後ろ。後ろの EXAMPLE_COUNT 行が見本、残りの行から語句を数える
+        examples, rest = picked[-EXAMPLE_COUNT:], picked[:-EXAMPLE_COUNT]
         target = self.verb_target()  # action の文で多い方の動詞の形（文の例と、公開の例の文に使う）
-        public = self.public_captions(SAMPLE_COUNT - len(samples), target)  # 足りない分（頼む文から遠い前の方に置く）
-        samples = [*public, *samples]
+        public = self.public_captions(EXAMPLE_COUNT - len(examples), target)  # 足りない分（頼む文から遠い前の方に置く）
+        examples = [*public, *examples]
         keys = {s: template_keys(s, self.shared['templates'], FIXED_SECTIONS) for s in sections}
         # 送るのは押したときに書いてあるもの。入れるときは答えが来てから読み直す（待つ間に書いたものも残す）
         written, note = self.written_and_note(self.own_texts(row_index, sections, name), sections, keys)
         example = SENTENCE_EXAMPLES.get(target, SENTENCE_EXAMPLE)  # 文の例は、多い方の動詞の形
         answer = generate(url, jpeg_of(self.image_dir / name), f"{self.dir_name}_{Path(name).stem}.jpg",
-                          user_prompt(samples, written, note), system_prompt([(s, keys[s]) for s in sections], example))
+                          user_prompt(examples, written, note), system_prompt([(s, keys[s]) for s in sections], example),
+                          frequent_words(rest))
         self.save_qwen_hint(name, answer)
         # 押し直したときは、前に Qwen が入れて、そのあと直していないもの（前の下書き）を消してから入れる
         before = {s: to_text(self.df.at[row_index, s]) for s in sections}
@@ -1501,7 +1506,7 @@ def get_table_data():
               'view_choices': {'camera': CAMERA_GROUPS, 'camera_emoji': CAMERA_EMOJI, 'targeted': TARGETED,
                                'pov': pov_choices(pov_names(caption_tool.subjects()))},
               'mark_choices': {'one': ONE, 'many': MANY, 'auto': AUTO}, 'auto_marks': caption_tool.auto_marks,
-              'qwen': bool(app.config.get('QWEN_URL')), 'qwen_samples': SAMPLE_COUNT,
+              'qwen': bool(app.config.get('QWEN_URL')), 'qwen_samples': SAMPLE_COUNT, 'qwen_examples': EXAMPLE_COUNT,
               'qwen_public': len(SCENES)}
     if 'サムネイル' not in df.columns:
         return jsonify({'sections': [], 'data': [], **common})

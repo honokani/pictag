@@ -63,13 +63,14 @@ def copy_legacy_fixture(kind, base_dir):
 
 
 class FakeComfy:
-    """ComfyUI の代わり（/upload/image・/prompt・/history だけ）。受け取ったものを覚え、answer を答える
+    """ComfyUI の代わり（/upload/image・/prompt・/history だけ）。受け取ったものを覚え、
+    思考オンの頼み（1段目）には thinking を、思考オフの頼み（2段目）には answer を答える
 
     status を success 以外にすると、実行に失敗したことにする
     """
 
-    def __init__(self, answer=""):
-        self.answer, self.status = answer, "success"
+    def __init__(self, answer="", thinking="The girl stands on a hill and waves."):
+        self.answer, self.thinking, self.status = answer, thinking, "success"
         self.uploads, self.prompts = [], []  # 受け取った画像（multipart のまま）と、送られたノードのつながり
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self.handler())
         self.url = f"http://127.0.0.1:{self.server.server_port}"
@@ -106,9 +107,11 @@ class FakeComfy:
 
             def do_GET(self):
                 prompt_id = self.path.rsplit("/", 1)[-1]
+                thinks = fake.prompts[int(prompt_id.removeprefix("p")) - 1]["prompt"]["tg"]["inputs"]["thinking"]
                 status = {"completed": True, "status_str": fake.status,
                           "messages": [["execution_error", {"exception_message": "out of memory"}]]}
-                self.reply({prompt_id: {"status": status, "outputs": {"show": {"text": [fake.answer]}}}})
+                text = fake.thinking if thinks else fake.answer
+                self.reply({prompt_id: {"status": status, "outputs": {"show": {"text": [text]}}}})
 
         return Handler
 
