@@ -1,9 +1,12 @@
-"""Qwen（ComfyUI の TextGenerate。Krea2 のテキストエンコーダーと同じ Qwen3-VL-4B）で、空の欄を下書きする
+"""Qwen（ComfyUI の TextGenerate。Qwen3.5 9B に、テキストエンコーダーの LoRA を当てる）で、空の欄を下書きする
 
-- 送るもの: システムプロンプト（指示文と、段落・確定タグの空のひな形）、その行の画像、
-  見本（キャプション 16 個。🤖 は上にある行から近い順、🔖・🔄 は同じマークの行を先にランダム、🎲 はほかの行からランダム。
-  足りなければ、足りない分を公開の例（public_samples.SCENES）で補う）、
+- 2段で頼む。1段目は思考オンで考えさせ、その思考を2段目（思考オフ）に渡してキャプションを書かせる。
+  どちらの段にも、同じシステムプロンプト（指示文と、段落・確定タグの空のひな形）と、その行の画像を送る
+- 行の選び方: キャプションのある行を 16 行（🤖 は上にある行から近い順、🔖・🔄 は同じマークの行を先にランダム、
+  🎲 はほかの行からランダム）。そのうち頼む文にいちばん近い 3 行を見本に、残りの行からよく使う語句を数える
+- 1段目に送るもの: 見本（キャプション 3 個。足りなければ、足りない分を公開の例（public_samples.SCENES）で補う）と、
   その行に書いてあるもの（前に Qwen が入れて、そのあと直していない下書きは除く）を入れたひな形（何か書いてあるときだけ）
+- 2段目に送るもの: 1段目の思考と、残りの行でよく使う語句（picture・action・girl・guy ごとに多い順に 10 個まで）
 - 答えのキャプションを段落と行に分け、値の無いキーと、文の無い段落にだけ入れる（書いてあるものは変えない）。
   🔄 は答えにあるキーと文を、書いてあっても置き換える（外れる単語のマークの語句は残す）
 - ComfyUI の呼び方は pj_loratrain（loratrain/backends.py）と同じ。ComfyUI の起動・停止はしない（起動しておいたものに乗るだけ）
@@ -15,6 +18,7 @@ import re
 import time
 import urllib.request
 import uuid
+from collections import Counter
 
 from PIL import Image
 
@@ -25,12 +29,19 @@ from verbs import PRESENT, PROGRESSIVE
 from words import AUTO_KEYS
 
 DEFAULT_URL = 'http://127.0.0.1:8189'
-CLIP = 'qwen3vl_4b_fp8_scaled.safetensors'  # Krea2 のテキストエンコーダー
-SAMPLE_COUNT = 16   # 見本の数（空でないキャプション。10 個で約 4,700 トークンだった）
-MAX_LENGTH = 700    # 答えの長さの上限（トークン。キャプションの上限 507 に余裕を足す）
+CLIP = 'qwen3.5_9b_int8_convrot.safetensors'  # Qwen3.5 9B
+CLIP_TYPE = 'moss_image'  # CLIPLoader の type
+TE_LORA = 'te/qwen35-9b-expanding_rank4_fp32.safetensors'  # テキストエンコーダーに当てる LoRA
+TE_LORA_STRENGTH = 1.0
+SAMPLE_COUNT = 16   # 選ぶ行の数（空でないキャプション）。頼む文に近い EXAMPLE_COUNT 行が見本、残りの行から語句を数える
+EXAMPLE_COUNT = 3   # 1段目に渡す見本の数
+WORD_SECTIONS = ['picture', 'action', 'girl', 'guy']  # 語句を数える段落（人物は A, B を除いた名前でまとめる）
+WORD_COUNT = 10     # 段落ごとに2段目に渡す語句の数（多い順）
+THINK_LENGTH = 512  # 1段目（思考）の長さの上限（トークン）
+MAX_LENGTH = 700    # 2段目（答え）の長さの上限（トークン。キャプションの上限 507 に余裕を足す）
 IMAGE_SIDE = 1024   # 送る画像の長辺（画像のトークン数を抑える）
 UPLOAD_FOLDER = 'pictag'  # ComfyUI の input/ の下に置く（同じ画像は上書きする）
-TIMEOUT = 300       # 答えを待つ時間（秒）
+TIMEOUT = 300       # 答えを待つ時間（秒。段ごと）
 
 INSTRUCTIONS = ("You write training captions for an image generation model. Describe the image in exactly this structured "
                 "format, with short comma-separated English phrases as values (lines without a key are one short sentence). "
@@ -38,6 +49,12 @@ INSTRUCTIONS = ("You write training captions for an image generation model. Desc
                 "Expressions, gaze, appearance and clothing belong to each character's section, never to action. "
                 "Match the vocabulary and level of detail of the example captions. Leave out sections and keys that do not "
                 "apply. Output only the caption.")
+# 指示文のあとに置く断り（何行かは、もう正しく書けているかもしれない）
+CAUTION = 'caution: It is possible that some parts (a few lines) have been filled in correctly.'
+# 2段目で、1段目の思考のあとに足す、よく使う語句の一覧の頭と、表せなければ縛られずに書いてよいという断り
+WORDS_INTRO = 'Words often used in other captions of the same set:'
+WORDS_NOTE = ('Use these words when they fit the image. If they cannot express something in the image, '
+              'do not be bound by them and describe it in your own words.')
 # その行に書いてあるもの（written_skeleton）を送るときの頼み方
 WRITTEN_INTRO = ("Part of the caption for this image is already written. Keep what is written as it is, and fill in the empty "
                  "parts by looking at the image:")
@@ -46,7 +63,7 @@ CHARACTERS_NOTE = 'The characters in this image: {characters}. Use these words f
 # キーの無い段落に添える書き方の例（else は物ごとにキーで書く。ほかは短い文）
 KEYLESS_EXAMPLES = {OTHERS: '(e.g. dog: brown fur, sitting)'}
 # 文の例は、プロジェクトの action の文で多い方の動詞の形に合わせる（形が分からない・同じ数なら進行形）
-SENTENCE_EXAMPLES = {PROGRESSIVE: '(e.g. boy is sitting.)', PRESENT: '(e.g. boy sits.)'}
+SENTENCE_EXAMPLES = {PROGRESSIVE: '(e.g. girl is running.)', PRESENT: '(e.g. girl runs.)'}
 SENTENCE_EXAMPLE = SENTENCE_EXAMPLES[PROGRESSIVE]
 # Qwen がたまに「値が無い」の意味で返す語（人のいない画像の looks: nan、action: none、ごくまれに non presented など）。
 # タグが無いものとして入れない（大文字・小文字、前後の括弧と文末の . は is_tag がそろえてから比べる）
@@ -85,7 +102,8 @@ def written_skeleton(sections):
 
 
 def system_prompt(sections, sentence_example=SENTENCE_EXAMPLE):
-    return f'{INSTRUCTIONS}\n\nFormat:\n{skeleton(sections, sentence_example)}'
+    """どちらの段にも送るシステムプロンプト: 指示文、断り、ひな形"""
+    return f'{INSTRUCTIONS}\n\n{CAUTION}\n\nFormat:\n{skeleton(sections, sentence_example)}'
 
 
 def reference_words(present):
@@ -111,6 +129,33 @@ def user_prompt(samples, written='', note=''):
     note_part = f'{note}\n\n' if note else ''
     return ('Example captions of other images in the same set:\n\n' + '\n\n---\n\n'.join(samples)
             + f'\n\n---\n\n{written_part}{note_part}Write the caption for this image.')
+
+
+def frequent_words(captions, sections=WORD_SECTIONS, count=WORD_COUNT):
+    """キャプションでよく使う語句を段落ごとに [(段落, [語句])]（多い順に count 個まで。語句の無い段落は除く）
+
+    語句はカンマで区切ったもの。同じ数なら、頼む文に近い（後ろの）キャプションのものが先。人物は A, B を除いた名前で
+    まとめ（girl A・girl B → girl）、characters（自動で作るキー）と、sections に無い段落は数えない
+    """
+    counts = {section: Counter() for section in sections}
+    for caption in reversed(captions):
+        for block, lines in parse_caption(caption):
+            if (counter := counts.get(base_name(block))) is not None:
+                counter.update(phrase for key, phrases in map(parse_line, lines) if key not in AUTO_KEYS
+                               for phrase in phrases)
+    return [(section, [phrase for phrase, _ in counts[section].most_common(count)]) for section in sections
+            if counts[section]]
+
+
+def words_prompt(thinking, words):
+    """2段目に渡す文: 1段目の思考のあとに、よく使う語句（frequent_words）と、縛られずに書いてよいという断り。
+    語句が無ければ思考だけ"""
+    thinking = thinking.strip()
+    if not words:
+        return thinking
+    listed = '\n'.join(f'{section}: {", ".join(phrases)}' for section, phrases in words)
+    block = f'{WORDS_INTRO}\n{listed}\n\n{WORDS_NOTE}'
+    return f'{thinking}\n\n---\n\n{block}' if thinking else block
 
 
 def pick_samples(captions_above, count=SAMPLE_COUNT):
@@ -302,22 +347,35 @@ def upload(url, image, name):
     return f"{saved['subfolder']}/{saved['name']}" if saved.get('subfolder') else saved['name']
 
 
-def comfy_graph(image_name, prompt, system):
-    """ComfyUI に送るノードのつながり: Qwen を読む → 画像を読む → 文章を作る → 受け取る"""
+def comfy_graph(image_name, prompt, system, thinking):
+    """ComfyUI に送るノードのつながり: Qwen を読む → LoRA を当てる → 画像を読む → 文章を作る → 受け取る
+
+    thinking が True なら1段目（思考オンで、思考を受け取る）、False なら2段目（思考オフで、生成テキストを受け取る）
+    """
     def node(class_type, **inputs):
         return {'class_type': class_type, 'inputs': inputs}
 
-    return {'clip': node('CLIPLoader', clip_name=CLIP, type='krea2', device='default'),
+    lora = {'loras.0.lora_name': TE_LORA, 'loras.0.strength': TE_LORA_STRENGTH, 'loras.0.enabled': True}
+    return {'clip': node('CLIPLoader', clip_name=CLIP, type=CLIP_TYPE, device='default'),
+            'lora': node('LoadLoraTextEncoder', clip=['clip', 0], **lora),
             'img': node('LoadImage', image=image_name),
-            'tg': node('TextGenerate', clip=['clip', 0], prompt=prompt, max_length=MAX_LENGTH, sampling_mode='off',
-                       image=['img', 0], thinking=False, use_default_template=True, system_prompt=system),
-            'show': node('PreviewAny', source=['tg', 0])}
+            'tg': node('TextGenerate', clip=['lora', 0], prompt=prompt, max_length=THINK_LENGTH if thinking else MAX_LENGTH,
+                       sampling_mode='off', image=['img', 0], thinking=thinking, use_default_template=True,
+                       system_prompt=system, mtp='auto'),
+            'show': node('PreviewAny', source=['tg', 1 if thinking else 0])}
 
 
-def generate(url, image, name, prompt, system, timeout=TIMEOUT):
-    """画像を送って Qwen に書かせ、答えの文面を返す（失敗は RuntimeError、時間切れは TimeoutError）"""
+def generate(url, image, name, prompt, system, words=(), timeout=TIMEOUT):
+    """画像を送って Qwen に2段で書かせ、答えの文面を返す: 1段目（思考オン）に prompt を、2段目（思考オフ）に
+    1段目の思考と、よく使う語句（words）を渡す（失敗は RuntimeError、時間切れは TimeoutError。どちらも段ごと）"""
     image_name = upload(url, image, name)
-    prompt_id = http_json(f'{url}/prompt', {'prompt': comfy_graph(image_name, prompt, system)})['prompt_id']
+    thinking = run(url, comfy_graph(image_name, prompt, system, thinking=True), timeout)
+    return run(url, comfy_graph(image_name, words_prompt(thinking, words), system, thinking=False), timeout)
+
+
+def run(url, graph, timeout=TIMEOUT):
+    """ノードのつながりを ComfyUI で実行し、受け取った文面を返す（失敗は RuntimeError、時間切れは TimeoutError）"""
+    prompt_id = http_json(f'{url}/prompt', {'prompt': graph})['prompt_id']
     deadline = time.time() + timeout
     while time.time() < deadline:
         entry = http_json(f'{url}/history/{prompt_id}').get(prompt_id)
