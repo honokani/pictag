@@ -81,42 +81,62 @@ def test_user_prompt_tells_who_is_in_the_image_right_before_the_request():
         "Write the caption for this image.")
 
 
-def test_frequent_words_counts_phrases_of_picture_action_girl_and_guy():
-    # 段落ごとに、カンマで区切った語句を多い順に（同じ数なら、頼む文に近い＝後ろのキャプションのものが先）。
-    # girl A・girl B は girl にまとめ、characters（自動で作る行）と、ほかの段落（dog など）は数えない
+def test_frequent_words_counts_phrases_of_picture_action_girl_and_guy_by_key():
+    # 段落ごと・キーごとに、カンマで区切った語句を多い順に（同じ数なら、頼む文に近い＝後ろのキャプションのものが先）。
+    # キーの無い文（action）のキーは ''。girl A・girl B は girl にまとめ、characters（自動で作る行）と、
+    # ほかの段落（dog など）は数えない
     captions = [
         "picture:\n  - place: beach, night\n  - characters: 2 girls (girl A, girl B)\n\n"
         "action:\n  - girl A waves, girl B sits.\n\n"
-        "girl A:\n  - looks: smile\n\ngirl B:\n  - looks: smile, standing\n\ndog:\n  - body: brown fur",
+        "girl A:\n  - looks: smile\n\ngirl B:\n  - looks: smile, standing\n  - clothes: red dress\n\n"
+        "dog:\n  - body: brown fur",
         "picture:\n  - place: beach\n  - characters: 1 girl + 1 guy\n\naction:\n  - girl A waves\n\n"
         "girl:\n  - looks: sitting\n\nguy:\n  - looks: standing",
     ]
-    assert frequent_words(captions) == [("picture", ["beach", "night"]),
-                                        ("action", ["girl A waves", "girl B sits."]),
-                                        ("girl", ["smile", "sitting", "standing"]),
-                                        ("guy", ["standing"])]
+    assert frequent_words(captions) == [("picture", [("place", ["beach", "night"])]),
+                                        ("action", [("", ["girl A waves", "girl B sits."])]),
+                                        ("girl", [("looks", ["smile", "sitting", "standing"]), ("clothes", ["red dress"])]),
+                                        ("guy", [("looks", ["standing"])])]
 
 
-def test_frequent_words_takes_ten_per_section_and_leaves_out_sections_without_words():
-    assert frequent_words(["girl:\n  - looks: " + ", ".join(f"p{i}" for i in range(12))]) == [
-        ("girl", [f"p{i}" for i in range(10)])]
+def test_frequent_words_orders_keys_as_the_template_then_the_other_keys():
+    # キーはひな形（確定タグのキー）の順。ひな形に無いキーはそのあとに、頼む文に近い方から数えた順
+    captions = ["girl:\n  - hat: red cap\n  - body: long hair",
+                "girl:\n  - clothes: dress\n  - looks: smile, sitting"]
+    template = {"girl": ["looks", "face", "clothes", "body"]}
+    assert frequent_words(captions, template) == [
+        ("girl", [("looks", ["smile", "sitting"]), ("clothes", ["dress"]), ("body", ["long hair"]), ("hat", ["red cap"])])]
+    assert frequent_words(captions) == [  # ひな形が無ければ、数えた順
+        ("girl", [("clothes", ["dress"]), ("looks", ["smile", "sitting"]), ("hat", ["red cap"]), ("body", ["long hair"])])]
+
+
+def test_frequent_words_takes_ten_per_key_and_leaves_out_keys_and_sections_without_words():
+    caption = ("girl:\n  - looks: " + ", ".join(f"p{i}" for i in range(12)) + "\n  - face:\n  - body: "
+               + ", ".join(f"b{i}" for i in range(12)))
+    assert frequent_words([caption], {"girl": ["looks", "face", "clothes", "body"]}) == [
+        ("girl", [("looks", [f"p{i}" for i in range(10)]), ("body", [f"b{i}" for i in range(10)])])]
     assert frequent_words([]) == []
 
 
-def test_words_prompt_adds_the_frequent_words_after_the_thinking():
-    # 2段目には、1段目の思考に、ほかのキャプションでよく使う語句を足す（表せなければ縛られずに書いてよい、と添える）
-    assert words_prompt("The girl is on a beach.", [("picture", ["beach", "night"]), ("girl", ["smile"])]) == (
+def test_words_prompt_adds_the_frequent_words_by_key_after_the_thinking():
+    # 2段目には、1段目の思考に、ほかのキャプションでよく使う語句をキーごとに足す（キーの無い語句だけの段落は1行。
+    # 表せなければ縛られずに書いてよい、と添える）
+    words = [("picture", [("place", ["beach", "night"]), ("view", ["from side"])]),
+             ("action", [("", ["girl waves", "guy sits."])]),
+             ("girl", [("looks", ["smile"]), ("", ["girl is tall."])])]
+    assert words_prompt("The girl is on a beach.", words) == (
         "The girl is on a beach.\n\n---\n\n"
         "Words often used in other captions of the same set:\n"
-        "picture: beach, night\n"
-        "girl: smile\n\n"
+        "picture:\n  place: beach, night\n  view: from side\n"
+        "action: girl waves, guy sits.\n"
+        "girl:\n  looks: smile\n  girl is tall.\n\n"
         "Use these words when they fit the image. If they cannot express something in the image, "
         "do not be bound by them and describe it in your own words.")
 
 
 def test_words_prompt_is_the_thinking_alone_without_words():
     assert words_prompt("The girl is on a beach.", []) == "The girl is on a beach."
-    assert words_prompt("", [("girl", ["smile"])]).startswith("Words often used")  # 思考が空なら語句だけ
+    assert words_prompt("", [("girl", [("looks", ["smile"])])]).startswith("Words often used")  # 思考が空なら語句だけ
 
 
 def test_comfy_graph_thinks_first_then_writes_the_caption_without_thinking():
@@ -374,8 +394,8 @@ def sample_numbers(comfy, fill=0):
 
 
 def word_numbers(comfy, fill=0):
-    """2段目に送った girl の語句 poseN の N（多い順。同じ数なら頼む文に近い行のものが先）"""
-    line = re.search(r"^girl: (.*)$", stage(comfy, fill, 2)["prompt"], re.M)
+    """2段目に送った girl の looks の語句 poseN の N（多い順。同じ数なら頼む文に近い行のものが先）"""
+    line = re.search(r"^girl:\n  looks: (.*)$", stage(comfy, fill, 2)["prompt"], re.M)
     return [int(i) for i in re.findall(r"pose(\d+)", line.group(1))] if line else []
 
 
@@ -407,6 +427,16 @@ def test_qwen_fill_sends_format_samples_and_image_then_fills_empty_keys(qwen_api
     assert len(comfy.uploads) == 1  # 画像は1回だけ送る（2段目も同じ画像）
     assert f'filename="proj_{stem}.jpg"'.encode() in comfy.uploads[0] and b"\xff\xd8\xff" in comfy.uploads[0]  # JPEG で送る
     assert (tool.data_work_target / "qwen" / f"{stem}.txt").read_text(encoding="utf-8") == ANSWER
+
+
+def test_qwen_fill_lists_the_words_of_each_key_in_the_template_order(qwen_api, comfy):
+    # 2段目の語句は、段落ごと・キーごとに多い順で 10 個まで。キーは書いた順ではなく、ひな形（確定タグのキー）の順
+    for i in range(SAMPLE_COUNT):
+        qwen_api.write(qwen_api.row_index(f"r{i:02}.png"), f"body: hair{i}\nlooks: pose{i}")
+    assert qwen_api.qwen_fill(qwen_api.row_index(ASK))["success"]
+    poses = ", ".join(f"pose{i}" for i in range(12, 2, -1))  # 残りの 13 行のうち、近い 10 行
+    hairs = ", ".join(f"hair{i}" for i in range(12, 2, -1))
+    assert f"girl:\n  looks: {poses}\n  body: {hairs}\n" in stage(comfy, step=2)["prompt"]
 
 
 ANSWER2 = ("picture:\n  - place: beach\n\naction:\n  - girl runs.\n\n"
