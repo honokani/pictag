@@ -9,8 +9,8 @@ from helpers import FakeComfy, make_images
 from public_samples import SCENES
 from qwen import (CAUTION, INSTRUCTIONS, SAMPLE_COUNT, characters_note, clear_drafts, comfy_graph, fill_section,
                   frequent_words, keep_word_marks, match_section, parse_caption, pick_random_samples, pick_samples,
-                  pick_tiered_samples, reference_words, skeleton, system_prompt, user_prompt, words_prompt,
-                  written_skeleton)
+                  pick_tiered_samples, reference_words, skeleton, system_prompt, tidy_view, user_prompt, view_groups,
+                  view_rule, words_prompt, written_skeleton)
 
 PICTURE = ["place", "characters", "vibes", "view", "extra"]
 SUBJECT = ["looks", "clothes", "body"]
@@ -35,6 +35,26 @@ def test_skeleton_takes_the_sentence_example():
     # 文の例は、プロジェクトで多い方の動詞の形に合わせて渡せる（else の例は変わらない）
     assert skeleton([("action", []), ("else", [])], "(e.g. boy sits.)") == (
         "action:\n  - (e.g. boy sits.)\n\nelse:\n  - (e.g. dog: brown fur, sitting)")
+
+
+def test_skeleton_writes_how_to_choose_on_the_view_of_picture_only():
+    # picture の view にだけ、選び方を書く（ほかの段落の view には書かない）
+    assert skeleton([("picture", ["place", "view"]), ("girl", ["view"])], view="(rule)") == (
+        "picture:\n  - place:\n  - view: (rule)\n\ngirl:\n  - view:")
+
+
+def test_view_rule_asks_one_from_each_camera_group_and_the_povs():
+    # ボタンと同じ組: 🎥 の向き・高さ・大きさと、👀 の POV（third-person と人物ごと）から1つずつ
+    groups = view_groups(["third-person POV", "girl POV", "guy POV"])
+    assert view_rule(groups) == ("(one from each group: [from front | from side | from behind], "
+                                 "[from above | eye level | from below], [close-up | portrait | medium shot | long shot], "
+                                 "[third-person POV | girl POV | guy POV])")
+
+
+def test_system_prompt_writes_the_view_rule_when_given_the_groups():
+    groups = view_groups(["third-person POV", "girl POV"])
+    assert f"  - view: {view_rule(groups)}\n" in system_prompt([("picture", PICTURE)], groups=groups)
+    assert "  - view:\n" in system_prompt([("picture", PICTURE)])  # 組を渡さなければ、値の無いキーのまま
 
 
 def test_system_prompt_is_instructions_caution_and_skeleton():
@@ -116,6 +136,12 @@ def test_frequent_words_takes_ten_per_key_and_leaves_out_keys_and_sections_witho
     assert frequent_words([caption], {"girl": ["looks", "face", "clothes", "body"]}) == [
         ("girl", [("looks", [f"p{i}" for i in range(10)]), ("body", [f"b{i}" for i in range(10)])])]
     assert frequent_words([]) == []
+
+
+def test_frequent_words_leaves_out_the_view_of_picture():
+    # picture の view はボタンの組から選ばせる（ひな形に書く）ので、語句は数えない
+    captions = ["picture:\n  - place: beach\n  - view: from side, third-person POV"]
+    assert frequent_words(captions) == [("picture", [("place", ["beach"])])]
 
 
 def test_words_prompt_adds_the_frequent_words_by_key_after_the_thinking():
@@ -231,6 +257,26 @@ def test_pick_tiered_samples_takes_the_same_number_from_each_group_of_a_tier():
 
 
 # ---- 答えの分け方と、空の欄への入れ方 ----
+
+VIEW_GROUPS = view_groups(["third-person POV", "girl POV", "girl A POV"])
+
+
+def test_tidy_view_keeps_the_first_phrase_of_each_group_and_drops_the_others():
+    # ボタンと同じく、組ごとに1つ（答えの先の方）。どの組にも無い語句は捨てる。ほかの行はそのまま
+    lines = ["  - place: beach",
+             "  - view: from side, wide shot, from front, girl A POV, from above, eye level, third-person POV"]
+    assert tidy_view(lines, VIEW_GROUPS) == ["  - place: beach", "view: from side, girl A POV, from above"]
+
+
+def test_tidy_view_writes_the_phrases_as_the_buttons_do():
+    # 大文字・小文字と、ハイフン・空白の違いは問わず、ボタンの語句の書き方にそろえる。close-up の後ろの対象は残す
+    assert tidy_view(["view: From Front, eye-level, Close up face, third person pov"], VIEW_GROUPS) == [
+        "view: from front, eye level, close-up face, third-person POV"]
+
+
+def test_tidy_view_drops_the_view_without_phrases_of_the_groups():
+    assert tidy_view(["place: beach", "view: wide shot, none"], VIEW_GROUPS) == ["place: beach"]
+
 
 def test_parse_caption_splits_sections_and_lines():
     text = ("```\npicture:\n  - place: hilltop, dusk\n  - characters: 1 girl\n\naction:\n  - girl waves.\n\n"
@@ -437,6 +483,22 @@ def test_qwen_fill_lists_the_words_of_each_key_in_the_template_order(qwen_api, c
     poses = ", ".join(f"pose{i}" for i in range(12, 2, -1))  # 残りの 13 行のうち、近い 10 行
     hairs = ", ".join(f"hair{i}" for i in range(12, 2, -1))
     assert f"girl:\n  looks: {poses}\n  body: {hairs}\n" in stage(comfy, step=2)["prompt"]
+
+
+ANSWER_VIEW = ("picture:\n  - place: hilltop\n  - view: from side, from front, wide shot, third-person POV\n\n"
+               "action:\n  - girl waves.")
+
+
+def test_qwen_fill_asks_one_view_from_each_group_and_keeps_one_of_each(qwen_api, comfy):
+    # picture の view は、ボタンと同じ組（POV はプロジェクトの人物の段落）から1つずつ選ばせ（どちらの段にも）、
+    # 答えも組ごとに1つにして、どの組にも無い語句は捨てる（hint_by_qwen は答えのまま）
+    comfy.answer = ANSWER_VIEW
+    res = qwen_api.qwen_fill(qwen_api.row_index(ASK))
+    assert res["success"], res
+    assert res["row"]["texts"]["picture"] == "place: hilltop\nview: from side, third-person POV"
+    assert res["row"]["qwen_hint"] == ANSWER_VIEW
+    rule = view_rule(view_groups(["third-person POV", "girl POV", "guy POV"]))
+    assert all(f"  - view: {rule}\n" in stage(comfy, step=step)["system_prompt"] for step in (1, 2))
 
 
 ANSWER2 = ("picture:\n  - place: beach\n\naction:\n  - girl runs.\n\n"
