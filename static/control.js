@@ -1146,9 +1146,15 @@ function zoomThumbnails() {
 
 const choiceGroup = group => (group === 'pov' ? state.viewChoices.pov.map(c => c.phrase) : state.viewChoices.camera[Number(group.slice(6))]);
 
+// copy all・paste if formatted の行（確定タグのある段落の欄の先頭。looks・place の上。開いた入力欄でも残す）
+const CLIPS_HTML = '<div class="clips">' +
+    '<button type="button" class="copy-all" title="この欄の入力を全部、クリップボードへコピーします">copy all</button>' +
+    '<button type="button" class="paste-formatted" title="クリップボードの全部の行が「キー: 語句」のときだけ、この欄の入力を置き換えます">' +
+    'paste if formatted</button></div>';
+
 // 欄の表示: 確定タグのキーを並びどおりに、入力欄と同じくキーの名前の下に値を出す。値の無いキーは名前だけ薄く、自動のキー（characters）は自動の値
 // ほかの行（キーの無い文・確定タグに無いキー）は、あれば「その他:」の下に（最後のキーの値の続きに見えないように）。確定タグの無い段落（action・else）は行をそのまま
-// 排他制限の kind の語句が2つ以上ある行には ⚠（CSS）
+// 排他制限の kind の語句が2つ以上ある行には ⚠（CSS）。確定タグのある段落は、先頭に copy all・paste if formatted の行
 function cellHtml(section, row) {
     const keys = templateKeys(section);
     const byKey = phrasesByKey(row.texts[section]);
@@ -1167,7 +1173,8 @@ function cellHtml(section, row) {
     const lines = mergeTemplate(row.texts[section] || '', keys);
     const rest = lines.slice(keys.length).map(line => lineHtml(line, false));
     const others = keys.length && rest.length ? ['<div class="others">その他:</div>', ...rest] : rest;
-    return `<div class="text">${[...lines.slice(0, keys.length).map(line => lineHtml(line, true)), ...others].join('')}</div>` +
+    return (keys.length ? CLIPS_HTML : '') +
+        `<div class="text">${[...lines.slice(0, keys.length).map(line => lineHtml(line, true)), ...others].join('')}</div>` +
         `${keys.includes('view') ? choicesHtml(row) : ''}`;
 }
 
@@ -1369,7 +1376,7 @@ function startEdit(td) {
         label.textContent = el.dataset.key ? `${el.dataset.key}:` : 'その他:';
         return [label, withWhitespaceMarks(el)];
     }));
-    td.replaceChildren(editor);
+    td.replaceChildren(...td.querySelectorAll(':scope > .clips'), editor);  // copy all・paste if formatted の行は残す
     state.editor = {index, section, td, keys, fields};
     fields.forEach(el => {
         el.addEventListener('input', () => { autosize(el); showSuggestions(el, section, editorContext); });
@@ -1486,6 +1493,61 @@ async function choose(button) {
     res.rows.forEach(replaceRow);
     setDirty(true);
     refreshWords();
+}
+
+// ---- copy all・paste if formatted（確定タグのある段落の欄の先頭の行） ----
+
+// 押したボタンの行と段落。書いている欄があれば、先に確定する
+function clipTarget(button) {
+    const td = button.closest('td.cell');
+    const row = state.byIndex.get(Number(td.closest('tr').dataset.index));
+    commitEdit();
+    return {row, section: td.dataset.section};
+}
+
+// OS のクリップボード。使えないとき（読む許可が無いときなど）は、わけを添えて投げる
+async function useClipboard(action) {
+    try {
+        return await action(navigator.clipboard);
+    } catch (e) {
+        throw new Error(`クリップボードを使えませんでした（ブラウザの許可を確かめてください）: ${e.message || e}`);
+    }
+}
+
+// copy all: 欄の入力を全部（キーの無い文も）、クリップボードへ。空の欄はコピーしない（クリップボードはそのまま）
+async function copyAll(button) {
+    const {row, section} = clipTarget(button);
+    const text = row.texts[section] || '';
+    if (!text.trim()) return setStatus(`${row['サムネイル']}の${section}に入力が無いので、コピーしませんでした`, 'warn');
+    await useClipboard(clipboard => clipboard.writeText(text));
+    setStatus(`${row['サムネイル']}の${section}をコピーしました`, 'ok');
+}
+
+// 貼る形に読む: 空でない行がすべて「キー: 語句」なら（頭の空白と「- 」は外して読む。Qwen の答えの形も）、
+// 自動のキー（characters）を除いて「キー: 語句」に直した行。キーの無い行があるとき・空のときは null
+function formattedLines(text) {
+    const parsed = text.split(/\r?\n/).filter(line => line.trim()).map(parseLine);
+    if (!parsed.length || parsed.some(p => !p.key)) return null;
+    return parsed.filter(p => !state.autoKeys.includes(p.key)).map(p => renderInputLine(p.key, p.phrases));
+}
+
+// paste if formatted: クリップボードが貼る形なら、欄の入力を置き換える（入力欄で確定したときと同じく、確定タグのキーは並びどおりに
+// 1行ずつ、ほかのキーは後ろ。語句の無い行（段落の名前だけの girl: など）は落とす）
+async function pasteFormatted(button) {
+    const {row, section} = clipTarget(button);
+    const lines = formattedLines(await useClipboard(clipboard => clipboard.readText()));
+    if (!lines) return setStatus('形式が合わないので貼りませんでした（全部の行が「キー: 語句」のときだけ貼ります）', 'warn');
+    const text = tidyInput(composeEditor([{key: '', value: lines.join('\n')}], editKeys(section)), section);
+    if (!text) return setStatus('貼る語句が無いので貼りませんでした', 'warn');
+    await settled();  // 書いていた分を送り終えてから、置き換えを送る
+    const changed = text !== (row.texts[section] || '');
+    row.texts[section] = text;
+    const td = rowElement(row.index)?.querySelector(`td.cell[data-section="${CSS.escape(section)}"]`);
+    if (td && !td.querySelector('textarea')) td.innerHTML = cellHtml(section, row);
+    setStatus(`${row['サムネイル']}の${section}に貼りました`, 'ok');
+    if (!changed) return;
+    refreshAutoMarks(row);
+    await track(sendText(row, section, text));
 }
 
 // ---- 行の選択（クリック: その行だけ / Ctrl: 足し引き / Shift: 最後にクリックした行からの範囲） ----
@@ -2340,6 +2402,11 @@ function wire() {
             guarded(qwenFill)(Number(qwenButton.closest('tr').dataset.index), qwenButton.dataset.mode);
             return;
         }
+        if (event.target.closest('.clips')) {  // copy all・paste if formatted の行は、ボタンの外を押しても欄を開かない
+            const clip = event.target.closest('.clips button');
+            if (clip) guarded(clip.classList.contains('copy-all') ? copyAll : pasteFormatted)(clip);
+            return;
+        }
         const td = event.target.closest('td');
         if (!td) return;
         const index = Number(td.closest('tr').dataset.index);
@@ -2354,6 +2421,10 @@ function wire() {
             if (td.querySelector('.choices') && !event.target.closest('.text')) return;
             startEdit(td);
         }
+    });
+    // copy all・paste if formatted を押しても、書いている欄からフォーカスを外さない（押した後で確定してから使う）
+    $('gridBody').addEventListener('mousedown', event => {
+        if (event.target.closest('.clips')) event.preventDefault();
     });
     // hint はフォーカスしたら全体を選ぶ（すぐコピーできるように）
     $('gridBody').addEventListener('focusin', event => {
