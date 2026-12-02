@@ -134,6 +134,9 @@ td.cell .ln.conflict:not(:has(> .key))::before, td.cell .ln.conflict .val::befor
 /* キーの名前（表示中の欄も入力欄も同じ見た目。高さは表の1行 14px × 1.5 と同じ）。値はその下の行。ほかの行の前の「その他:」も同じ */
 td.cell .ln .key, td.cell .others, td.cell .field-key { font-size: 12px; line-height: 21px; color: #666; }
 td.cell .ln.empty .key { color: #b8b8b8; }
+/* copy all・paste if formatted（確定タグのある段落の欄の先頭。looks・place の上の1行。開いた入力欄でも同じ所） */
+td.cell .clips { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-bottom: 2px; cursor: default; }  /* 細い欄（サムネイルを広げたとき）は2段 */
+td.cell .clips button { padding: 0 5px; border-radius: 3px; border-color: #ccc; color: #444; font-size: 12px; line-height: 1.6; }
 
 /* picture の列は、🎥 の行を1行に並べた幅（最後のボタンの右端 + 10px）の 66%（幅は JS が測って --picture-width に入れる。🎥 のボタンは2段に折り返す）。
    空けた幅は action に足す（--action-extra）。残りの幅は hint の列（hint が無いときは preview） */
