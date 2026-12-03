@@ -10,7 +10,7 @@ import re
 from collections import Counter
 from functools import reduce
 
-from caption_format import parse_line, phrases_of, with_line
+from caption_format import SENTENCE_END, parse_line, phrases_of, with_line
 from groups import group_of, naming, normalize_groups
 
 RESERVED_SECTIONS = {'サムネイル', 'is_dead', 'mark', 'marks', 'edited_at'}  # 表の固定列と同じ名前は使えない
@@ -161,6 +161,15 @@ def replace_registered(shared, belongs, key, olds, new):
     return {**shared, 'phrases': list({phrase_id(p): p for p in map(replace, shared['phrases'])}.values())}
 
 
+def replace_registered_sentences(shared, belongs, olds, new):
+    """共用辞書の、belongs(段落)が真の段落のキーなしの語句olds（文末の「.」を外して比べる）をnewにする（「.」は元の語句のまま。
+    重なれば1つに）。kindはそのまま"""
+    def replace(p):
+        return {**p, 'phrase': replace_sentence_phrase(p['phrase'], olds, new)} if belongs(p['section']) and not p['key'] else p
+
+    return {**shared, 'phrases': list({phrase_id(p): p for p in map(replace, shared['phrases'])}.values())}
+
+
 def check_phrase(key, phrase):
     """語句の前後の空白と頭の「.」を除いて検証する（「.」で始まるのは kind の名前。カンマ・改行は語句の区切り。
     キーなしの文の「:」はキーと読まれる）"""
@@ -259,6 +268,30 @@ def rename_phrase(text, key, old, new):
 def replace_phrases(text, key, olds, new):
     """入力の key の行の語句 olds を new 1つにする（同じ行に new があれば1つに）"""
     return reduce(lambda acc, old: rename_phrase(acc, key, old, new), olds, text)
+
+
+def without_period(text):
+    """文末の「.」を1つ外す（actionの文は確定すると「.」で終わる。control.jsのwithoutPeriodと同じ）"""
+    return text.strip().removesuffix('.').strip()
+
+
+def replace_sentence_phrase(phrase, olds, new):
+    """キーなしの文の語句phraseがoldsのどれか（文末の「.」を外して比べる）ならnewにする。phraseが「.」で終わっていれば、
+    . ! ?で終わらないnewに「.」を付ける"""
+    if without_period(phrase) not in olds:
+        return phrase
+    return f'{new}.' if phrase.endswith('.') and not new.endswith(SENTENCE_END) else new
+
+
+def replace_sentences(text, olds, new):
+    """入力のキーなしの行の語句olds（文末の「.」を外して比べる）を、1つの語句newにする（「.」は元の語句のまま。同じ行で重なれば1つに）"""
+    def edit(line):
+        key, phrases = parse_line(line)
+        if key or not any(without_period(p) in olds for p in phrases):
+            return line
+        return render_input_line('', list(dict.fromkeys(replace_sentence_phrase(p, olds, new) for p in phrases)))
+
+    return '\n'.join(map(edit, text.splitlines()))
 
 
 def move_phrases(text, src, dst, phrases, keys):

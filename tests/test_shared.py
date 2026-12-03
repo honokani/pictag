@@ -246,6 +246,45 @@ def test_replace_phrases_rejects_the_same_phrase_unknown_phrases_or_bad_names(ap
     assert girl_texts(api)["titanic.png"].startswith("looks: standing, eyes closed, smile\n")
 
 
+# ---- actionの文の置換（キーが無いので、キーを移すではいつも置換） ----
+
+def action_texts(api):
+    return {r["サムネイル"]: r["texts"]["action"] for r in api.rows()}
+
+
+def test_replace_sentences_of_action_without_the_period_and_reorder_the_rows_changed(api, tmp_path):
+    # actionはキーなし（keyが空）の文の語句を置き換える。文末の「.」を外して比べ、元の語句の「.」は置き換えた語句にも付ける。
+    # 置き換えた行だけ、確定したときと同じく昇順に並べ直し、同じ文は1つにする。共用辞書の語句も置き換える
+    rows = load_scenes(api, movies(tmp_path), COUPLES)
+    api.write(rows["titanic.png"], "guy holds girl's waist.\ngirl spreads arms.", section="action")
+    api.write(rows["roman_holiday.png"], "girl opens arms.\ngirl spreads arms.\nguy sits behind girl.", section="action")
+    api.write(rows["lalaland.png"], "zebra dances.\nguy holds girl's hand.", section="action")  # 置き換えない行は並べ直さない
+    api.post("/register_entries", {"phrases": [{"key": "", "phrase": "girl spreads arms."}]})
+
+    res = api.post("/replace_phrases", {"section": "action", "key": "", "phrases": ["girl spreads arms."],
+                                        "to_phrase": "girl opens arms"})
+    assert res["success"] and res["changed"] == 2, res
+    texts = action_texts(api)
+    assert texts["titanic.png"] == "girl opens arms.\nguy holds girl's waist."
+    assert texts["roman_holiday.png"] == "girl opens arms.\nguy sits behind girl."
+    assert texts["lalaland.png"] == "zebra dances.\nguy holds girl's hand."
+    assert entry(api, "", "girl opens arms.") == {"action": (2, True)}
+    assert entry(api, "", "girl spreads arms.") == {}
+
+
+def test_replace_sentences_of_action_rejects_the_same_sentence_or_unknown_ones(api, tmp_path):
+    rows = load_scenes(api, movies(tmp_path), ["titanic.png"])
+    api.write(rows["titanic.png"], "girl spreads arms.", section="action")
+    for payload, message in [
+            ({"phrases": ["girl spreads arms"], "to_phrase": "girl spreads arms."}, "置換後の語句が今と同じです"),  # 「.」は外して比べる
+            ({"phrases": ["girl flies"], "to_phrase": "girl jumps"},
+             "action に「girl flies」はありません（開いているプロジェクトにも共用辞書にも）"),
+            ({"phrases": ["girl spreads arms"], "to_phrase": "girl: jumps"}, "キーのない文に「:」は使えません（キーと読まれます）")]:
+        res = api.post("/replace_phrases", {"section": "action", "key": "", **payload})
+        assert not res["success"] and res["message"] == message, payload
+    assert action_texts(api)["titanic.png"] == "girl spreads arms."
+
+
 # ---- 排他制限のグループ ----
 
 def test_group_registers_its_phrases_and_is_listed(api, tmp_path, base_dir):

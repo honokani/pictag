@@ -3,8 +3,8 @@ import pytest
 
 from groups import blocked_by, clean_groups, drop_orphan_groups, group_of, normalize_groups
 from words import (check_phrase, delete_group, empty_shared, group_phrases, move_phrases, move_registered, name_group, register_phrases,
-                   register_words, rename_phrase, rename_registered, replace_phrases, replace_registered, ungroup_phrases,
-                   unregister_phrases, unregister_words)
+                   register_words, rename_phrase, rename_registered, replace_phrases, replace_registered, replace_registered_sentences,
+                   replace_sentences, ungroup_phrases, unregister_phrases, unregister_words, without_period)
 
 POSTURES = ["standing", "sitting", "lying"]
 SUBJECT_KEYS = ["looks", "clothes", "body"]
@@ -218,6 +218,34 @@ def test_replace_registered_in_the_chosen_sections_only_and_keeps_groups():
     assert out["phrases"] == [{"section": "girl", "key": "looks", "phrase": "smile"},  # 重なれば1つに
                               {"section": "guy", "key": "looks", "phrase": "grin"}]
     assert out["groups"] == [{"key": "looks", "phrases": ["grin", "frown"]}]  # グループは段落をまたぐので変えない
+
+
+def test_without_period_drops_one_period_at_the_end():
+    assert without_period(" girl sits. ") == "girl sits"
+    assert without_period("girl sits") == "girl sits"
+    assert without_period("girl waves!") == "girl waves!"
+
+
+def test_replace_sentences_compares_phrases_without_the_period_and_keeps_it():
+    # キーなしの文の語句（カンマの区切り）を、文末の「.」を外して比べる。「.」で終わる語句を置き換えたら、置き換えた語句にも付ける
+    text = "girl sits on chair, holding cup.\ngirl holds cup.\nlooks: holding cup"  # キーのある行は変えない
+    assert replace_sentences(text, ["holding cup"], "holding mug") == (
+        "girl sits on chair, holding mug.\ngirl holds cup.\nlooks: holding cup")
+    assert replace_sentences(text, ["girl sits on chair"], "girl stands") == (
+        "girl stands, holding cup.\ngirl holds cup.\nlooks: holding cup")
+    assert replace_sentences(text, ["girl holds cup", "holding cup"], "girl drinks tea") == (
+        "girl sits on chair, girl drinks tea.\ngirl drinks tea.\nlooks: holding cup")
+    assert replace_sentences("girl waves.", ["girl waves"], "girl waves hello!") == "girl waves hello!"  # . ! ?で終わる語句には足さない
+    assert replace_sentences("girl grins, girl smiles", ["girl grins"], "girl smiles") == "girl smiles"  # 同じ行で重なれば1つに
+
+
+def test_replace_registered_sentences_in_the_chosen_sections_only():
+    shared = register_phrases(empty_shared(), [("action", "", "girl sits."), ("action", "", "girl stands."),
+                                               ("action", "pose", "girl sits"), ("else", "", "girl sits.")])
+    out = replace_registered_sentences(shared, lambda section: section == "action", ["girl sits"], "girl stands")
+    assert out["phrases"] == [{"section": "action", "key": "", "phrase": "girl stands."},  # 「.」は元のまま。重なれば1つに
+                              {"section": "action", "key": "pose", "phrase": "girl sits"},  # キーのある語句は変えない
+                              {"section": "else", "key": "", "phrase": "girl sits."}]  # ほかの段落は変えない
 
 
 def test_group_phrases_extends_the_group_a_phrase_is_in():
