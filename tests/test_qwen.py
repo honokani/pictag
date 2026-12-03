@@ -7,10 +7,10 @@ import pytest
 import app as pictag
 from helpers import FakeComfy, make_images
 from public_samples import SCENES
-from qwen import (CAUTION, INSTRUCTIONS, SAMPLE_COUNT, characters_note, clear_drafts, comfy_graph, fill_section,
-                  frequent_words, keep_word_marks, match_section, parse_caption, pick_random_samples, pick_samples,
-                  pick_tiered_samples, reference_words, skeleton, system_prompt, tidy_view, user_prompt, view_groups,
-                  view_rule, words_prompt, written_skeleton)
+from qwen import (CAUTION, INSTRUCTIONS, SAMPLE_COUNT, characters_note, clear_drafts, comfy_graph, drop_overlaps,
+                  fill_section, frequent_words, keep_word_marks, match_section, overlaps, parse_caption,
+                  pick_random_samples, pick_samples, pick_tiered_samples, reference_words, skeleton, system_prompt,
+                  tidy_view, user_prompt, view_groups, view_rule, words_prompt, written_skeleton)
 
 PICTURE = ["place", "characters", "vibes", "view", "extra"]
 SUBJECT = ["looks", "clothes", "body"]
@@ -411,6 +411,29 @@ def test_keep_word_marks_adds_nothing_when_the_answer_keeps_the_mark():
     assert keep_word_marks(before, after, WORD_MARKS, KEYS) == after
 
 
+def test_overlaps_when_either_phrase_contains_the_other_by_words():
+    # どちらかがもう片方を、語の単位で含めば重なり（大文字・小文字は問わない）。語の途中で合うだけ（paneとpanel）や、
+    # 語が同じでも並びが続いていないもの（floor lampとtiled floor）は重ならない
+    assert overlaps("tiled floor", "White tiled floor") and overlaps("white socks", "socks")
+    assert overlaps("girl is standing by the window.", "Window")
+    assert not overlaps("panel", "pane") and not overlaps("floor lamp", "tiled floor")
+
+
+def test_drop_overlaps_leaves_out_extra_phrases_found_elsewhere_in_the_caption():
+    # 答えのpictureのextraから、キャプションのほかの所（答えのほかの行と、その行の入力。pictureのほかのキー・action・
+    # 人物の段落）と重なる語句を外す。placeかextraかは決めず、重なったらextraから外す。今のextraとは比べない
+    blocks = [("picture", ["place: modern room, Tiled floor", "extra: tiled floor, large glass pane, socks, window"]),
+              ("action", ["girl is standing by the window."]),
+              ("girl", ["looks: standing", "extra: hairclip"])]  # pictureでない段落のextraは外さない
+    texts = {"picture": "extra: large glass pane", "girl": "clothes: white socks"}
+    assert drop_overlaps(blocks, texts) == [
+        ("picture", ["place: modern room, Tiled floor", "extra: large glass pane"]),
+        ("action", ["girl is standing by the window."]),
+        ("girl", ["looks: standing", "extra: hairclip"])]
+    # 語句が残らなければ、extraの行ごと外す
+    assert drop_overlaps([("picture", ["extra: tiled floor"])], {"picture": "place: tiled floor"}) == [("picture", [])]
+
+
 # ---- API（偽の ComfyUI で） ----
 
 ANSWER = ("picture:\n  - place: hilltop\n  - characters: 1 girl\n  - view: from side\n\naction:\n  - girl waves.\n\n"
@@ -515,6 +538,20 @@ def test_qwen_fill_asks_one_view_from_each_group_and_keeps_one_of_each(qwen_api,
     assert res["row"]["qwen_hint"] == ANSWER_VIEW
     rule = view_rule(view_groups(["third-person POV", "girl POV", "guy POV"]))
     assert all(f"  - view: {rule}\n" in stage(comfy, step=step)["system_prompt"] for step in (1, 2))
+
+
+ANSWER_EXTRA = ("picture:\n  - place: modern room, tiled floor\n  - extra: Tiled floor, large glass pane, socks\n\n"
+                "girl:\n  - looks: standing\n  - clothes: white socks")
+
+
+def test_qwen_fill_leaves_out_extra_phrases_found_elsewhere_in_the_caption(qwen_api, comfy):
+    # 答えのpictureのextraには、place・人物の段落など、キャプションのほかの所と重なる語句を入れない（hint_by_qwenは答えのまま）
+    comfy.answer = ANSWER_EXTRA
+    res = qwen_api.qwen_fill(qwen_api.row_index(ASK))
+    assert res["success"], res
+    assert res["row"]["texts"]["picture"] == "place: modern room, tiled floor\nextra: large glass pane"
+    assert res["row"]["texts"]["girl"] == "looks: standing\nclothes: white socks"
+    assert res["row"]["qwen_hint"] == ANSWER_EXTRA
 
 
 ANSWER2 = ("picture:\n  - place: beach\n\naction:\n  - girl runs.\n\n"
