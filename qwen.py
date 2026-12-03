@@ -22,7 +22,7 @@ from collections import Counter
 
 from PIL import Image
 
-from caption_format import parse_line, parse_lines, phrases_of, render_line, with_line
+from caption_format import SENTENCE_END, parse_line, parse_lines, phrases_of, render_line, with_line
 from marks import auto_marks_of, matches_pattern
 from subjects import CAMERA_GROUPS, FEMALE, MALE, OTHERS, TARGETED, base_name
 from verbs import PRESENT, PROGRESSIVE
@@ -75,6 +75,8 @@ SENTENCE_EXAMPLES = {PROGRESSIVE: '(e.g. girl is running.)', PRESENT: '(e.g. gir
 SENTENCE_EXAMPLE = SENTENCE_EXAMPLES[PROGRESSIVE]
 # ボタンの組から選ぶ欄（段落, キー）: picture の view。ひな形に組ごとに1つ選ぶよう書き、答えも組ごとに1つに整え、語句は数えない
 VIEW = ('picture', 'view')
+# 答えの文を、1文ずつに分けて「.」で終え、昇順に並べる段落（tidy_sentences。手で書いた文も、確定するときに同じに整える）
+ACTION = 'action'
 # Qwen がたまに「値が無い」の意味で返す語（人のいない画像の looks: nan、action: none、ごくまれに non presented など）。
 # タグが無いものとして入れない（大文字・小文字、前後の括弧と文末の . は is_tag がそろえてから比べる）
 NO_TAGS = {'none', 'nan', 'non presented', 'nothing', 'n/a', 'not applicable', 'unknown'}
@@ -344,6 +346,17 @@ def drop_overlaps(blocks, texts):
 
     return [(section, [line for line in (kept(section, line) for line in lines) if line is not None])
             for section, lines in blocks]
+
+
+def tidy_sentences(lines):
+    """答えのactionの行を整える: 文（キーの無い行）は1文ずつに分け（. ! ?と空白の後ろ）、行末のカンマを外して、. ! ?で
+    終わらない文に「.」を足し、昇順（大文字・小文字は問わない）に並べる。キーのある行は、そのまま前に置く
+    （手で書いた文を確定するときと同じ。control.jsのorderSentences）"""
+    keyed = [line for line in lines if parse_line(line)[0]]
+    parts = [re.sub(r'[\s,]+(?=[.!?]?$)', '', part) for line in lines if not parse_line(line)[0]
+             for part in re.split(r'(?<=[.!?])\s+', line.strip())]
+    sentences = [part if part.endswith(SENTENCE_END) else f'{part}.' for part in parts if re.search(r'[^\s,.!?]', part)]
+    return [*keyed, *sorted(sentences, key=str.lower)]
 
 
 def is_sentence(line):
