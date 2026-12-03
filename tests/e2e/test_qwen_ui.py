@@ -92,6 +92,20 @@ def dice(page, name):
     return row(page, name).locator('.qwen-btn[data-mode="random"]')
 
 
+MODES = ["near", "mark", "overwrite", "random"]  # 🤖・🔖・🔄・🎲
+
+
+def head_button(page, mode):
+    """ツールバー2段目の、選んだ行に上から1行ずつ頼むボタン（📍の右）"""
+    return page.locator(f'#qwenBatch button[data-mode="{mode}"]')
+
+
+def select(page, *names):
+    """行を選ぶ（tokenの欄のクリック。2行目からはCtrlで足す）"""
+    for n, name in enumerate(names):
+        row(page, name).locator("td.meta").click(modifiers=["Control"] if n else [])
+
+
 def test_qwen_column_sits_between_token_and_marks_at_half_the_token_width(page, project, qwen_mode):
     # 列は token の半分の幅のまま。🤖・🔖・🔄・🎲 は横に並べず、上から縦に積む
     open_project(page)
@@ -182,6 +196,7 @@ def test_without_the_qwen_option_there_is_no_robot(page, project):
     expect(page.locator("#gridHead th", has_text="🤖")).to_have_count(0)
     expect(page.locator("td.qwen")).to_have_count(0)
     expect(page.locator("#gridHead .side-view")).to_have_count(0)  # 右端の列は preview の文字だけ（今と同じ）
+    expect(page.locator("#qwenBatch")).to_be_hidden()  # 📍の右の、選んだ行に頼むボタンも無い
 
 
 def test_rename_waits_until_qwen_has_written(page, project, qwen_mode):
@@ -197,3 +212,67 @@ def test_rename_waits_until_qwen_has_written(page, project, qwen_mode):
     held[0].continue_()
     girl = row(page, ASK).locator('td.cell[data-section="girl"] .ln:not(.empty)')
     expect(girl).to_have_text(["looks: standing", "clothes: red dress"])
+
+
+ANSWER3 = ("picture:\n  - place: hilltop\n\naction:\n  - girl waves.\n  - girl smiles.\n  - girl sits.\n\n"
+           "girl:\n  - looks: standing")
+
+
+def test_head_buttons_sit_right_of_the_pin_with_stop_at_the_right_end(page, project, qwen_mode):
+    # 📍の右に🤖・🔖・🔄・🎲を横に並べ、右端に⏹。行を選んでいないときは押せない（⏹は頼んでいる間だけ押せる）
+    open_project(page)
+    buttons = page.locator("#qwenBatch button")
+    expect(buttons).to_have_text(["🤖", "🔖", "🔄", "🎲", "⏹"])
+    pin = page.locator("#resumeButton").bounding_box()
+    boxes = [buttons.nth(i).bounding_box() for i in range(5)]
+    assert boxes[0]["x"] >= pin["x"] + pin["width"]
+    assert all(b["x"] >= a["x"] + a["width"] and abs(b["y"] - a["y"]) < 1 for a, b in pairwise(boxes))  # 横に1列
+    for i in range(5):
+        expect(buttons.nth(i)).to_be_disabled()
+    select(page, ASK)
+    for mode in MODES:
+        expect(head_button(page, mode)).to_be_enabled()
+    expect(page.locator("#qwenStopButton")).to_be_disabled()
+
+
+def test_head_buttons_fill_the_selected_rows_one_by_one_from_the_top(page, project, qwen_mode, comfy):
+    # 選んだ行に上から1行ずつ、行のボタンと同じ処理で頼む。1行ごとに見本を選び直すので、2行目の見本には、
+    # 1行目に入れた行（actionが3行になった）も入る。ボタンの下に進み（今/全部）
+    comfy.answer = ANSWER3
+    open_project(page)
+    select(page, SPARE, ASK)  # 選んだ順ではなく、表の上から
+    head_button(page, "near").click()
+    expect(page.locator("#status")).to_have_text("Qwen: 選んだ2行を書き終えました")
+    expect(page.locator("#qwenProgress")).to_have_text("2/2")
+    expect(row(page, SPARE).locator('td.cell[data-section="action"] .ln')).to_have_text(
+        ["girl sits.", "girl smiles.", "girl waves."])
+    names = [re.search(rb'filename="proj_(r\d+)\.jpg"', body).group(1).decode() for body in comfy.uploads]
+    assert names == [ASK.removesuffix(".png"), SPARE.removesuffix(".png")]
+    first, second = (comfy.prompts[i]["prompt"]["tg"]["inputs"]["prompt"] for i in (0, 2))  # それぞれの1段目
+    assert "place: hilltop" not in first and "place: hilltop" in second
+
+
+def test_stop_ends_after_the_current_row_and_an_error_stops_too(page, project, qwen_mode, comfy):
+    # ⏹: 頼んでいる行が終わったところで止める（その行は入り、次の行からは頼まない）。進みは止めた所のまま
+    held = []
+    page.route("**/qwen_fill", lambda route: held.append(route))  # 答えが返るまでを止めておく
+    open_project(page)
+    select(page, "r03.png", "r05.png", ASK)
+    head_button(page, "random").click()
+    expect(page.locator("#qwenProgress")).to_have_text("1/3")
+    for mode in MODES:
+        expect(head_button(page, mode)).to_be_disabled()  # 頼んでいる間は⏹だけ押せる
+    page.locator("#qwenStopButton").click()
+    held[0].continue_()
+    expect(page.locator("#status")).to_have_text("Qwen: 3行のうち1行で止めました")
+    expect(page.locator("#qwenProgress")).to_have_text("1/3")
+    assert len(held) == 1
+    page.unroute("**/qwen_fill")
+
+    # エラーが出たら、そこで止める（帯にエラー。進みはその行のまま）
+    comfy.status = "error"
+    head_button(page, "mark").click()
+    expect(page.locator("#status")).to_contain_text("out of memory")
+    expect(page.locator("#qwenProgress")).to_have_text("1/3")
+    expect(head_button(page, "mark")).to_be_enabled()  # 終わった
+    assert len(comfy.uploads) == 2  # 止めた1行と、エラーの1行
