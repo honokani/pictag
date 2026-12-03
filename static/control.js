@@ -186,14 +186,26 @@ function fixDots(line) {
         .replace(/(^|,)\s*\.+(?=\S)/g, '$1 ');
 }
 
-// 保存する形に整える: 「.」を直し、各行を整え、空行と値の無いキーの行を落とす
+// actionのキーの無い文を、1文ずつに分け（. ! ?と空白の後ろ）、. ! ?で終わらない文に「.」を足し、昇順（大文字・小文字は
+// 問わない）に並べる。キーのある行は、書いた順のまま前に置く（qwen.pyのtidy_sentencesと同じ）
+function orderSentences(lines) {
+    const lower = s => s.toLowerCase();
+    const sentences = lines.filter(line => !parseLine(line).key)
+        .flatMap(line => line.split(/(?<=[.!?])\s+/))
+        .filter(s => /[^\s,.!?]/.test(s))
+        .map(s => (/[.!?]$/.test(s) ? s : `${s}.`));
+    sentences.sort((a, b) => (lower(a) < lower(b) ? -1 : lower(a) > lower(b) ? 1 : 0));
+    return [...lines.filter(line => parseLine(line).key), ...sentences];
+}
+
+// 保存する形に整える: 「.」を直し、各行を整え、空行と値の無いキーの行を落とす。actionの文は並べ直す（orderSentences）
 function tidyInput(text, section) {
     const sentence = line => section === 'action' && !parseLine(line).key;
-    return text.split('\n')
+    const lines = text.split('\n')
         .flatMap(line => fixDots(line).split('\n'))
         .map(line => tidyLine(sentence(line) ? endSentence(line) : line))
-        .filter(line => parseLine(line).phrases.length > 0)
-        .join('\n');
+        .filter(line => parseLine(line).phrases.length > 0);
+    return (section === 'action' ? orderSentences(lines) : lines).join('\n');
 }
 
 const baseName = section => section.replace(/ [A-Z]$/, '');  // guy A → guy（subjects.py の base_name と同じ）

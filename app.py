@@ -18,10 +18,11 @@ from PIL import Image
 from caption_format import parse_line, phrases_of, render_caption, with_line
 from groups import blocked_by, clean_groups, drop_orphan_groups, group_of, label
 from public_samples import SCENES
-from qwen import (DEFAULT_URL, EXAMPLE_COUNT, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES, VIEW, WORD_SECTIONS,
-                  characters_note, clear_drafts, drop_overlaps, fill_section, frequent_words, generate, jpeg_of,
-                  keep_word_marks, match_section, parse_caption, pick_random_samples, pick_samples, pick_tiered_samples,
-                  reference_words, system_prompt, tidy_view, user_prompt, view_groups, written_skeleton)
+from qwen import (ACTION, DEFAULT_URL, EXAMPLE_COUNT, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES, VIEW,
+                  WORD_SECTIONS, characters_note, clear_drafts, drop_overlaps, fill_section, frequent_words, generate,
+                  jpeg_of, keep_word_marks, match_section, parse_caption, pick_random_samples, pick_samples,
+                  pick_tiered_samples, reference_words, system_prompt, tidy_sentences, tidy_view, user_prompt,
+                  view_groups, written_skeleton)
 from subjects import (CAMERA_EMOJI, CAMERA_GROUPS, CANDIDATE_GROUPS, OTHERS, TARGETED, base_name, characters_of, display_names,
                       insert_position, name_for_new, pov_choices, pov_names, template_keys)
 from marks import (AUTO, AUTO_COUNT, MANY, ONE, auto_marks_from_file, auto_marks_of, check_number, check_one, many_from_file,
@@ -1294,9 +1295,11 @@ class CaptionTool:
         present = [s for s in sections if phrases_of(texts[s])]  # 答えの guy: は、この行で入力のある guy（1つなら）に当てる
         overwrite = mode == 'overwrite'
         # 答えを表の段落に当てる（表に無い段落は捨てる）。pictureのviewは、ボタンと同じく組ごとに1つ（どの組にも無い語句は
-        # 捨てる）。pictureのextraには、キャプションのほかの所（答えのほかの行と、この行の入力）と重なる語句を入れない
+        # 捨てる）。actionの文は、1文ずつに分けて「.」で終え、昇順に並べる。pictureのextraには、キャプションのほかの所
+        # （答えのほかの行と、この行の入力）と重なる語句を入れない
         matched = ((match_section(block, sections, present), lines) for block, lines in parse_caption(answer))
-        blocks = drop_overlaps([(section, tidy_view(lines, groups) if section == VIEW[0] else lines)
+        blocks = drop_overlaps([(section, tidy_view(lines, groups) if section == VIEW[0]
+                                 else tidy_sentences(lines) if section == ACTION else lines)
                                 for section, lines in matched if section is not None], texts)
         added = {}
         for section, lines in blocks:
