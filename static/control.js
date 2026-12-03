@@ -27,6 +27,7 @@ const state = {
     qwenPublic: 0,        // 見本が足りないときに補う、公開の例の数（サーバーの public_samples.SCENES）
     qwenSparseLines: 0,   // actionの行（空行を除く）がこの数以下の行は見本にしない（qwen.pyのSPARSE_ACTION_LINES）
     qwenBusy: new Map(),  // Qwen が書いている行の index → 押したボタン（near / mark / overwrite / random）
+    qwenRun: null,        // 選んだ行に1行ずつ頼んでいる間の {mode, cur, all, stop}（📍の右の🤖🔖🔄🎲。終わればnull）
     thumbBase: null,      // 広げる前のサムネイルの大きさ（px。picture の欄の高さから測る）
     markChoices: {one: [], many: [], auto: []},  // マークの記号（番号の順。排他 A〜H、複数 ★●▲■◆♥♣♠、単語 ①〜⑯）。行のマークは番号で持つ
     autoMarks: [],                     // 単語のマークの設定（番号ごとに {section, key, phrase} か null。プロジェクトごと）
@@ -1056,7 +1057,7 @@ async function qwenFill(index, mode) {
         const res = await postJson('/qwen_fill', {row_index: index, mode});
         if (!res.success) {
             setStatus(res.message, 'error');
-            return;
+            return false;
         }
         replaceRow(res.row);
         setDirty(true);
@@ -1067,10 +1068,64 @@ async function qwenFill(index, mode) {
             ? `${name} の ${res.filled.join('・')} ${overwrite ? 'を上書きしました' : 'に下書きを入れました'}（${note}）`
             : `${name}: ${overwrite ? '入れられる答えがありませんでした' : '入れられる空の欄がありませんでした'}（${note}）`,
             res.filled.length ? 'ok' : 'warn');
+        return true;
     } finally {
         state.qwenBusy.delete(index);
         paintQwenButtons();
     }
+}
+
+const QWEN_MARKS = {near: '🤖', mark: '🔖', overwrite: '🔄', random: '🎲'};
+const QWEN_BATCH_WAYS = {near: '上の行から見本を選んで', mark: '同じマークの行から見本を選んで',
+    overwrite: '同じマークの行から見本を選んで上書きで', random: 'ほかの行からランダムに見本を選んで'};
+
+// 📍の右の🤖🔖🔄🎲と⏹を描き直す: 🤖🔖🔄🎲は、行を選んでいて頼んでいないときだけ押せる（押した方は⏳）。⏹は頼んでいる間だけ
+function paintQwenBatch() {
+    if (!state.qwen) return;
+    const run = state.qwenRun;
+    for (const button of $('qwenBatch').querySelectorAll('button[data-mode]')) {
+        const mode = button.dataset.mode;
+        button.disabled = Boolean(run) || state.selected.size === 0;
+        button.textContent = run?.mode === mode ? '⏳' : QWEN_MARKS[mode];
+        button.title = `選んだ行（表示中）に、上から1行ずつ${QWEN_MARKS[mode]}と同じく、${QWEN_BATCH_WAYS[mode]}下書きする` +
+            '（1行ずつ入れてから次の行を頼むので、見本は行ごとに選び直す）';
+    }
+    $('qwenStopButton').disabled = !run || run.stop;
+    $('qwenStopButton').title = run?.stop ? '今の行が終わったら止めます' : '止める（頼んでいる行が終わったところで）';
+}
+
+// 📍の右の🤖🔖🔄🎲: 選んだ行（表示中。削除済みは除く）に、上から1行ずつ、行のボタンと同じ処理で頼む。1行ずつ答えを入れてから
+// 次の行を頼むので、次の行の見本は、入れた行も含めて選び直す。エラーならそこで止め、⏹なら頼んでいる行が終わったところで止める。
+// ボタンの下に進み（今/全部。終わっても次に押すまで残す）
+async function qwenBatch(mode) {
+    const indexes = visibleIndexes().filter(i => state.selected.has(i) && !state.byIndex.get(i).is_dead);
+    if (!indexes.length || state.qwenRun) return;
+    const run = {mode, cur: 0, all: indexes.length, stop: false};
+    state.qwenRun = run;
+    paintQwenBatch();
+    try {
+        for (const index of indexes) {
+            if (run.stop) {
+                setStatus(`Qwen: ${run.all}行のうち${run.cur}行で止めました`, 'warn');
+                return;
+            }
+            run.cur += 1;
+            $('qwenProgress').textContent = `${run.cur}/${run.all}`;
+            if (!await qwenFill(index, mode)) return;  // エラー（帯に出ている）なら、そこで止める
+        }
+        setStatus(`Qwen: 選んだ${run.all}行を書き終えました`, 'ok');
+    } finally {
+        state.qwenRun = null;
+        paintQwenBatch();
+    }
+}
+
+// ⏹: 頼んでいる行が終わったところで止める（頼んでいる最中の1行は取り消さない）
+function stopQwenBatch() {
+    if (!state.qwenRun) return;
+    state.qwenRun.stop = true;
+    paintQwenBatch();
+    setStatus('Qwen: 頼んでいる行が終わったら止めます');
 }
 
 // その行の 👀 の選択肢: 人物の種類（A, B を除いた名前）ごとに、その行で入力のある段落が2つ以上ならその段落（guy A, guy B）、
@@ -1270,6 +1325,8 @@ async function refreshTable() {
     state.othersSection = body.others_section;
     state.candidateGroups = body.candidate_groups;
     state.qwen = body.qwen;
+    $('qwenBatch').hidden = !state.qwen;  // 📍の右の、選んだ行に頼むボタンもqwen版だけ
+    paintQwenBatch();
     state.viewChoices = body.view_choices;
     if (state.markChoices.one.length === 0) fillMarkFilters(body.mark_choices);
     state.markChoices = body.mark_choices;
@@ -1615,6 +1672,7 @@ function updateSelectionInfo() {
     $('bulkForm').classList.toggle('idle', state.selected.size === 0);  // 行を選んでいる間だけ、一括入力と選択解除を出す
     $('deselectButton').hidden = state.selected.size === 0;
     $('deleteImagesButton').disabled = state.selected.size === 0;  // 画像削除は場所を取ったまま、押せなくする（帯がずれない）
+    paintQwenBatch();
 }
 
 // ---- 操作 ----
@@ -2279,6 +2337,11 @@ function wire() {
     $('saveButton').addEventListener('click', guarded(save));
     $('removeDeadButton').addEventListener('click', guarded(removeDead));
     $('resumeButton').addEventListener('click', resume);
+    $('qwenBatch').addEventListener('click', event => {
+        const button = event.target.closest('button[data-mode]');
+        if (button) guarded(qwenBatch)(button.dataset.mode);
+    });
+    $('qwenStopButton').addEventListener('click', stopQwenBatch);
     $('verbApply').addEventListener('click', guarded(applyVerbForms));
     $('verbLists').addEventListener('click', event => {
         const choice = event.target.closest('.verb-choice button');
