@@ -900,3 +900,36 @@ def test_replace_phrases_of_a_section_when_moving_to_the_same_key(page, movies):
     page.select_option("#moveFrom", "body")  # 移す元を選び直して同じキーになるときは、別のキーにする
     expect(page.locator("#moveTo")).not_to_have_value("body")
     expect(to_phrase).to_be_hidden()
+
+
+def test_replace_sentences_of_action_always_with_no_key(page, movies):
+    # actionはキーが無いので、移す元・移す先は「（キーなし）」だけで、いつも置換。候補は文末の「.」を外して出す。
+    # 置き換えた行のactionは、確定したときと同じく昇順に並べ直す（ほかの行は変えない）
+    movies.write(movies.row_index("titanic.png"), "guy holds girl's waist.\ngirl spreads arms.", section="action")
+    movies.write(movies.row_index("roman_holiday.png"), "zebra rides scooter.\ngirl waves.", section="action")
+    movies.save()
+    open_movies(page)
+    page.wait_for_function("() => state.phrases.some(p => p.phrase === 'girl spreads arms.')")  # 辞書は表のあとに読む
+    page.select_option("#moveSection", "action")
+    for select in ["#moveFrom", "#moveTo"]:
+        expect(page.locator(select)).to_have_value("")
+        expect(page.locator(f"{select} option")).to_have_text(["（キーなし）"])
+    to_phrase, button = page.locator("#moveNew"), page.locator("#moveForm button")
+    expect(to_phrase).to_be_visible()
+    expect(button).to_have_text("置換")
+    phrase = page.locator("#movePhrase")
+    phrase.press_sequentially("girl spr")
+    expect(page.locator("#suggestions:visible li.active")).to_have_text(re.compile(r"^girl spreads arms\d"))  # 「.」は外す
+    phrase.press("Enter")  # 候補を選ぶ
+    to_phrase.fill("girl opens arms")
+    to_phrase.press("Enter")  # 置換
+    expect(page.locator("#status")).to_have_text(
+        "action の girl spreads arms を girl opens arms に置き換えました（開いているプロジェクトの 1 行。保存はまだです）")
+    expect(cell(page, "titanic.png", "action").locator(".ln")).to_have_text(["girl opens arms.", "guy holds girl's waist."])
+    expect(cell(page, "roman_holiday.png", "action").locator(".ln")).to_have_text(["zebra rides scooter.", "girl waves."])
+    expect(page.locator("#saveButton")).to_have_text("保存 *")
+    expect(button).to_have_text("置換")  # 続けて置換できる
+    page.select_option("#moveSection", "girl")  # キーのある段落に戻すと、移すに戻る
+    expect(page.locator("#moveFrom")).to_have_value("looks")
+    expect(to_phrase).to_be_hidden()
+    expect(button).to_have_text("移す")

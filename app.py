@@ -33,7 +33,8 @@ from words import (AUTO_KEYS, add_phrase, check_group_traits, check_key, check_p
                    count_words, delete_group, empty_shared, freeze, group_phrases, move_phrases, move_registered, name_group, phrase_entries,
                    register_phrases,
                    register_words, remove_phrase, rename_phrase, rename_registered, replace_phrases, replace_registered,
-                   set_choice, ungroup_phrases, unregister_phrases, unregister_words, word_entries)
+                   replace_registered_sentences, replace_sentences, set_choice, ungroup_phrases, unregister_phrases, unregister_words,
+                   without_period, word_entries)
 
 # ログ設定
 logging.basicConfig(level=logging.INFO)
@@ -119,6 +120,10 @@ def rewritten(df, belongs, rewrite):
     sections = [s for s in section_names(df) if belongs(s)] if 'サムネイル' in df.columns else []
     before = df[sections].map(to_text)
     return before, pd.DataFrame({s: before[s].map(lambda text: rewrite(s, text)) for s in sections}, index=before.index, columns=sections)
+
+def reordered_sentences(before, after):
+    """actionの入力beforeを書き換えたafter: 変わっていれば、確定したときと同じく並べ直す（同じ文は1つに）"""
+    return after if after == before else '\n'.join(dict.fromkeys(tidy_sentences(after.splitlines())))
 
 def with_fixed_sections(sections):
     """固定の段落を先頭に揃える（無ければ足す）"""
@@ -595,36 +600,48 @@ class CaptionTool:
     def replace_phrases(self, section, key, phrases, new):
         """段落 section（A, B を除いた名前が同じ段落すべて）のキー key の語句 phrases を、語句 new 1つにする（今ある語句でもよい）
 
+        actionはキーなし（keyが空）の文の語句も置き換える（文末の「.」を外して比べ、元の語句の「.」は残す）。置き換えた行の
+        actionは、確定したときと同じく並べ直す（同じ文は1つに）。
         開いているプロジェクトの全行（削除済みも）と、共用辞書のその段落の語句を置き換える。入力を変えた行の数を返す（失敗は None）
         """
         self.last_error = ''
         try:
             base = check_section_name(section)
             key = check_key(key)
-            if not key:
+            sentences = base == ACTION and not key  # actionのキーなしの文（キーを移すでは、いつも置換）
+            if not key and not sentences:
                 raise ValueError('置き換えるキーを選んでください')
             if not isinstance(phrases, list) or not phrases:
                 raise ValueError('置き換える語句を入力してください')
             if not isinstance(new, str) or not new.strip():
                 raise ValueError('置換後の語句を入力してください')
-            new = check_phrase(key, new)
-            phrases = [p for p in dict.fromkeys(check_phrase(key, p) for p in phrases) if p != new]
+            core = without_period if sentences else (lambda p: p)
+            new = core(check_phrase(key, new))
+            phrases = [p for p in dict.fromkeys(core(check_phrase(key, p)) for p in phrases) if p != new]
             if not phrases:
                 raise ValueError('置換後の語句が今と同じです')
         except ValueError as e:
             self.fail(str(e))
             return None
         belongs = lambda s: base_name(s) == base
-        registered = any(belongs(p['section']) and p['key'] == key and p['phrase'] in phrases for p in self.shared['phrases'])
+        if sentences:
+            hit = lambda p: not p['key'] and without_period(p['phrase']) in phrases
+            rewrite = lambda text: reordered_sentences(text, replace_sentences(text, phrases, new))
+        else:
+            hit = lambda p: p['key'] == key and p['phrase'] in phrases
+            rewrite = lambda text: replace_phrases(text, key, phrases, new)
+        registered = any(belongs(p['section']) and hit(p) for p in self.shared['phrases'])
         sections = [s for s in section_names(self.df) if belongs(s)] if 'サムネイル' in self.df.columns else []
         before = self.df[sections].map(to_text)
-        after = before.map(lambda text: replace_phrases(text, key, phrases, new))
+        after = before.map(rewrite)
         changed = int((before != after).any(axis=1).sum())
         if not registered and not changed:
-            self.fail(f'{base} の {key} に「{phrases[0]}」はありません（開いているプロジェクトにも共用辞書にも）')
+            where = f'{base} の {key}' if key else base
+            self.fail(f'{where} に「{phrases[0]}」はありません（開いているプロジェクトにも共用辞書にも）')
             return None
         if registered:
-            self.shared = replace_registered(self.shared, belongs, key, phrases, new)
+            self.shared = (replace_registered_sentences(self.shared, belongs, phrases, new) if sentences
+                           else replace_registered(self.shared, belongs, key, phrases, new))
             self.save_shared()
         if changed:
             self.df[sections] = after
@@ -1613,7 +1630,8 @@ def move_phrases_route():
 
 @app.route('/replace_phrases', methods=['POST'])
 def replace_phrases_route():
-    """キーの中で置き換える（キーを移すで、移す先が同じキー。{section, key, phrases, to_phrase}）。changed: 入力を変えた行の数"""
+    """キーの中で置き換える（キーを移すで、移す先が同じキー。actionはキーなし（keyが空）の文。{section, key, phrases, to_phrase}）。
+    changed: 入力を変えた行の数"""
     data = request.get_json() or {}
     changed = caption_tool.replace_phrases(data.get('section'), data.get('key'), data.get('phrases'), data.get('to_phrase'))
     if changed is None:
