@@ -25,6 +25,7 @@ const state = {
     qwenSamples: 0,       // Qwen のために選ぶ行の数（サーバーの qwen.py の SAMPLE_COUNT。表を読んだときに入れる）
     qwenExamples: 0,      // 選んだ行のうち、見本にする行の数（qwen.py の EXAMPLE_COUNT。残りの行からは、よく使う語句を渡す）
     qwenPublic: 0,        // 見本が足りないときに補う、公開の例の数（サーバーの public_samples.SCENES）
+    qwenSparseLines: 0,   // actionの行（空行を除く）がこの数以下の行は見本にしない（qwen.pyのSPARSE_ACTION_LINES）
     qwenBusy: new Map(),  // Qwen が書いている行の index → 押したボタン（near / mark / overwrite / random）
     thumbBase: null,      // 広げる前のサムネイルの大きさ（px。picture の欄の高さから測る）
     markChoices: {one: [], many: [], auto: []},  // マークの記号（番号の順。排他 A〜H、複数 ★●▲■◆♥♣♠、単語 ①〜⑯）。行のマークは番号で持つ
@@ -989,8 +990,9 @@ function metaHtml(row) {
     return `<div class="tokens${over ? ' over' : ''}" title="${escapeHtml(row.caption || '（空）')}">${known ? row.tokens : '—'}\n/ ${state.tokenLimit}</div>`;
 }
 
-// 見本になる行か（削除済みでなく、キャプションがある）
-const isSample = row => !row.is_dead && Boolean(row.caption);
+// 見本になる行か（削除済みでなく、キャプションがあり、actionの行が空行を除いてstate.qwenSparseLinesより多い。qwen.pyのis_sparse）
+const isSample = row => !row.is_dead && Boolean(row.caption)
+    && (row.texts.action || '').split('\n').filter(line => line.trim()).length > state.qwenSparseLines;
 
 // 行より上にある見本の数（見本の数（state.qwenSamples）まで数えれば足りる）
 function samplesAbove(index) {
@@ -1016,7 +1018,8 @@ function qwenHtml(row) {
     const button = (mode, mark, count, source, does = '空の欄を下書きする') => {
         const ready = !row.is_dead && !busy;
         const added = Math.min(k - count, state.qwenPublic);
-        const short = count < k ? `。キャプションのある行が ${count} 行なので、公開の例（映画の場面）を ${added} 行足す` : '';
+        const short = count < k ? `。見本にできる行（actionが${state.qwenSparseLines + 1}行以上）が ${count} 行なので、` +
+            `公開の例（映画の場面）を ${added} 行足す` : '';
         const title = busy === mode ? 'Qwen が書いています' : row.is_dead ? '元の画像がありません'
             : `Qwen で、この行の${does}（${source}を選び、${k} 行を見本に、残りの行からよく使う語句を渡す${short}）`;
         return `<button type="button" class="qwen-btn" data-mode="${mode}" title="${title}"${ready ? '' : ' disabled'}>` +
@@ -1260,6 +1263,7 @@ async function refreshTable() {
     state.qwenSamples = body.qwen_samples;
     state.qwenExamples = body.qwen_examples;
     state.qwenPublic = body.qwen_public;
+    state.qwenSparseLines = body.qwen_sparse_lines;
     state.templates = body.templates;
     state.fixedSections = body.fixed_sections;
     state.autoKeys = body.auto_keys;

@@ -35,6 +35,7 @@ TE_LORA = 'te/qwen35-9b-expanding_rank4_fp32.safetensors'  # テキストエン�
 TE_LORA_STRENGTH = 1.0
 SAMPLE_COUNT = 16   # 選ぶ行の数（空でないキャプション）。頼む文に近い EXAMPLE_COUNT 行が見本、残りの行から語句を数える
 EXAMPLE_COUNT = 3   # 1段目に渡す見本の数
+SPARSE_ACTION_LINES = 2  # actionの行（空行を除く）がこの数以下の行は、情報が少ないので見本にしない（語句も数えない）
 WORD_SECTIONS = ['picture', 'action', 'girl', 'guy']  # 語句を数える段落（人物は A, B を除いた名前でまとめる）
 WORD_COUNT = 10     # 段落ごとに2段目に渡す語句の数（多い順）
 THINK_LENGTH = 1024  # 1段目（思考）の長さの上限（トークン。思考が途中で切れないように）
@@ -203,6 +204,11 @@ def words_prompt(thinking, words):
 
     block = '\n'.join([WORDS_INTRO, *(listed(*section) for section in words)]) + f'\n\n{WORDS_NOTE}'
     return f'{thinking}\n\n---\n\n{block}' if thinking else block
+
+
+def is_sparse(action):
+    """見本にしない行か: actionの入力の、空行を除いた行がSPARSE_ACTION_LINES以下（空も）"""
+    return sum(1 for line in action.splitlines() if line.strip()) <= SPARSE_ACTION_LINES
 
 
 def pick_samples(captions_above, count=SAMPLE_COUNT):

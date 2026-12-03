@@ -20,6 +20,15 @@ ANSWER = ("picture:\n  - place: hilltop\n  - characters: 1 girl\n\naction:\n  - 
 ASK = f"r{SAMPLE_COUNT:02}.png"  # 頼む行（上に見本の数だけ、キャプションのある行がある）
 SPARE = f"r{SAMPLE_COUNT + 1:02}.png"  # 空の行（見本を足すときに書く）
 LAST = f"r{SAMPLE_COUNT - 1:02}.png"  # 最後の見本の行
+# 見本にする行のaction（3行。2行以下の行は見本にしない）
+SAMPLE_ACTION = "arms up.\nhead tilted.\nlegs crossed."
+
+
+def write_sample(api, name, looks):
+    """見本にできる行を書く: girlのlooksと、actionの3行（SAMPLE_ACTION）"""
+    row = api.row_index(name)
+    api.write(row, f"looks: {looks}")
+    api.write(row, SAMPLE_ACTION, section="action")
 
 
 @pytest.fixture(autouse=True)
@@ -37,11 +46,11 @@ def comfy():
 
 @pytest.fixture
 def project(tool, tmp_path):
-    """r00〜r17 の 18 枚（見本の数 + 2）。r00〜r15 の girl が見本（looks: pose0〜15）。保存して、画面で開けるようにする"""
+    """r00〜r17 の 18 枚（見本の数 + 2）。r00〜r15 が見本（girlのlooks: pose0〜15と、actionの3行）。保存して、画面で開けるようにする"""
     api = Api(pictag.app.test_client())
     api.load(make_images(tmp_path / "imgs" / "proj", {f"r{i:02}.png": (100, 100) for i in range(SAMPLE_COUNT + 2)}))
     for i in range(SAMPLE_COUNT):
-        api.write(api.row_index(f"r{i:02}.png"), f"looks: pose{i}")
+        write_sample(api, f"r{i:02}.png", f"pose{i}")
     api.save()
     return api
 
@@ -118,13 +127,25 @@ def test_buttons_fill_up_with_public_samples_when_short(page, project, qwen_mode
     expect(page.locator("#status")).to_contain_text("見本のうち 2 行は公開の例")
 
 
+def test_buttons_count_only_rows_with_enough_action(page, project, qwen_mode):
+    # actionの行（空行を除く）が2行以下の行は見本にしないので、titleの数にも入れない（上の3行のうち1行が2行だけ）
+    project.write(project.row_index("r01.png"), "arms up.\nhead tilted.", section="action")
+    project.save()
+    open_project(page)
+    expect(robot(page, "r03.png")).to_have_attribute(
+        "title", re.compile(r"見本にできる行（actionが3行以上）が 2 行なので、公開の例（映画の場面）を 1 行足す"))
+    expect(robot(page, "r04.png")).not_to_have_attribute("title", re.compile("公開の例"))  # 上に見本にできる行が3行
+
+
 def test_dice_fills_with_samples_from_the_whole_project(page, project, qwen_mode, comfy, monkeypatch):
-    project.write(project.row_index(SPARE), "looks: pose17")
+    write_sample(project, SPARE, "pose17")
     project.save()
     monkeypatch.setattr(random, "sample", lambda population, k: list(population)[:k])  # 選ぶ順を表の並びにする
     open_project(page)
     dice(page, "r05.png").click()
-    expect(row(page, "r05.png").locator('td.cell[data-section="action"] .ln')).to_have_text(["girl waves."])
+    # r05のactionは書いてあるので、答えは空の欄（girlのclothes）に入る
+    expect(row(page, "r05.png").locator('td.cell[data-section="girl"] .ln:not(.empty)')).to_have_text(
+        ["looks: pose5", "clothes: red dress"])
     assert "looks: pose17" in comfy.prompts[0]["prompt"]["tg"]["inputs"]["prompt"]  # 下の行も選び、見本に入る
 
 
