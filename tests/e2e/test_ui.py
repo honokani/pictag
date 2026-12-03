@@ -280,7 +280,7 @@ def test_choosing_a_suggestion_in_the_middle_of_a_word_replaces_the_rest_of_the_
     # カーソルが語の途中（floo|r）でも、候補を選ぶと語の残り（r）も置き換える。空白の先の語（arms）は残す
     load_dir(page, imgs)
     write(page, "b.png", "place: floor background", section="picture")
-    write(page, "b.png", "girl spread arms", section="action")
+    write(page, "b.png", "girl spread arms.", section="action")
     wait_for_phrase(page, "floor background")
     page.wait_for_function("() => state.words.some(w => w.word === 'spread')")
 
@@ -511,7 +511,7 @@ def test_phrase_suggestions_are_split_by_kind(page, imgs):
 
 def test_action_suggests_words_inside_a_sentence(page, imgs):
     load_dir(page, imgs)
-    write(page, "a.png", "girl spread arms\nguy grab girl's waist", section="action")
+    write(page, "a.png", "girl spread arms.\nguy grab girl's waist.", section="action")
     wait_for_word(page, "spread")
 
     editor = open_editor(page, "b.png", section="action")
@@ -526,17 +526,17 @@ def test_action_suggests_words_inside_a_sentence(page, imgs):
 def test_action_suggests_sentences_by_the_whole_line(page, imgs):
     # 文の途中でも、行頭から打った文字（空白とカンマは除く）で文をあいまい検索する（girl it → girlit）。選ぶと行の頭から置き換える
     load_dir(page, imgs)
-    write(page, "a.png", "girl is talking", section="action")
-    wait_for_phrase(page, "girl is talking")
+    write(page, "a.png", "girl is talking.", section="action")
+    wait_for_phrase(page, "girl is talking.")
 
     editor = open_editor(page, "b.png", section="action")
     shown = page.locator("#suggestions:visible li.active")
     for typed in ["girl it", "girl, i"]:  # 候補で girl を選ぶと後ろに ", " が付く
         editor.fill("")
         editor.press_sequentially(typed)
-        expect(shown).to_contain_text("girl is talking")
+        expect(shown).to_contain_text("girl is talking.")
     editor.press("Enter")
-    assert editor.input_value() == "girl is talking"
+    assert editor.input_value() == "girl is talking."
 
     editor.fill("girl arms")
     editor.evaluate("el => el.setSelectionRange(5, 5)")  # girl |arms
@@ -546,15 +546,15 @@ def test_action_suggests_sentences_by_the_whole_line(page, imgs):
 
 def test_bulk_keyless_text_suggests_sentences_by_the_whole_line(page, imgs):
     load_dir(page, imgs)
-    write(page, "a.png", "girl is talking", section="action")
-    wait_for_phrase(page, "girl is talking")
+    write(page, "a.png", "girl is talking.", section="action")
+    wait_for_phrase(page, "girl is talking.")
     row(page, "b.png").locator("td.meta").click()
     page.select_option("#bulkSection", "action")
     bulk = page.locator("#bulkText")
     bulk.press_sequentially("girl it")
-    expect(page.locator("#suggestions:visible li.active")).to_contain_text("girl is talking")
+    expect(page.locator("#suggestions:visible li.active")).to_contain_text("girl is talking.")
     bulk.press("Tab")
-    assert bulk.input_value() == "girl is talking"
+    assert bulk.input_value() == "girl is talking."
 
 
 def test_enter_after_a_period_breaks_the_line(page, imgs):
@@ -614,8 +614,8 @@ def test_bulk_enter_does_not_add(page, imgs):
 
 def write_spread(page):
     """action に spread（2回）と、ほかの単語（1回ずつ）を入れる"""
-    write(page, "a.png", "girl spread arms", section="action")
-    write(page, "c.png", "guy spread legs", section="action")
+    write(page, "a.png", "girl spread arms.", section="action")
+    write(page, "c.png", "guy spread legs.", section="action")
     wait_for_word(page, "legs")
 
 
@@ -779,10 +779,10 @@ def test_leaving_the_editor_tidies_commas_and_spaces(page, imgs):
     editor.fill("\n".join([
         "a,, b", "c, , d", "e,  ,f",  # カンマの連なりは1つに
         "g,h", "i,  j", "k , l",      # カンマの後ろは空白1つ
-        ", m  n,",                    # 頭のカンマは消す。語の間の空白は1つ（行末のカンマは、action の文では「.」）
+        ", m  n,",                    # 頭のカンマは消す。語の間の空白は1つ（actionの文は「.」で終える）
     ]))
     editor.evaluate("el => el.blur()")
-    expect(filled(page, "a.png", "action")).to_have_text(["a, b", "c, d", "e, f", "g, h", "i, j", "k, l", "m n."])
+    expect(filled(page, "a.png", "action")).to_have_text(["a, b.", "c, d.", "e, f.", "g, h.", "i, j.", "k, l.", "m n."])
 
     editor = open_editor(page, "a.png")
     editor.fill("looks:  , standing,,smiling\nbody: long  hair ,  bare hands,")  # キーのある行の語の間のスペース2つはカンマと同じ
@@ -801,7 +801,7 @@ def test_leaving_the_editor_fixes_periods_between_letters(page, imgs):
     action = open_editor(page, "a.png", section="action")
     action.fill("girl smiles.girl waves")
     action.evaluate("el => el.blur()")
-    expect(filled(page, "a.png", "action")).to_have_text(["girl smiles.", "girl waves"])
+    expect(filled(page, "a.png", "action")).to_have_text(["girl smiles.", "girl waves."])
 
 
 def test_leaving_the_editor_merges_a_repeated_key(page, imgs):
@@ -815,13 +815,14 @@ def test_leaving_the_editor_merges_a_repeated_key(page, imgs):
 
 
 def test_leaving_action_ends_sentences_with_periods(page, imgs):
-    # action のキーの無い文だけ: 「, .」と行末のカンマは「.」（最後の行も）。キーのある行とほかの段落は行末のカンマを消す
+    # actionのキーの無い文は、1文ずつに分けて「.」で終え（「, .」と行末のカンマも「.」）、昇順に並べる。
+    # キーのある行は、書いた順のまま前に置き、行末のカンマを消す。ほかの段落も行末のカンマを消す
     load_dir(page, imgs)
     editor = open_editor(page, "a.png", section="action")
     editor.fill("girl spread arms, \nguy dancing, .\ngirl smiles,. guy waves\npose: standing, \nboy jumps,")
     editor.evaluate("el => el.blur()")
     expect(filled(page, "a.png", "action")).to_have_text(
-        ["girl spread arms.", "guy dancing.", "girl smiles. guy waves", "pose: standing", "boy jumps."])
+        ["pose: standing", "boy jumps.", "girl smiles.", "girl spread arms.", "guy dancing.", "guy waves."])
 
     editor = open_editor(page, "a.png")
     editor.fill("smiling, ")
@@ -836,7 +837,16 @@ def test_leaving_the_editor_tidies_periods(page, imgs):
     editor.fill("girl sits..\nguy stands .\ngirl smiles. . guy waves...\npose: standing ..\nball size .5")
     editor.evaluate("el => el.blur()")
     expect(filled(page, "a.png", "action")).to_have_text(
-        ["girl sits.", "guy stands.", "girl smiles. guy waves.", "pose: standing.", "ball size .5"])
+        ["pose: standing.", "ball size .5.", "girl sits.", "girl smiles.", "guy stands.", "guy waves."])
+
+
+def test_leaving_action_puts_sentences_in_ascending_order(page, imgs):
+    # actionの文は、昇順（大文字・小文字は問わない）に並べる。「.」の無い文には「.」を足す（! ?で終わる文はそのまま）
+    load_dir(page, imgs)
+    editor = open_editor(page, "a.png", section="action")
+    editor.fill("guy waves\nGirl sits!\nboy runs? dog barks")
+    editor.evaluate("el => el.blur()")
+    expect(filled(page, "a.png", "action")).to_have_text(["boy runs?", "dog barks.", "Girl sits!", "guy waves."])
 
 
 def test_text_is_tidied_to_english(page, imgs):

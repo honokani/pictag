@@ -10,7 +10,7 @@ from public_samples import SCENES
 from qwen import (CAUTION, INSTRUCTIONS, SAMPLE_COUNT, characters_note, clear_drafts, comfy_graph, drop_overlaps,
                   fill_section, frequent_words, keep_word_marks, match_section, overlaps, parse_caption,
                   pick_random_samples, pick_samples, pick_tiered_samples, reference_words, skeleton, system_prompt,
-                  tidy_view, user_prompt, view_groups, view_rule, words_prompt, written_skeleton)
+                  tidy_sentences, tidy_view, user_prompt, view_groups, view_rule, words_prompt, written_skeleton)
 
 PICTURE = ["place", "characters", "vibes", "view", "extra"]
 SUBJECT = ["looks", "clothes", "body"]
@@ -434,6 +434,13 @@ def test_drop_overlaps_leaves_out_extra_phrases_found_elsewhere_in_the_caption()
     assert drop_overlaps([("picture", ["extra: tiled floor"])], {"picture": "place: tiled floor"}) == [("picture", [])]
 
 
+def test_tidy_sentences_splits_ends_and_orders_the_sentences_of_action():
+    # actionの文は1文ずつに分け（. ! ?と空白の後ろ）、. ! ?で終わらない文に「.」を足し（行末のカンマと「, .」も「.」に）、
+    # 昇順（大文字・小文字は問わない）に並べる。キーのある行は、そのまま前に置く（手で書いた文を確定するときと同じ）
+    assert tidy_sentences(["guy waves", "Girl sits! boy runs,", "pose: standing", "dog barks, ."]) == [
+        "pose: standing", "boy runs.", "dog barks.", "Girl sits!", "guy waves."]
+
+
 # ---- API（偽の ComfyUI で） ----
 
 ANSWER = ("picture:\n  - place: hilltop\n  - characters: 1 girl\n  - view: from side\n\naction:\n  - girl waves.\n\n"
@@ -552,6 +559,18 @@ def test_qwen_fill_leaves_out_extra_phrases_found_elsewhere_in_the_caption(qwen_
     assert res["row"]["texts"]["picture"] == "place: modern room, tiled floor\nextra: large glass pane"
     assert res["row"]["texts"]["girl"] == "looks: standing\nclothes: white socks"
     assert res["row"]["qwen_hint"] == ANSWER_EXTRA
+
+
+ANSWER_ACTION = "action:\n  - guy sits\n  - girl waves. girl smiles,"
+
+
+def test_qwen_fill_ends_and_orders_the_sentences_of_action(qwen_api, comfy):
+    # 答えのactionの文は、1文ずつに分けて「.」で終え、昇順に並べて入れる（hint_by_qwenは答えのまま）
+    comfy.answer = ANSWER_ACTION
+    res = qwen_api.qwen_fill(qwen_api.row_index(ASK))
+    assert res["success"], res
+    assert res["row"]["texts"]["action"] == "girl smiles.\ngirl waves.\nguy sits."
+    assert res["row"]["qwen_hint"] == ANSWER_ACTION
 
 
 ANSWER2 = ("picture:\n  - place: beach\n\naction:\n  - girl runs.\n\n"
