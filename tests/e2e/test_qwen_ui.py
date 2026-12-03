@@ -72,13 +72,13 @@ def row(page, name):
 
 
 def robot(page, name):
-    """🤖: 上の 16 行を見本に"""
+    """🤖: 上の32行から見本に"""
     return row(page, name).locator('.qwen-btn[data-mode="near"]')
 
 
 def marker(page, name):
     """🔖: 同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → 単語① → 複数★ → 排他A）を先に、
-    足りなければランダムに 16 行を見本に"""
+    足りなければランダムに、合わせて32行から見本に"""
     return row(page, name).locator('.qwen-btn[data-mode="mark"]')
 
 
@@ -88,7 +88,7 @@ def rewriter(page, name):
 
 
 def dice(page, name):
-    """🎲: ほかの行からランダムに 16 行を見本に"""
+    """🎲: ほかの行からランダムに32行を選んで見本に"""
     return row(page, name).locator('.qwen-btn[data-mode="random"]')
 
 
@@ -123,22 +123,22 @@ def test_qwen_column_sits_between_token_and_marks_at_half_the_token_width(page, 
     boxes = [button(page, ASK).bounding_box() for button in (robot, marker, rewriter, dice)]
     for upper, lower in pairwise(boxes):
         assert lower["y"] >= upper["y"] + upper["height"] - 0.5  # 🤖 の下に 🔖、その下に 🔄、その下に 🎲
-    expect(dice(page, LAST)).to_be_enabled()  # ほかのキャプションのある行は 15 行
+    expect(dice(page, LAST)).to_be_enabled()  # ほかのキャプションのある行は31行
 
 
 def test_buttons_fill_up_with_public_samples_when_short(page, project, qwen_mode):
-    # 選んだ 16 行のうち 3 行を見本に、残りの行からよく使う語句を渡す。見本（3 行）が足りなくても押せる。
+    # 選んだ32行のうち8行を見本に、残りの行からよく使う語句を渡す。見本（8行）が足りなくても押せる。
     # 足りない分は公開の例（映画の場面）で補う（title と、押したあとの知らせに出す）
     open_project(page)
     expect(robot(page, ASK)).to_have_attribute(
-        "title", re.compile("上の 16 行を選び、3 行を見本に、残りの行からよく使う語句を渡す"))
-    expect(robot(page, ASK)).not_to_have_attribute("title", re.compile("公開の例"))  # 上に 16 行
-    expect(robot(page, "r05.png")).not_to_have_attribute("title", re.compile("公開の例"))  # 上に 5 行あれば足りる
-    expect(robot(page, "r01.png")).to_be_enabled()  # 上は 1 行
-    expect(robot(page, "r01.png")).to_have_attribute("title", re.compile("公開の例（映画の場面）を 2 行足す"))
+        "title", re.compile("上の 32 行を選び、8 行を見本に、残りの行からよく使う語句を渡す"))
+    expect(robot(page, ASK)).not_to_have_attribute("title", re.compile("公開の例"))  # 上に32行
+    expect(robot(page, "r10.png")).not_to_have_attribute("title", re.compile("公開の例"))  # 上に10行あれば足りる
+    expect(robot(page, "r01.png")).to_be_enabled()  # 上は1行
+    expect(robot(page, "r01.png")).to_have_attribute("title", re.compile("公開の例（映画の場面）を 7 行足す"))
     expect(marker(page, "r01.png")).to_have_attribute("title", re.compile("単語①と複数★の両方"))
     robot(page, "r01.png").click()
-    expect(page.locator("#status")).to_contain_text("見本のうち 2 行は公開の例")
+    expect(page.locator("#status")).to_contain_text("見本のうち 7 行は公開の例")
 
 
 def test_buttons_count_only_rows_with_enough_action(page, project, qwen_mode):
@@ -147,12 +147,12 @@ def test_buttons_count_only_rows_with_enough_action(page, project, qwen_mode):
     project.save()
     open_project(page)
     expect(robot(page, "r03.png")).to_have_attribute(
-        "title", re.compile(r"見本にできる行（actionが3行以上）が 2 行なので、公開の例（映画の場面）を 1 行足す"))
-    expect(robot(page, "r04.png")).not_to_have_attribute("title", re.compile("公開の例"))  # 上に見本にできる行が3行
+        "title", re.compile(r"見本にできる行（actionが3行以上）が 2 行なので、公開の例（映画の場面）を 6 行足す"))
+    expect(robot(page, "r09.png")).not_to_have_attribute("title", re.compile("公開の例"))  # 上に見本にできる行が8行
 
 
 def test_dice_fills_with_samples_from_the_whole_project(page, project, qwen_mode, comfy, monkeypatch):
-    write_sample(project, SPARE, "pose17")
+    write_sample(project, SPARE, f"pose{SAMPLE_COUNT + 1}")
     project.save()
     monkeypatch.setattr(random, "sample", lambda population, k: list(population)[:k])  # 選ぶ順を表の並びにする
     open_project(page)
@@ -160,7 +160,7 @@ def test_dice_fills_with_samples_from_the_whole_project(page, project, qwen_mode
     # r05のactionは書いてあるので、答えは空の欄（girlのclothes）に入る
     expect(row(page, "r05.png").locator('td.cell[data-section="girl"] .ln:not(.empty)')).to_have_text(
         ["looks: pose5", "clothes: red dress"])
-    assert "looks: pose17" in comfy.prompts[0]["prompt"]["tg"]["inputs"]["prompt"]  # 下の行も選び、見本に入る
+    assert f"looks: pose{SAMPLE_COUNT + 1}" in comfy.prompts[0]["prompt"]["tg"]["inputs"]["prompt"]  # 下の行も選び、見本に入る
 
 
 def test_robot_fills_empty_keys_and_hint_by_qwen_shows_the_answer(page, project, qwen_mode):
