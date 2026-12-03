@@ -43,8 +43,9 @@
             <button type="submit">追加</button>
         </form>
         <button id="freezeButton" type="button" title="今使っている語句・単語を共用辞書に入れます（使われなくなっても候補に残ります）">共用辞書へ</button>
-        <!-- キーを移す: 段落（girl A・girl B も）のキーの語句を、ほかのキーへ（開いているプロジェクトの全行と共用辞書）。移す先が同じキーなら置換 -->
-        <form id="moveForm" class="group" title="段落（A, B も）のキーの語句を、ほかのキーへ移します。移す先に同じキーを選ぶと、ほかの語句に置き換えます（開いているプロジェクトの全行と共用辞書。保存はまだ）">
+        <!-- キーを移す: 段落（girl A・girl B も）のキーの語句を、ほかのキーへ（開いているプロジェクトの全行と共用辞書）。移す先が同じキーなら置換。
+             actionはキーが無いので「（キーなし）」だけで、いつも置換 -->
+        <form id="moveForm" class="group" title="段落（A, B も）のキーの語句を、ほかのキーへ移します。移す先に同じキーを選ぶと、ほかの語句に置き換えます（開いているプロジェクトの全行と共用辞書。保存はまだ）。actionはキーが無いので、いつも置き換えます">
             <select id="moveSection" aria-label="移す段落"></select>
             <select id="moveFrom" aria-label="移す元のキー"></select>
             <input id="movePhrase" type="text" placeholder="語句" autocomplete="off" aria-label="移す語句">

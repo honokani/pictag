@@ -2178,18 +2178,21 @@ function fillMoveSections() {
     fillMoveKeys();
 }
 
+// 移す元・移す先のキー: 段落のキー。actionはキーが無いので「（キーなし）」だけ（移す先も同じキーなので、いつも置換）
+const moveKeys = section => (section === 'action' ? [''] : sectionKeys(section));
+
 // 移す先は、移す元と同じキーも選べる（同じキーなら置換）。段落・移す元を選び直して同じキーになるときは、別のキーにする
 function fillMoveKeys(reselected = false) {
-    const keys = sectionKeys($('moveSection').value);
-    fillOptions($('moveFrom'), keys);
+    const keys = moveKeys($('moveSection').value);
+    fillOptions($('moveFrom'), keys, null, keyLabel);
     const [from, to] = [$('moveFrom').value, $('moveTo').value];
     const keep = keys.includes(to) && !(reselected && to === from);
-    fillOptions($('moveTo'), keys, keep ? to : keys.find(k => k !== from) ?? from);
+    fillOptions($('moveTo'), keys, keep ? to : keys.find(k => k !== from) ?? from, keyLabel);
     showReplace();
 }
 
-// 移す先が移す元と同じキー（置換）
-const replacingMove = () => Boolean($('moveFrom').value) && $('moveTo').value === $('moveFrom').value;
+// 移す先が移す元と同じキー（置換）。キーの選択肢が無い段落（キーを使っていないelseなど）は、置換にしない
+const replacingMove = () => $('moveFrom').selectedIndex >= 0 && $('moveTo').value === $('moveFrom').value;
 
 // 置換なら、置換後の語句の欄を出し、ボタンを「置換」にする
 function showReplace() {
@@ -2219,6 +2222,7 @@ async function movePhrases() {
 }
 
 // 置換: その段落（A, B も）のキーの語句を、置換後の語句 1つにする（今ある語句でもよい）。候補を選ぶと行末に付く「, 」は外して送る
+// actionはキーなしの文の語句（文末の「.」はサーバーで外して比べ、置き換えた行の文は並べ直す）
 async function replacePhrases() {
     const [section, key] = [$('moveSection').value, $('moveFrom').value];
     const phrases = splitPhrases($('movePhrase').value);
@@ -2237,7 +2241,8 @@ async function replacePhrases() {
     }
     applyDictionary(res.dictionary);
     const where = res.changed ? `開いているプロジェクトの ${res.changed} 行。保存はまだです` : '共用辞書だけ';
-    setStatus(`${section} の ${key} の ${phrases.join('・')} を ${to} に置き換えました（${where}）`, 'ok');
+    const target = key ? `${section} の ${key}` : section;  // actionはキーなし
+    setStatus(`${target} の ${phrases.join('・')} を ${to} に置き換えました（${where}）`, 'ok');
 }
 
 // ---- 動詞の形をそろえる（action の見出しの ⇄） ----
