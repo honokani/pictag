@@ -14,6 +14,10 @@ from qwen import (CAUTION, INSTRUCTIONS, SAMPLE_COUNT, characters_note, clear_dr
 
 PICTURE = ["place", "characters", "vibes", "view", "extra"]
 SUBJECT = ["looks", "clothes", "body"]
+# ひな形のpictureのextraとelseに添える、書くもの
+EXTRA_LINE = ("  - extra: (other notable things that place does not name, such as speech bubbles, text or objects; "
+              "nothing about the characters)")
+ELSE_LINE = "  - (only main characters that are not people, such as an animal or a monster; e.g. dog: brown fur, sitting)"
 
 
 def fill_text(text, lines, keys):
@@ -25,16 +29,28 @@ def fill_text(text, lines, keys):
 
 def test_skeleton_lists_keys_without_values_and_shows_keyless_sections_an_example():
     sections = [("picture", PICTURE), ("action", []), ("girl", SUBJECT), ("else", [])]
-    assert skeleton(sections) == ("picture:\n  - place:\n  - characters:\n  - vibes:\n  - view:\n  - extra:\n\n"
+    assert skeleton(sections) == ("picture:\n  - place:\n  - characters:\n  - vibes:\n  - view:\n"
+                                  f"{EXTRA_LINE}\n\n"
                                   "action:\n  - (e.g. girl is running.)\n\n"
                                   "girl:\n  - looks:\n  - clothes:\n  - body:\n\n"
-                                  "else:\n  - (e.g. dog: brown fur, sitting)")
+                                  f"else:\n{ELSE_LINE}")
 
 
 def test_skeleton_takes_the_sentence_example():
     # 文の例は、プロジェクトで多い方の動詞の形に合わせて渡せる（else の例は変わらない）
     assert skeleton([("action", []), ("else", [])], "(e.g. boy sits.)") == (
-        "action:\n  - (e.g. boy sits.)\n\nelse:\n  - (e.g. dog: brown fur, sitting)")
+        f"action:\n  - (e.g. boy sits.)\n\nelse:\n{ELSE_LINE}")
+
+
+def test_skeleton_tells_what_goes_in_extra_and_else():
+    # 名前だけだと「おまけ」「そのほか」と読まれ、extraに人物の服（white socks）、elseに物（window: large glass pane）が
+    # 入るので、書くものを括弧で添える。extraはplaceに書かない目に付く物（人物のことは書かない）、elseは人物でない主役だけ。
+    # extraの説明はpictureのextraにだけ（ほかの段落のextraには書かない）。viewの選び方とも並ぶ
+    assert skeleton([("picture", ["place", "view", "extra"]), ("girl", ["looks", "extra"]), ("else", [])],
+                    view="(rule)") == ("picture:\n  - place:\n  - view: (rule)\n"
+                                       f"{EXTRA_LINE}\n\n"
+                                       "girl:\n  - looks:\n  - extra:\n\n"
+                                       f"else:\n{ELSE_LINE}")
 
 
 def test_skeleton_writes_how_to_choose_on_the_view_of_picture_only():
