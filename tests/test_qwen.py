@@ -8,7 +8,7 @@ import app as pictag
 from helpers import FakeComfy, make_images
 from public_samples import SCENES
 from qwen import (CAUTION, INSTRUCTIONS, SAMPLE_COUNT, characters_note, clear_drafts, comfy_graph, drop_overlaps,
-                  fill_section, frequent_words, keep_word_marks, match_section, overlaps, parse_caption,
+                  fill_section, frequent_words, is_sparse, keep_word_marks, match_section, overlaps, parse_caption,
                   pick_random_samples, pick_samples, pick_tiered_samples, reference_words, skeleton, system_prompt,
                   tidy_sentences, tidy_view, user_prompt, view_groups, view_rule, words_prompt, written_skeleton)
 
@@ -231,6 +231,12 @@ def test_written_skeleton_puts_what_is_written_into_the_skeleton():
 def test_written_skeleton_is_empty_when_nothing_is_written():
     # 語句の無い行（view: だけ）は、書いていないのと同じ
     assert written_skeleton([("picture", PICTURE, "view:\n "), ("action", [], ""), ("girl", SUBJECT, "")]) == ""
+
+
+def test_is_sparse_when_action_has_two_lines_or_fewer_without_empty_lines():
+    # 見本にしない行: actionの行が、空行を除いて2行以下（空も）。3行あれば見本にする
+    assert is_sparse("") and is_sparse("girl sits.") and is_sparse("girl sits.\n\n \nguy stands.\n")
+    assert not is_sparse("girl sits.\n\nguy stands.\ndog barks.")
 
 
 def test_pick_samples_takes_the_nearest_ten_non_empty_captions_in_table_order():
@@ -456,15 +462,25 @@ def comfy():
 
 ASK = f"r{SAMPLE_COUNT:02}.png"  # 頼む行（上に見本の数だけ、キャプションのある行がある）
 SPARE = f"r{SAMPLE_COUNT + 1:02}.png"  # 空の行（見本を足すときに書く）
+# 見本にする行のaction（3行。2行以下の行は見本にしない。主語が無いので、動詞の形の数には入らない）
+SAMPLE_ACTION = "arms up.\nhead tilted.\nlegs crossed."
+
+
+def write_sample(api, name, looks):
+    """見本にできる行を書く: girlのlooksと、actionの3行（SAMPLE_ACTION）"""
+    row = api.row_index(name)
+    api.write(row, f"looks: {looks}")
+    api.write(row, SAMPLE_ACTION, section="action")
 
 
 @pytest.fixture
 def qwen_api(api, comfy, tmp_path, monkeypatch):
-    """qwen 版で開いたプロジェクト proj: r00〜r17 の 18 枚（見本の数 + 2）。r00〜r15 の girl が見本（looks: pose0〜15）"""
+    """qwen 版で開いたプロジェクト proj: r00〜r17 の 18 枚（見本の数 + 2）。r00〜r15 が見本（girlのlooks: pose0〜15と、
+    actionの3行）"""
     monkeypatch.setitem(pictag.app.config, "QWEN_URL", comfy.url)
     api.load(make_images(tmp_path / "imgs" / "proj", {f"r{i:02}.png": (100, 100) for i in range(SAMPLE_COUNT + 2)}))
     for i in range(SAMPLE_COUNT):
-        api.write(api.row_index(f"r{i:02}.png"), f"looks: pose{i}")
+        write_sample(api, f"r{i:02}.png", f"pose{i}")
     return api
 
 
@@ -695,6 +711,27 @@ def test_public_samples_follow_the_majority_verb_form(api, comfy, tmp_path, monk
     assert "girl spreads arms, guy holds girl's waist from behind" in stage(comfy, 2)["prompt"]
 
 
+def test_qwen_fill_takes_the_nearest_rows_with_enough_action(qwen_api, comfy):
+    # 🤖: 上にある行から近い順に選ぶとき、actionの行（空行を除く）が2行以下の行は飛ばす（情報が少ないので見本にしない）
+    for i in (13, 14):
+        qwen_api.write(qwen_api.row_index(f"r{i:02}.png"), "arms up.\nhead tilted.", section="action")
+    res = qwen_api.qwen_fill(qwen_api.row_index(ASK))
+    assert res["success"], res
+    assert sample_numbers(comfy) == [11, 12, 15]
+
+
+@pytest.mark.parametrize("mode", pictag.QWEN_MODES)
+def test_qwen_fill_never_takes_rows_with_two_action_lines_or_fewer(qwen_api, comfy, mode):
+    # 4つのボタンのどれでも、actionが2行以下の行（空も）は、見本にも語句を数える行にもしない
+    sparse = {3, 9, 15}
+    for i in sparse:
+        qwen_api.write(qwen_api.row_index(f"r{i:02}.png"), "arms up." if i == 3 else "", section="action")
+    res = qwen_api.qwen_fill(qwen_api.row_index(ASK), mode=mode)
+    assert res["success"], res
+    used = sample_numbers(comfy) + word_numbers(comfy)  # 残りの13行の、見本3行と語句10行
+    assert len(set(used)) == 13 and not sparse & set(used)
+
+
 def test_qwen_fill_random_takes_samples_from_the_whole_project(qwen_api, comfy, monkeypatch):
     # 🎲: その行と削除済みを除く、キャプションのある行からランダムに 16 個（下の行も）。そのうち 3 個が見本、残りから語句
     row = qwen_api.row_index("r05.png")
@@ -702,7 +739,7 @@ def test_qwen_fill_random_takes_samples_from_the_whole_project(qwen_api, comfy, 
     assert res["success"] and res["public"] == 0, res
     used = sample_numbers(comfy) + word_numbers(comfy)  # 見本 3 個と、残り 12 行のうち 10 行の語句
     assert len(set(used)) == 13 and set(used) <= {*range(5), *range(6, 16)}
-    qwen_api.write(qwen_api.row_index(SPARE), "looks: pose17")
+    write_sample(qwen_api, SPARE, "pose17")
     monkeypatch.setattr(random, "sample", lambda population, k: list(population)[:k])  # 選ぶ順を表の並びにする
     res = qwen_api.qwen_fill(row, mode="random")
     assert res["success"] and res["public"] == 0, res
@@ -712,7 +749,7 @@ def test_qwen_fill_random_takes_samples_from_the_whole_project(qwen_api, comfy, 
 def test_qwen_fill_mark_takes_rows_with_the_same_marks_first(qwen_api, comfy):
     # 🔖: 複数のマーク（★●▲■…）を共有する行 → 排他のマーク（A〜H）が同じ行 → ほかの行からランダム、の順に 16 個
     # （複数のマークを共有する行が頼む文の直前）。マークは番号（0 = A・★、1 = B）
-    qwen_api.write(qwen_api.row_index(SPARE), "looks: pose17")  # その行のほかに 17 行
+    write_sample(qwen_api, SPARE, "pose17")  # その行のほかに 17 行
     index = {i: qwen_api.row_index(f"r{i:02}.png") for i in range(SAMPLE_COUNT)}
     ask = qwen_api.row_index(ASK)
     qwen_api.post("/set_mark", {"rows": [index[1], index[2], ask], "mark": 0})

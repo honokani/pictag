@@ -18,11 +18,11 @@ from PIL import Image
 from caption_format import parse_line, phrases_of, render_caption, with_line
 from groups import blocked_by, clean_groups, drop_orphan_groups, group_of, label
 from public_samples import SCENES
-from qwen import (ACTION, DEFAULT_URL, EXAMPLE_COUNT, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES, VIEW,
-                  WORD_SECTIONS, characters_note, clear_drafts, drop_overlaps, fill_section, frequent_words, generate,
-                  jpeg_of, keep_word_marks, match_section, parse_caption, pick_random_samples, pick_samples,
-                  pick_tiered_samples, reference_words, system_prompt, tidy_sentences, tidy_view, user_prompt,
-                  view_groups, written_skeleton)
+from qwen import (ACTION, DEFAULT_URL, EXAMPLE_COUNT, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES,
+                  SPARSE_ACTION_LINES, VIEW, WORD_SECTIONS, characters_note, clear_drafts, drop_overlaps, fill_section,
+                  frequent_words, generate, is_sparse, jpeg_of, keep_word_marks, match_section, parse_caption,
+                  pick_random_samples, pick_samples, pick_tiered_samples, reference_words, system_prompt,
+                  tidy_sentences, tidy_view, user_prompt, view_groups, written_skeleton)
 from subjects import (CAMERA_EMOJI, CAMERA_GROUPS, CANDIDATE_GROUPS, OTHERS, TARGETED, base_name, characters_of, display_names,
                       insert_position, name_for_new, pov_choices, pov_names, template_keys)
 from marks import (AUTO, AUTO_COUNT, MANY, ONE, auto_marks_from_file, auto_marks_of, check_number, check_one, many_from_file,
@@ -1229,7 +1229,8 @@ class CaptionTool:
     def qwen_fill(self, row_index, url, mode='near'):
         """Qwen に2段で下書きさせ、その行の空の欄（値の無いキーと、文の無い段落）に入れる
 
-        空でないキャプションの行を SAMPLE_COUNT（16）行選ぶ（削除済みの行は除く）。mode が near（🤖）なら上にある行から近い順に、
+        空でないキャプションの行を SAMPLE_COUNT（16）行選ぶ（削除済みの行と、actionの行が空行を除いて2行以下の行は除く）。
+        mode が near（🤖）なら上にある行から近い順に、
         mark（🔖）なら単語と複数のマークの両方を共有する行 → 単語だけ・複数だけを共有する行を同じ数ずつ → 単語の残り →
         複数の残り → 排他のマークが同じ行 → ほかの行の順にランダムに、
         random（🎲）ならその行のほかの全部の行からランダムに。overwrite（🔄）は mark と同じ行で、答えにあるキーと文を
@@ -1249,10 +1250,13 @@ class CaptionTool:
         name = records[position]['サムネイル']
         if to_flag(records[position]['is_dead']) or not (self.image_dir / name).is_file():
             raise ValueError(f'{name} は元の画像がありません')
+        def usable(r):  # 見本にできる行: 削除済みでなく、actionが3行以上（2行以下の行は情報が少ないので見本にしない）
+            return not to_flag(r['is_dead']) and not is_sparse(to_text(r.get(ACTION)))
+
         if mode == 'near':
-            picked = pick_samples([self.caption_of(r, sections) for r in records[:position] if not to_flag(r['is_dead'])])
+            picked = pick_samples([self.caption_of(r, sections) for r in records[:position] if usable(r)])
         else:
-            others = [(i, r) for i, r in enumerate(records) if i != position and not to_flag(r['is_dead'])]
+            others = [(i, r) for i, r in enumerate(records) if i != position and usable(r)]
             captions = [(i, self.caption_of(r, sections)) for i, r in others]
             if mode == 'random':
                 picked = pick_random_samples([caption for _, caption in captions])
@@ -1516,7 +1520,7 @@ def get_table_data():
                                'pov': pov_choices(pov_names(caption_tool.subjects()))},
               'mark_choices': {'one': ONE, 'many': MANY, 'auto': AUTO}, 'auto_marks': caption_tool.auto_marks,
               'qwen': bool(app.config.get('QWEN_URL')), 'qwen_samples': SAMPLE_COUNT, 'qwen_examples': EXAMPLE_COUNT,
-              'qwen_public': len(SCENES)}
+              'qwen_public': len(SCENES), 'qwen_sparse_lines': SPARSE_ACTION_LINES}
     if 'サムネイル' not in df.columns:
         return jsonify({'sections': [], 'data': [], **common})
 
