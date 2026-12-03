@@ -60,8 +60,14 @@ WRITTEN_INTRO = ("Part of the caption for this image is already written. Keep wh
                  "parts by looking at the image:")
 # 人物が分かるとき（その行に書いてあるとき）に頼む文の直前で伝える、誰がいるかと、その人物を指す語（縛らずに、事実と使う語を伝える）
 CHARACTERS_NOTE = 'The characters in this image: {characters}. Use these words for them: {words}.'
-# キーの無い段落に添える書き方の例（else は物ごとにキーで書く。ほかは短い文）
-KEYLESS_EXAMPLES = {OTHERS: '(e.g. dog: brown fur, sitting)'}
+# キーの無い段落に添える、書くものと書き方の例（elseは人物でない主役だけを、主役ごとにキーで書く。ほかは短い文）。
+# elseは名前だけだと「そのほか」と読まれ、物（window: large glass pane）まで入るので、人物でない主役だけと書く
+KEYLESS_EXAMPLES = {OTHERS: '(only main characters that are not people, such as an animal or a monster; '
+                            'e.g. dog: brown fur, sitting)'}
+# ひな形のキーの行に添える、そのキーに書くもの（段落, キー）→ 説明。pictureのextraは名前だけだと「おまけ」と読まれ、
+# 人物の服や見た目（white socks・muscular warrior）まで入るので、placeに書かない目に付く物で、人物のことは書かないと添える
+KEY_NOTES = {('picture', 'extra'): ('(other notable things that place does not name, such as speech bubbles, text or objects; '
+                                    'nothing about the characters)')}
 # 文の例は、プロジェクトの action の文で多い方の動詞の形に合わせる（形が分からない・同じ数なら進行形）
 SENTENCE_EXAMPLES = {PROGRESSIVE: '(e.g. girl is running.)', PRESENT: '(e.g. girl runs.)'}
 SENTENCE_EXAMPLE = SENTENCE_EXAMPLES[PROGRESSIVE]
@@ -80,10 +86,11 @@ VAGUE_THINGS = re.compile(rf'no(?: {VAGUE})* (?:element|detail|feature|object|it
 # ---- 送る文面 ----
 
 def skeleton(sections, sentence_example=SENTENCE_EXAMPLE, view=''):
-    """[(段落, 確定タグのキー)] から、値を書かないひな形を作る。キーの無い段落には書き方の例を添え、picture の view には
-    選び方 view（view_rule。渡したときだけ）を書く"""
+    """[(段落, 確定タグのキー)]から、値を書かないひな形を作る。キーの無い段落には書くものと書き方の例を、pictureのextraには
+    書くもの（KEY_NOTES）を添え、pictureのviewには選び方view（view_rule。渡したときだけ）を書く"""
     def line(name, key):
-        return f'  - {key}: {view}' if view and (name, key) == VIEW else f'  - {key}:'
+        note = view if (name, key) == VIEW else KEY_NOTES.get((name, key), '')
+        return f'  - {key}: {note}' if note else f'  - {key}:'
 
     def block(name, keys):
         lines = [line(name, key) for key in keys] or [f'  - {KEYLESS_EXAMPLES.get(base_name(name), sentence_example)}']
