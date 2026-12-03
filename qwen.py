@@ -49,6 +49,8 @@ INSTRUCTIONS = ("You write training captions for an image generation model. Desc
                 "format, with short comma-separated English phrases as values (lines without a key are one short sentence). "
                 "Put only actions in action (what the characters are doing, including their posture, and how they interact). "
                 "Expressions, gaze, appearance and clothing belong to each character's section, never to action. "
+                "Within a character's section, looks is only for temporary states such as expression and gaze; "
+                "face, clothes and body are only for permanent features. "
                 "Match the vocabulary and level of detail of the example captions. Leave out sections and keys that do not "
                 "apply. Output only the caption.")
 # 指示文のあとに置く断り（何行かは、もう正しく書けているかもしれない）
@@ -72,6 +74,13 @@ EXTRA = ('picture', 'extra')
 # 人物の服や見た目（white socks・muscular warrior）まで入るので、placeに書かない目に付く物で、人物のことは書かないと添える
 KEY_NOTES = {EXTRA: ('(other notable things that place does not name, such as speech bubbles, text or objects; '
                      'nothing about the characters)')}
+# 人物の段落（pictureのほかで確定タグのある段落）のキーに添える、書くもの: looksは一時的なもの（表情・視線）、
+# face・clothes・bodyは普遍的なもの（smileはlooks、hair tieはclothes、dark skinはbody）。looksにdark skinのような
+# 普遍的なものが入るので、キーごとに書く（指示文にも書く）
+CHARACTER_KEY_NOTES = {'looks': '(temporary states only, such as expression and gaze)',
+                       'face': '(permanent features of the face only; a smile goes to looks)',
+                       'clothes': '(what the character always wears, including accessories such as a hair tie)',
+                       'body': '(permanent features of the body, such as dark skin)'}
 # 文の例は、プロジェクトの action の文で多い方の動詞の形に合わせる（形が分からない・同じ数なら進行形）
 SENTENCE_EXAMPLES = {PROGRESSIVE: '(e.g. girl is running.)', PRESENT: '(e.g. girl runs.)'}
 SENTENCE_EXAMPLE = SENTENCE_EXAMPLES[PROGRESSIVE]
@@ -93,9 +102,15 @@ VAGUE_THINGS = re.compile(rf'no(?: {VAGUE})* (?:element|detail|feature|object|it
 
 def skeleton(sections, sentence_example=SENTENCE_EXAMPLE, view=''):
     """[(段落, 確定タグのキー)]から、値を書かないひな形を作る。キーの無い段落には書くものと書き方の例を、pictureのextraには
-    書くもの（KEY_NOTES）を添え、pictureのviewには選び方view（view_rule。渡したときだけ）を書く"""
+    書くもの（KEY_NOTES）を、人物の段落のキーには書くもの（CHARACTER_KEY_NOTES）を添え、pictureのviewには
+    選び方view（view_rule。渡したときだけ）を書く"""
     def line(name, key):
-        note = view if (name, key) == VIEW else KEY_NOTES.get((name, key), '')
+        if (name, key) == VIEW:
+            note = view
+        elif name == VIEW[0]:  # picture
+            note = KEY_NOTES.get((name, key), '')
+        else:  # pictureのほかで確定タグのある段落は、人物の段落
+            note = CHARACTER_KEY_NOTES.get(key, '')
         return f'  - {key}: {note}' if note else f'  - {key}:'
 
     def block(name, keys):

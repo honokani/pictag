@@ -19,6 +19,11 @@ SUBJECT = ["looks", "clothes", "body"]
 EXTRA_LINE = ("  - extra: (other notable things that place does not name, such as speech bubbles, text or objects; "
               "nothing about the characters)")
 ELSE_LINE = "  - (only main characters that are not people, such as an animal or a monster; e.g. dog: brown fur, sitting)"
+# ひな形の人物の段落のキーに添える、書くもの（looksは一時的なもの、face・clothes・bodyは普遍的なもの）
+LOOKS_LINE = "  - looks: (temporary states only, such as expression and gaze)"
+FACE_LINE = "  - face: (permanent features of the face only; a smile goes to looks)"
+CLOTHES_LINE = "  - clothes: (what the character always wears, including accessories such as a hair tie)"
+BODY_LINE = "  - body: (permanent features of the body, such as dark skin)"
 
 
 def fill_text(text, lines, keys):
@@ -33,7 +38,7 @@ def test_skeleton_lists_keys_without_values_and_shows_keyless_sections_an_exampl
     assert skeleton(sections) == ("picture:\n  - place:\n  - characters:\n  - vibes:\n  - view:\n"
                                   f"{EXTRA_LINE}\n\n"
                                   "action:\n  - (e.g. girl is running.)\n\n"
-                                  "girl:\n  - looks:\n  - clothes:\n  - body:\n\n"
+                                  f"girl:\n{LOOKS_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}\n\n"
                                   f"else:\n{ELSE_LINE}")
 
 
@@ -50,8 +55,17 @@ def test_skeleton_tells_what_goes_in_extra_and_else():
     assert skeleton([("picture", ["place", "view", "extra"]), ("girl", ["looks", "extra"]), ("else", [])],
                     view="(rule)") == ("picture:\n  - place:\n  - view: (rule)\n"
                                        f"{EXTRA_LINE}\n\n"
-                                       "girl:\n  - looks:\n  - extra:\n\n"
+                                       f"girl:\n{LOOKS_LINE}\n  - extra:\n\n"
                                        f"else:\n{ELSE_LINE}")
+
+
+def test_skeleton_tells_temporary_looks_and_permanent_face_clothes_body():
+    # 人物の段落（girl・girl A・guy…）のキーに書くものを添える: looksは一時的なもの（表情・視線）、face・clothes・bodyは
+    # 普遍的なもの（smileはlooks、hair tieはclothes、dark skinはbody）。人物でない段落（picture）のキーには添えない
+    assert skeleton([("girl A", ["looks", "face", "clothes", "body"]), ("guy", SUBJECT), ("picture", ["place"])]) == (
+        f"girl A:\n{LOOKS_LINE}\n{FACE_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}\n\n"
+        f"guy:\n{LOOKS_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}\n\n"
+        "picture:\n  - place:")
 
 
 def test_skeleton_writes_how_to_choose_on_the_view_of_picture_only():
@@ -86,6 +100,14 @@ def test_system_prompt_sends_actions_to_action_and_states_to_each_character():
     prompt = system_prompt([("action", []), ("girl", SUBJECT)])
     assert "Put only actions in action (what the characters are doing, including their posture, and how they interact)" in prompt
     assert "Expressions, gaze, appearance and clothing belong to each character's section, never to action" in prompt
+
+
+def test_system_prompt_puts_temporary_states_in_looks_and_permanent_features_elsewhere():
+    # 人物の段落の中では、looksは一時的なもの（表情・視線）だけ、face・clothes・bodyは普遍的なものだけ、と指示する
+    # （looksにdark skinのような普遍的なものが入らないように）
+    prompt = system_prompt([("girl", SUBJECT)])
+    assert ("Within a character's section, looks is only for temporary states such as expression and gaze; "
+            "face, clothes and body are only for permanent features.") in prompt
 
 
 def test_user_prompt_lists_samples_and_asks_for_this_image():
@@ -529,8 +551,8 @@ def test_qwen_fill_sends_format_samples_and_image_then_fills_empty_keys(qwen_api
     assert res["row"]["qwen_hint"] == ANSWER  # 表に無い段落（stick figure）も、答えにはそのまま残る
 
     first, second = stage(comfy), stage(comfy, step=2)
-    assert "girl:\n  - looks:\n  - face:\n  - clothes:\n  - body:" in first["system_prompt"]  # face は girl だけ
-    assert "guy:\n  - looks:\n  - clothes:\n  - body:" in first["system_prompt"]
+    assert f"girl:\n{LOOKS_LINE}\n{FACE_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}" in first["system_prompt"]  # face は girl だけ
+    assert f"guy:\n{LOOKS_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}" in first["system_prompt"]
     assert second["system_prompt"] == first["system_prompt"]  # 2段目にも同じシステムプロンプト
     assert sample_numbers(comfy) == [24, 25, 26, 27, 28, 29, 30, 31]  # 選んだ上の32行のうち、近い8行が見本（表の並びのまま）
     assert word_numbers(comfy) == [23, 22, 21, 20, 19, 18, 17, 16, 15, 14]  # 残りの24行の語句を多い順に10個（同じ数なら近い順）
