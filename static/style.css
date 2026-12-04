@@ -162,9 +162,12 @@ td.cell[data-section="action"] { min-width: calc(220px + var(--action-extra, 0px
 .choice.male { background: #e3eefc; border-color: #9fbff0; }
 .choice.male.on { background: #1a73e8; border-color: #1a73e8; color: #fff; }
 th .section-name.fixed { cursor: default; }
-td.cell textarea { width: 100%; min-height: 4.5em; resize: vertical; }
-/* 確定タグのある段落の入力欄: キーの名前の下に、そのキーの値だけの欄（1行から、打った分だけ伸びる）。最後に、ほかの行の「その他」 */
-td.cell .editor.split textarea { min-height: 0; }
+/* 入力欄（マウスを乗せた欄・打っている欄）: 表示中の欄と同じ形。枠と余白は無く、表示の行と同じ高さの行（1行から、打った分だけ伸びる）。打てる所は薄い背景。
+   確定タグのある段落は、キーの名前の下に、そのキーの値だけの欄。値の無いキーの欄は名前の右（表示中の、名前だけの行と同じ高さ）。最後に、ほかの行の「その他」 */
+td.cell .editor textarea { width: 100%; padding: 0; border: 0; border-radius: 0; background: #eef3fb; overflow: hidden; resize: none; }
+td.cell .editor .field.inline { display: flex; }
+td.cell .editor .field.inline > .field-key { flex: none; margin-right: 4px; }
+td.cell .editor .field.inline > .ws { flex: 1; min-width: 0; }
 td.cell .field-key { cursor: default; }
 
 /* 見出しの右端の ◀ で段落の列を細く畳み、▶ で開く。畳んだ列の欄は、入力のある行に ● だけ（picture・action の幅より後ろに置いて優先する） */

@@ -53,8 +53,10 @@ def filled(page, name, section="girl"):
 
 
 def open_editor(page, name, section="girl"):
-    """入力欄を開き、「その他」の欄（確定タグの無い段落は、ただ1つの欄）を返す"""
-    cell(page, name, section).click()
+    """入力欄を開き、「その他」の欄（確定タグの無い段落は、ただ1つの欄）を返す。入力欄の外（欄の左上の端。pictureは文字の部分の
+    charactersの行）を押すので、最初の値の無いキーの欄（無ければ最後の欄）の末尾から打てる"""
+    target = cell(page, name, section)
+    (target.locator(".ln.auto") if section == "picture" else target).click(position={"x": 1, "y": 1})
     return field(page, name, "", section)
 
 
@@ -207,7 +209,7 @@ def test_cell_shows_values_under_their_key_like_the_editor(page, imgs):
 def test_picture_editor_has_no_other_field_because_of_extra(page, imgs):
     # 確定タグに extra のある段落（picture）は「その他」の欄を出さない。前に書いたほかの行があるときだけ、消えないように出す
     load_dir(page, imgs)
-    cell(page, "a.png", "picture").locator(".text").click()
+    open_editor(page, "a.png", "picture")
     expect(cell(page, "a.png", "picture").locator(".field-key")).to_have_text(["place:", "vibes:", "view:", "extra:"])
     expect(field(page, "a.png", "", "picture")).to_have_count(0)
     expect(field(page, "a.png", "place", "picture")).to_be_focused()
@@ -220,6 +222,106 @@ def test_picture_editor_has_no_other_field_because_of_extra(page, imgs):
     expect(cell(page, "a.png", "picture").locator(".others")).to_have_text("その他:")
     cell(page, "a.png", "picture").locator(".text").click()
     expect(field(page, "a.png", "", "picture")).to_have_value("an old photo")
+
+
+def test_hovering_a_cell_opens_its_editor_without_focus_and_leaving_closes_it(page, imgs):
+    # マウスを乗せた欄は入力欄になる（フォーカスは移さず、行の選択も変えない）。打たずに離れたら表示に戻る。
+    # 押しても編集を始めない所（copy allなどの行・pictureのボタンの所）は、乗せても開かない
+    load_dir(page, imgs)
+    write(page, "a.png", "looks: standing")  # 書いたaの行を選ぶ
+    cell(page, "a.png").hover()
+    expect(field(page, "a.png", "looks")).to_have_value("standing")
+    expect(page.locator("td.cell textarea:focus")).to_have_count(0)
+    cell(page, "b.png").hover()  # 別の欄へ移ると、前の欄は表示に戻る
+    expect(field(page, "b.png", "looks")).to_have_value("")
+    expect(row(page, "b.png")).not_to_have_class(re.compile(r"\bselected\b"))
+    expect(row(page, "a.png")).to_have_class(re.compile(r"\bselected\b"))
+    expect(cell(page, "a.png").locator("textarea")).to_have_count(0)
+    expect(filled(page, "a.png")).to_have_text(["looks: standing"])
+    page.locator("#gridHead").hover()  # 表の外へ出ても戻る
+    expect(page.locator("td.cell textarea")).to_have_count(0)
+
+    for spot in [cell(page, "a.png").locator(".clips .copy-all"), choice(page, "a.png", "from behind")]:
+        spot.hover()
+        expect(page.locator("td.cell textarea")).to_have_count(0)
+    cell(page, "a.png", "picture").locator(".text").hover()
+    expect(field(page, "a.png", "place", "picture")).to_be_visible()
+
+
+def test_clicking_a_field_of_the_hovered_editor_puts_the_caret_where_clicked(page, imgs):
+    # 乗せて開いた入力欄は、押した所から打てる（打ち始めた行を選ぶ）
+    load_dir(page, imgs)
+    write(page, "a.png", "looks: standing")
+    write(page, "b.png", "looks: sitting")  # 選ぶのはbの行
+    cell(page, "a.png").hover()
+    looks = field(page, "a.png", "looks")
+    looks.click(position={"x": 1, "y": 10})  # 値の頭
+    expect(looks).to_be_focused()
+    assert looks.evaluate("el => el.selectionStart") == 0
+    expect(row(page, "a.png")).to_have_class(re.compile(r"\bselected\b"))
+    expect(row(page, "b.png")).not_to_have_class(re.compile(r"\bselected\b"))
+    page.keyboard.type("happy, ")
+    looks.evaluate("el => el.blur()")
+    expect(filled(page, "a.png")).to_have_text(["looks: happy, standing"])
+
+
+def test_typing_cell_stays_open_while_other_cells_open_on_hover(page, imgs):
+    # 打っている欄は、マウスが離れても開いたまま。ほかの欄も乗せれば入力欄になり、押せば打つ欄が移る（打っていた欄は確定する）
+    load_dir(page, imgs)
+    write(page, "b.png", "looks: sitting")
+    open_editor(page, "a.png")
+    page.keyboard.type("waving")  # 最初の値の無いキー（looks）
+    cell(page, "b.png").hover()
+    expect(field(page, "b.png", "looks")).to_have_value("sitting")
+    expect(field(page, "a.png", "looks")).to_be_focused()
+    expect(field(page, "a.png", "looks")).to_have_value("waving")
+    field(page, "b.png", "looks").click()
+    expect(field(page, "b.png", "looks")).to_be_focused()
+    expect(filled(page, "a.png")).to_have_text(["looks: waving"])
+    expect(row(page, "b.png")).to_have_class(re.compile(r"\bselected\b"))
+
+
+def test_editor_keeps_the_shape_of_the_cell(page, imgs):
+    # 入力欄は表示中の欄と同じ形（値はキーの名前の下、値の無いキーは名前の右に欄。枠と余白なし。charactersの行もそのまま）。
+    # 増えるのは、ほかの行の無い欄の「その他」の1行だけ。pictureのボタンも残る
+    load_dir(page, imgs)
+    long = "standing, smiling, looking at viewer, arms behind back"
+    write(page, "a.png", "place: ship bow\nvibes: romantic", section="picture")  # charactersが入る前に（writeは値のある行を比べる）
+    write(page, "a.png", f"looks: {long}\nbody: long hair\ngirl is waving")
+    write(page, "b.png", f"looks: {long}")
+    write(page, "a.png", "girl waves.\nguy smiles.", section="action")
+    for name, section, more in [("a.png", "girl", 0), ("b.png", "girl", 21), ("a.png", "picture", 0), ("a.png", "action", 0)]:
+        text = cell(page, name, section).locator(".text")
+        page.locator("#gridHead").hover()
+        before = text.bounding_box()["height"]
+        text.hover()
+        expect(cell(page, name, section).locator("textarea").first).to_be_visible()
+        assert abs(text.bounding_box()["height"] - before - more) < 0.5, (name, section)
+    expect(cell(page, "a.png", "picture").locator(".choices")).to_be_visible()
+    expect(cell(page, "a.png", "picture").locator(".ln.auto")).to_have_text("characters: 1 girl")
+
+
+def test_view_buttons_stay_while_typing_picture_and_commit_the_typing(page, imgs):
+    # pictureのボタンは入力欄の間も残る。打っている途中で押すと、打った分を確定してから選ぶ
+    load_dir(page, imgs)
+    cell(page, "a.png", "picture").locator(".text").hover()
+    field(page, "a.png", "place", "picture").click()
+    page.keyboard.type("qqq")
+    choice(page, "a.png", "from behind").click()
+    expect(picture_view(page, "a.png")).to_have_text("view: from behind")
+    expect(cell(page, "a.png", "picture").locator(".ln", has_text="place:")).to_have_text("place: qqq")
+
+
+def test_hovered_cell_is_drawn_again_when_its_row_changes(page, imgs):
+    # 乗せて開いた欄も、ほかの欄の入力で変わった所（characters）は描き直す（開いたまま）
+    load_dir(page, imgs)
+    open_editor(page, "a.png")
+    page.keyboard.type("waving")
+    cell(page, "a.png", "picture").locator(".text").hover()
+    expect(field(page, "a.png", "place", "picture")).to_be_visible()
+    page.keyboard.press("Control+Enter")  # girlを確定（マウスはpictureの上のまま）
+    expect(cell(page, "a.png", "picture").locator(".ln.auto")).to_have_text("characters: 1 girl")
+    expect(field(page, "a.png", "place", "picture")).to_be_visible()
 
 
 def test_edit_updates_tokens_and_preview_then_saves(page, imgs, tool):

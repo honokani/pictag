@@ -42,7 +42,8 @@ const state = {
     selected: new Set(),  // 行の index
     anchor: null,         // Shift 範囲選択の起点（最後にクリックした行）
     dirty: false,
-    editor: null,         // {index, section, td, keys, fields}（fields: 欄の textarea。data-key がキー、「その他」は空）
+    editor: null,         // 打っている入力欄 {index, section, td, keys, fields, root}（fields: 欄の textarea。data-key がキー、「その他」は空）
+    peek: null,           // マウスを乗せて開いた入力欄（形はeditorと同じ。フォーカスが入るとeditorになる）
     suggest: null,        // {el, section, ctx, items, active, moved}
     pending: new Set(),   // 送信中の入力（保存の前に待つ）
     verbChanges: [],      // ⇄ の窓に出した、動詞の形をそろえる案（/verb_forms の changes）
@@ -100,10 +101,17 @@ function setDirty(dirty) {
     $('renameProjectButton').disabled = !state.loaded;
 }
 
-function autosize(el) {
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight + 2}px`;
+// 欄の高さを中身に合わせる（枠の分を足す。まとめて測り、表の組み直しを1回にする）
+function autosizeAll(els) {
+    els.forEach(el => { el.style.height = 'auto'; });
+    const heights = els.map(el => {
+        const style = getComputedStyle(el);
+        return el.scrollHeight + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+    });
+    els.forEach((el, i) => { el.style.height = `${heights[i]}px`; });
 }
+
+const autosize = el => autosizeAll([el]);
 
 // ---- 入力の解釈（caption_format.py / words.py と同じ規則） ----
 
@@ -1230,10 +1238,7 @@ function cellHtml(section, row) {
     const byKey = phrasesByKey(row.texts[section]);
     const lineHtml = (line, keyed) => {
         const {key, phrases} = parseLine(line);
-        if (state.autoKeys.includes(key)) {
-            const value = row.characters || '';
-            return `<div class="ln auto${value ? '' : ' empty'}" title="自動">${keyValueHtml(key, value)}</div>`;
-        }
+        if (state.autoKeys.includes(key)) return autoLineHtml(key, row);
         const conflict = key ? conflictOf(key, byKey[key] || []) : null;
         const classes = ['ln', phrases.length === 0 ? 'empty' : '', conflict ? 'conflict' : ''].filter(Boolean).join(' ');
         const title = conflict ? ` title="${escapeHtml(groupTitle(conflict, state.groups.indexOf(conflict)))}"` : '';
@@ -1250,6 +1255,12 @@ function cellHtml(section, row) {
 
 // キーの名前の行と、その下の値の行（名前の後ろの空白は、文字として読んだときに「key: value」になるように）
 const keyValueHtml = (key, value) => `<div class="key">${escapeHtml(key)}: </div>${value ? `<div class="val">${escapeHtml(value)}</div>` : ''}`;
+
+// 自動のキー（characters）の行。表示中の欄にも入力欄にも、同じ所に出す（書けない）
+function autoLineHtml(key, row) {
+    const value = row.characters || '';
+    return `<div class="ln auto${value ? '' : ' empty'}" title="自動">${keyValueHtml(key, value)}</div>`;
+}
 
 // 段落の欄。畳んだ列は、入力があれば ● だけ（クリックで列を開いて編集を始める）
 function cellTd(section, row) {
@@ -1415,42 +1426,50 @@ function withWhitespaceMarks(el) {
 }
 
 // ---- 入力欄 ----
+// マウスを乗せた欄は入力欄になる（state.peek。フォーカスは移さず、行の選択も変えない。打たずに離れたら表示に戻す）。
+// 入力欄にフォーカスが入ると、打っている欄（state.editor）になる（行を選び、フォーカスが外れたら確定する）。打っている間も、ほかの欄は乗せれば入力欄になる
 
-function startEdit(td) {
-    if (state.editor && state.editor.td === td) return;
-    commitEdit();
+// 欄の文字の部分（.text）を入力欄にする（フォーカスは移さない。copy allなどの行とpictureのボタンは残す）。表示中の欄と同じ形:
+// 確定タグのある段落は、キーごとの欄に分ける（値のあるキーは名前の下、値の無いキーは名前の右。自動のキーの行もそのまま出す。最後に、ほかの行の「その他」）。
+// 無い段落（action・else）は1つの欄。確定タグに extra のある段落（picture）は、extra に書けるので「その他」を出さない（前に書いたほかの行があれば、消えないように出す）
+function openEditor(td) {
     const index = Number(td.closest('tr').dataset.index);
     const section = td.dataset.section;
-    // 編集する行を選択状態にする（選択中の行の中なら選択はそのまま）
-    if (!state.selected.has(index)) {
-        state.selected = new Set([index]);
-        state.anchor = index;
-        paintSelection();
-    }
-    // 確定タグのある段落は、キーごとの欄に分ける（キーの名前の下に、そのキーの値だけ。最後に、ほかの行の「その他」）。無い段落（action・else）は1つの欄
-    // 確定タグに extra のある段落（picture）は、extra に書けるので「その他」を出さない（前に書いたほかの行があれば、消えないように出す）
+    const row = state.byIndex.get(index);
     const keys = editKeys(section);
-    const {values, rest} = splitText(state.byIndex.get(index).texts[section] || '', keys);
+    const {values, rest} = splitText(row.texts[section] || '', keys);
     const others = !keys.includes('extra') || rest.length > 0;
     const fieldOf = (key, value) => {
         const el = document.createElement('textarea');
         el.dataset.key = key;
         el.value = value;
-        if (keys.length) el.rows = 1;  // 分けた欄は1行から（打った分だけ伸びる）
+        el.rows = 1;  // 1行から（打った分だけ伸びる）
         return el;
     };
     const fields = [...keys.map(key => fieldOf(key, values[key])), ...(others ? [fieldOf('', rest.join('\n'))] : [])];
-    const editor = document.createElement('div');
-    editor.className = keys.length ? 'editor split' : 'editor';
-    editor.append(...fields.flatMap(el => {
-        if (!keys.length) return [withWhitespaceMarks(el)];
+    const byKey = new Map(fields.map(el => [el.dataset.key, el]));
+    const labeled = (el, name) => {
+        const box = document.createElement('div');
+        box.className = el.value ? 'field' : 'field inline';
         const label = document.createElement('div');
         label.className = 'field-key';
-        label.textContent = el.dataset.key ? `${el.dataset.key}:` : 'その他:';
-        return [label, withWhitespaceMarks(el)];
-    }));
-    td.replaceChildren(...td.querySelectorAll(':scope > .clips'), editor);  // copy all・paste if formatted の行は残す
-    state.editor = {index, section, td, keys, fields};
+        label.textContent = `${name}:`;
+        box.append(label, withWhitespaceMarks(el));
+        return box;
+    };
+    const autoLine = key => {
+        const box = document.createElement('div');
+        box.innerHTML = autoLineHtml(key, row);
+        return box.firstElementChild;
+    };
+    const editor = document.createElement('div');
+    editor.className = keys.length ? 'editor split' : 'editor';
+    editor.append(...(keys.length
+        ? [...templateKeys(section).map(key => (byKey.has(key) ? labeled(byKey.get(key), key) : autoLine(key))),
+            ...(others ? [labeled(byKey.get(''), 'その他')] : [])]
+        : [withWhitespaceMarks(fields[0])]));
+    td.querySelector('.text').replaceChildren(editor);
+    const opened = {index, section, td, keys, fields, root: editor};
     fields.forEach(el => {
         el.addEventListener('input', () => { autosize(el); showSuggestions(el, section, editorContext); });
         el.addEventListener('keydown', event => {
@@ -1474,12 +1493,14 @@ function startEdit(td) {
                 }, 0);
             }
         });
-        autosize(el);
     });
+    autosizeAll(fields);
+    // フォーカスが入ったら、打っている欄にする
+    editor.addEventListener('focusin', () => activate(opened));
     // 欄を移っても確定しない（前の欄の候補はしまう）。欄の外へフォーカスが出たら確定する
     editor.addEventListener('focusout', event => {
         hideSuggestions();
-        if (!editor.contains(event.relatedTarget)) commitEdit();
+        if (state.editor === opened && !editor.contains(event.relatedTarget)) commitEdit();
     });
     // キーの名前などを押してもフォーカスを外さない（外すと確定する）。キーの名前を押せば、その欄へ
     editor.addEventListener('mousedown', event => {
@@ -1488,8 +1509,54 @@ function startEdit(td) {
         const label = event.target.closest('.field-key');
         if (label) focusEnd(label.nextElementSibling.querySelector('textarea'));
     });
-    // 最初の値の無いキーの欄（無ければ最後の欄）の末尾から
+    return opened;
+}
+
+// マウスを乗せた欄を入力欄にする（打っている欄は、そのまま）。前に乗せていた欄は表示に戻す。tdがnullなら戻すだけ
+function peekCell(td) {
+    if (state.peek && !state.peek.root.isConnected) state.peek = null;  // 行や表を描き直すと消える
+    if (td && td === state.peek?.td) return;
+    closePeek();
+    if (td && td !== state.editor?.td) state.peek = openEditor(td);
+}
+
+// 乗せて開いていた欄を表示に戻す（フォーカスが入っていないので、書き換えは無い）
+function closePeek() {
+    const peek = state.peek;
+    if (!peek) return;
+    state.peek = null;
+    if (peek.root.isConnected) peek.td.innerHTML = cellHtml(peek.section, state.byIndex.get(peek.index));
+}
+
+// 欄を描き直す（打っている欄は触らない。乗せて開いていた欄は、新しい中身で開き直す）
+function repaintCell(td, section, row) {
+    if (td === state.editor?.td) return;
+    const peeked = td === state.peek?.td;
+    if (peeked) state.peek = null;
+    td.innerHTML = cellHtml(section, row);
+    if (peeked) state.peek = openEditor(td);
+}
+
+// 欄の編集を始める（入力欄の外を押したとき・畳んだ列を開いたとき）: 最初の値の無いキーの欄（無ければ最後の欄）の末尾から
+function startEdit(td) {
+    if (td === state.editor?.td) return;
+    commitEdit();
+    peekCell(td);
+    const {fields} = state.peek;
     focusEnd(fields.find(el => el.dataset.key && !el.value.trim()) || fields[fields.length - 1]);
+}
+
+// 入力欄にフォーカスが入った: 打っている欄にする（前に打っていた欄は確定する）。その行を選ぶ（選択中の行の中なら選択はそのまま）
+function activate(opened) {
+    if (state.editor === opened) return;
+    commitEdit();
+    if (state.peek === opened) state.peek = null;
+    state.editor = opened;
+    if (!state.selected.has(opened.index)) {
+        state.selected = new Set([opened.index]);
+        state.anchor = opened.index;
+        paintSelection();
+    }
 }
 
 function focusEnd(el) {
@@ -1540,9 +1607,9 @@ async function sendText(row, section, text) {
             tr.querySelector('td.hint').outerHTML = previewHtml(row);
             fitHints(tr);
         }
-        // 人物の段落を書き換えると characters が変わるので picture の欄を描き直す（編集中なら触らない）
+        // 人物の段落を書き換えると characters が変わるので picture の欄を描き直す（打っている欄なら触らない）
         const picture = tr.querySelector('td.cell[data-section="picture"]');
-        if (picture && !picture.querySelector('textarea') && !picture.classList.contains('folded')) picture.innerHTML = cellHtml('picture', row);
+        if (picture && !picture.classList.contains('folded')) repaintCell(picture, 'picture', row);
     }
     paintQwenButtons();  // キャプションが空になった・空でなくなったら、下の行の見本の数が変わる
     setDirty(true);
@@ -1616,7 +1683,7 @@ async function pasteFormatted(button) {
     const changed = text !== (row.texts[section] || '');
     row.texts[section] = text;
     const td = rowElement(row.index)?.querySelector(`td.cell[data-section="${CSS.escape(section)}"]`);
-    if (td && !td.querySelector('textarea')) td.innerHTML = cellHtml(section, row);
+    if (td) repaintCell(td, section, row);
     setStatus(`${row['サムネイル']}の${section}に貼りました`, 'ok');
     if (!changed) return;
     refreshAutoMarks(row);
@@ -2500,16 +2567,29 @@ function wire() {
             selectRow(index, event);
         } else if (td.classList.contains('folded')) {
             openSection(td.dataset.section, index);
-        } else if (td.classList.contains('cell') && !td.querySelector('textarea')) {
+        } else if (td.classList.contains('cell')) {
             // ボタンのある欄（picture）は文字の部分だけで編集を始める（ボタンの間や余白の誤クリックで開かない）
             if (td.querySelector('.choices') && !event.target.closest('.text')) return;
-            startEdit(td);
+            // 入力欄の中を押したら、押した所から打つ（フォーカスが入って、打っている欄になる）。入力欄の外は、最初の値の無いキーの欄から
+            if (!event.target.closest('textarea')) startEdit(td);
         }
     });
-    // copy all・paste if formatted を押しても、書いている欄からフォーカスを外さない（押した後で確定してから使う）
+    // copy all・paste if formatted を押しても、書いている欄からフォーカスを外さない（押した後で確定してから使う）。
+    // 打っているpictureのボタンも同じ（外すと、確定で欄を描き直すので、押したボタンが消える）
     $('gridBody').addEventListener('mousedown', event => {
-        if (event.target.closest('.clips')) event.preventDefault();
+        const typing = event.target.closest('.choices') && event.target.closest('td') === state.editor?.td;
+        if (event.target.closest('.clips') || typing) event.preventDefault();
     });
+    // マウスを乗せた欄は入力欄に。押せば編集を始める所だけ（copy allなどの行と、pictureのボタンの所は除く）。
+    // ボタンを押したまま（範囲を選んでいる間など）は変えない。マウスを動かしたときだけ見る（確定やスクロールで下の欄が変わっても、
+    // 動かすまでは表示のまま。確定した結果が見え、スクロール中に開き直さない）
+    $('gridBody').addEventListener('mousemove', event => {
+        if (event.buttons) return;
+        const td = event.target.closest('td.cell:not(.folded)');
+        const editable = td && !event.target.closest('.clips') && (!td.querySelector('.choices') || event.target.closest('.text'));
+        peekCell(editable ? td : null);
+    });
+    $('gridBody').addEventListener('mouseleave', () => peekCell(null));
     // hint はフォーカスしたら全体を選ぶ（すぐコピーできるように）
     $('gridBody').addEventListener('focusin', event => {
         if (event.target.matches('td.hint textarea')) event.target.select();
