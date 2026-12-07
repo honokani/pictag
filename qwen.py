@@ -2,6 +2,7 @@
 
 - 2段で頼む。1段目は思考オンで考えさせ、その思考を2段目（思考オフ）に渡してキャプションを書かせる。
   どちらの段にも、同じシステムプロンプト（指示文と、段落・確定タグの空のひな形）と、その行の画像を送る
+- 温度は、考える1段目を0.9に上げ、答えを書く2段目は0.6にする。ほかの値はComfyUIの既定で、シードは頼むたびに引き直す
 - 行の選び方: キャプションのある行を32行（🤖 は上にある行から近い順、🔖・🔄 は同じマークの行を先にランダム、
   🎲 はほかの行からランダム）。そのうち頼む文にいちばん近い8行を見本に、残りの24行からよく使う語句を数える
 - 1段目に送るもの: 見本（キャプション8個。足りなければ、足りない分を公開の例（public_samples.SCENES）で補う）と、
@@ -41,6 +42,11 @@ WORD_SECTIONS = ['picture', 'action', 'girl', 'guy']  # 語句を数える段落
 WORD_COUNT = 10     # 段落ごとに2段目に渡す語句の数（多い順）
 THINK_LENGTH = 1024  # 1段目（思考）の長さの上限（トークン。思考が途中で切れないように）
 MAX_LENGTH = 700    # 2段目（答え）の長さの上限（トークン。キャプションの上限 507 に余裕を足す）
+THINK_TEMPERATURE = 0.9   # 1段目（思考）の温度（考えている間だけ上げる）
+ANSWER_TEMPERATURE = 0.6  # 2段目（答え）の温度
+# 温度のほかに渡す値は、ComfyUIの既定（画面でSampling Modeをonにしたときと同じ）
+SAMPLING = {'top_k': 64, 'top_p': 0.95, 'min_p': 0.05, 'repetition_penalty': 1.05, 'presence_penalty': 0.0}
+SEED_LIMIT = 2 ** 64  # シードは0〜これ未満（TextGenerateの上限0xffffffffffffffffまで）
 IMAGE_SIDE = 1024   # 送る画像の長辺（画像のトークン数を抑える）
 UPLOAD_FOLDER = 'pictag'  # ComfyUI の input/ の下に置く（同じ画像は上書きする）
 TIMEOUT = 300       # 答えを待つ時間（秒。段ごと）
@@ -496,30 +502,46 @@ def upload(url, image, name):
     return f"{saved['subfolder']}/{saved['name']}" if saved.get('subfolder') else saved['name']
 
 
-def comfy_graph(image_name, prompt, system, thinking):
+def sampling_inputs(temperature, seed):
+    """TextGenerateのsampling_modeをonにして、温度とシードを渡す入力。DynamicComboの中の値は
+    「sampling_mode.値の名前」の平らなキーで渡す（ComfyUIが辞書に組み直す）"""
+    values = {'temperature': temperature, **SAMPLING, 'seed': seed}
+    return {'sampling_mode': 'on', **{f'sampling_mode.{key}': value for key, value in values.items()}}
+
+
+def comfy_graph(image_name, prompt, system, thinking, seed):
     """ComfyUI に送るノードのつながり: Qwen を読む → LoRA を当てる → 画像を読む → 文章を作る → 受け取る
 
-    thinking が True なら1段目（思考オンで、思考を受け取る）、False なら2段目（思考オフで、生成テキストを受け取る）
+    thinking が True なら1段目（思考オンで、思考を受け取る）、False なら2段目（思考オフで、生成テキストを受け取る）。
+    温度は1段目がTHINK_TEMPERATURE、2段目がANSWER_TEMPERATURE。seedはその段のシード
     """
     def node(class_type, **inputs):
         return {'class_type': class_type, 'inputs': inputs}
 
     lora = {'loras.0.lora_name': TE_LORA, 'loras.0.strength': TE_LORA_STRENGTH, 'loras.0.enabled': True}
+    sampling = sampling_inputs(THINK_TEMPERATURE if thinking else ANSWER_TEMPERATURE, seed)
     return {'clip': node('CLIPLoader', clip_name=CLIP, type=CLIP_TYPE, device='default'),
             'lora': node('LoadLoraTextEncoder', clip=['clip', 0], **lora),
             'img': node('LoadImage', image=image_name),
             'tg': node('TextGenerate', clip=['lora', 0], prompt=prompt, max_length=THINK_LENGTH if thinking else MAX_LENGTH,
-                       sampling_mode='off', image=['img', 0], thinking=thinking, use_default_template=True,
+                       **sampling, image=['img', 0], thinking=thinking, use_default_template=True,
                        system_prompt=system, mtp='auto'),
             'show': node('PreviewAny', source=['tg', 1 if thinking else 0])}
 
 
+def new_seed():
+    """段のシード（頼むたびに引き直す。同じ入力でも毎回違う文になる）"""
+    return random.randrange(SEED_LIMIT)
+
+
 def generate(url, image, name, prompt, system, words=(), timeout=TIMEOUT):
     """画像を送って Qwen に2段で書かせ、答えの文面を返す: 1段目（思考オン）に prompt を、2段目（思考オフ）に
-    1段目の思考と、よく使う語句（words）を渡す（失敗は RuntimeError、時間切れは TimeoutError。どちらも段ごと）"""
+    1段目の思考と、よく使う語句（words）を渡す。シードは段ごとに引き直す（失敗は RuntimeError、時間切れは TimeoutError。
+    どちらも段ごと）"""
     image_name = upload(url, image, name)
-    thinking = run(url, comfy_graph(image_name, prompt, system, thinking=True), timeout)
-    return run(url, comfy_graph(image_name, words_prompt(thinking, words), system, thinking=False), timeout)
+    thinking = run(url, comfy_graph(image_name, prompt, system, thinking=True, seed=new_seed()), timeout)
+    answer = comfy_graph(image_name, words_prompt(thinking, words), system, thinking=False, seed=new_seed())
+    return run(url, answer, timeout)
 
 
 def run(url, graph, timeout=TIMEOUT):
