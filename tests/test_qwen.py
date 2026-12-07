@@ -207,8 +207,8 @@ def test_words_prompt_is_the_thinking_alone_without_words():
 def test_comfy_graph_thinks_first_then_writes_the_caption_without_thinking():
     # どちらの段も Qwen3.5 9B（moss_image）にテキストエンコーダーの LoRA を当て、同じ画像とシステムプロンプトを渡す。
     # 1段目は思考オンで、思考（2つ目の出力）を受け取る。2段目は思考オフで、生成テキスト（1つ目の出力）を受け取る
-    first = comfy_graph("pictag/a.jpg", "ask", "system", thinking=True)
-    second = comfy_graph("pictag/a.jpg", "thought and words", "system", thinking=False)
+    first = comfy_graph("pictag/a.jpg", "ask", "system", thinking=True, seed=11)
+    second = comfy_graph("pictag/a.jpg", "thought and words", "system", thinking=False, seed=22)
     for graph in (first, second):
         assert graph["clip"] == {"class_type": "CLIPLoader", "inputs": {
             "clip_name": "qwen3.5_9b_int8_convrot.safetensors", "type": "moss_image", "device": "default"}}
@@ -218,12 +218,26 @@ def test_comfy_graph_thinks_first_then_writes_the_caption_without_thinking():
         assert graph["img"] == {"class_type": "LoadImage", "inputs": {"image": "pictag/a.jpg"}}
         tg = graph["tg"]["inputs"]
         assert (tg["clip"], tg["image"], tg["system_prompt"]) == (["lora", 0], ["img", 0], "system")
-        assert (tg["sampling_mode"], tg["use_default_template"], tg["mtp"]) == ("off", True, "auto")
+        assert (tg["use_default_template"], tg["mtp"]) == (True, "auto")
     assert (first["tg"]["inputs"]["prompt"], second["tg"]["inputs"]["prompt"]) == ("ask", "thought and words")
     assert (first["tg"]["inputs"]["thinking"], first["tg"]["inputs"]["max_length"]) == (True, 1024)
     assert (second["tg"]["inputs"]["thinking"], second["tg"]["inputs"]["max_length"]) == (False, 700)
     assert first["show"] == {"class_type": "PreviewAny", "inputs": {"source": ["tg", 1]}}
     assert second["show"] == {"class_type": "PreviewAny", "inputs": {"source": ["tg", 0]}}
+
+
+def test_comfy_graph_thinks_at_temperature_0_9_and_writes_at_0_6():
+    # 考える間（1段目）は温度を0.9に上げ、答え（2段目）は0.6で書く。温度のほかの値は ComfyUI の既定（画面で
+    # Sampling Mode を on にしたときと同じ）。DynamicCombo の中の値は「sampling_mode.値の名前」の平らなキーで渡す
+    def sampling(graph):
+        return {key: value for key, value in graph["tg"]["inputs"].items() if key.startswith("sampling_mode")}
+
+    defaults = {"sampling_mode.top_k": 64, "sampling_mode.top_p": 0.95, "sampling_mode.min_p": 0.05,
+                "sampling_mode.repetition_penalty": 1.05, "sampling_mode.presence_penalty": 0.0}
+    assert sampling(comfy_graph("pictag/a.jpg", "ask", "system", thinking=True, seed=11)) == {
+        "sampling_mode": "on", "sampling_mode.temperature": 0.9, **defaults, "sampling_mode.seed": 11}
+    assert sampling(comfy_graph("pictag/a.jpg", "thought", "system", thinking=False, seed=22)) == {
+        "sampling_mode": "on", "sampling_mode.temperature": 0.6, **defaults, "sampling_mode.seed": 22}
 
 
 def test_characters_note_names_the_characters_and_the_words_for_them():
@@ -573,6 +587,15 @@ def test_qwen_fill_lists_the_words_of_each_key_in_the_template_order(qwen_api, c
     poses = ", ".join(f"pose{i}" for i in range(23, 13, -1))  # 残りの24行のうち、近い10行
     hairs = ", ".join(f"hair{i}" for i in range(23, 13, -1))
     assert f"girl:\n  looks: {poses}\n  body: {hairs}\n" in stage(comfy, step=2)["prompt"]
+
+
+def test_qwen_fill_draws_a_new_seed_for_every_request(qwen_api, comfy):
+    # シードは段ごと・押すたびに引き直す（同じ入力でも毎回違う下書きになる）。TextGenerate のシードは 0〜2**64-1
+    for name in (ASK, SPARE):
+        assert qwen_api.qwen_fill(qwen_api.row_index(name))["success"]
+    seeds = [stage(comfy, fill, step)["sampling_mode.seed"] for fill in (0, 1) for step in (1, 2)]
+    assert all(isinstance(seed, int) and 0 <= seed < 2 ** 64 for seed in seeds)
+    assert len(set(seeds)) == 4
 
 
 ANSWER_VIEW = ("picture:\n  - place: hilltop\n  - view: from side, from front, wide shot, third-person POV\n\n"
