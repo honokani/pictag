@@ -220,7 +220,7 @@ def test_comfy_graph_thinks_first_then_writes_the_caption_without_thinking():
         assert (tg["clip"], tg["image"], tg["system_prompt"]) == (["lora", 0], ["img", 0], "system")
         assert (tg["use_default_template"], tg["mtp"]) == (True, "auto")
     assert (first["tg"]["inputs"]["prompt"], second["tg"]["inputs"]["prompt"]) == ("ask", "thought and words")
-    assert (first["tg"]["inputs"]["thinking"], first["tg"]["inputs"]["max_length"]) == (True, 1024)
+    assert (first["tg"]["inputs"]["thinking"], first["tg"]["inputs"]["max_length"]) == (True, 1536)
     assert (second["tg"]["inputs"]["thinking"], second["tg"]["inputs"]["max_length"]) == (False, 700)
     assert first["show"] == {"class_type": "PreviewAny", "inputs": {"source": ["tg", 1]}}
     assert second["show"] == {"class_type": "PreviewAny", "inputs": {"source": ["tg", 0]}}
