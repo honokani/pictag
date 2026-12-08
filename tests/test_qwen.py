@@ -183,25 +183,37 @@ def test_frequent_words_leaves_out_the_view_of_picture():
     assert frequent_words(captions) == [("picture", [("place", ["beach"])])]
 
 
-def test_words_prompt_adds_the_frequent_words_by_key_after_the_thinking():
-    # 2段目には、1段目の思考に、ほかのキャプションでよく使う語句をキーごとに足す（キーの無い語句だけの段落は1行。
-    # 表せなければ縛られずに書いてよい、と添える）
+def test_words_prompt_gives_the_thinking_as_draft_notes_then_the_frequent_words_by_key_and_the_task():
+    # 2段目には、1段目の思考に下書きだという見出しを付け（温度を上げて考えたので、推測・くり返し・違うキーの語句が混じる）、
+    # ほかのキャプションでよく使う語句をキーごとに足し（キーの無い語句だけの段落は1行。表せなければ縛られずに書いてよい、と
+    # 添える）、最後に、下書きを画像と照らして、見えるものだけを属するキーに1回だけ書くよう頼む
     words = [("picture", [("place", ["beach", "night"]), ("view", ["from side"])]),
              ("action", [("", ["girl waves", "guy sits."])]),
              ("girl", [("looks", ["smile"]), ("", ["girl is tall."])])]
     assert words_prompt("The girl is on a beach.", words) == (
+        "Draft notes written while looking at this image (they may include guesses, repeated phrases and phrases "
+        "under the wrong key):\n\n"
         "The girl is on a beach.\n\n---\n\n"
         "Words often used in other captions of the same set:\n"
         "picture:\n  place: beach, night\n  view: from side\n"
         "action: girl waves, guy sits.\n"
         "girl:\n  looks: smile\n  girl is tall.\n\n"
         "Use these words when they fit the image. If they cannot express something in the image, "
-        "do not be bound by them and describe it in your own words.")
+        "do not be bound by them and describe it in your own words.\n\n"
+        "Write the caption from the draft notes. Check each phrase against the image, keep only what you can see, "
+        "put it under the key it belongs to, and use it only once.")
 
 
-def test_words_prompt_is_the_thinking_alone_without_words():
-    assert words_prompt("The girl is on a beach.", []) == "The girl is on a beach."
-    assert words_prompt("", [("girl", [("looks", ["smile"])])]).startswith("Words often used")  # 思考が空なら語句だけ
+def test_words_prompt_without_words_is_the_draft_notes_and_the_task():
+    # 語句が無ければ、見出しを付けた思考と、頼む文だけ。思考が空なら（下書きが無いので）見出しも頼む文も付けず、語句だけ
+    assert words_prompt("The girl is on a beach.", []) == (
+        "Draft notes written while looking at this image (they may include guesses, repeated phrases and phrases "
+        "under the wrong key):\n\n"
+        "The girl is on a beach.\n\n---\n\n"
+        "Write the caption from the draft notes. Check each phrase against the image, keep only what you can see, "
+        "put it under the key it belongs to, and use it only once.")
+    words_only = words_prompt("", [("girl", [("looks", ["smile"])])])
+    assert words_only.startswith("Words often used") and "draft notes" not in words_only.lower()
 
 
 def test_comfy_graph_thinks_first_then_writes_the_caption_without_thinking():
@@ -570,7 +582,9 @@ def test_qwen_fill_sends_format_samples_and_image_then_fills_empty_keys(qwen_api
     assert second["system_prompt"] == first["system_prompt"]  # 2段目にも同じシステムプロンプト
     assert sample_numbers(comfy) == [24, 25, 26, 27, 28, 29, 30, 31]  # 選んだ上の32行のうち、近い8行が見本（表の並びのまま）
     assert word_numbers(comfy) == [23, 22, 21, 20, 19, 18, 17, 16, 15, 14]  # 残りの24行の語句を多い順に10個（同じ数なら近い順）
-    assert second["prompt"].startswith(f"{comfy.thinking}\n\n---\n\nWords often used")  # 1段目の思考に語句を足す
+    assert second["prompt"].startswith("Draft notes written while looking at this image")  # 1段目の思考は下書きとして渡す
+    assert f"):\n\n{comfy.thinking}\n\n---\n\nWords often used" in second["prompt"]  # 見出しのあとに思考、そのあとに語句
+    assert second["prompt"].endswith("and use it only once.")  # 最後に、下書きを画像と照らして書くよう頼む
     assert "Words often used" not in first["prompt"] and "Example captions" not in second["prompt"]  # 見本は1段目、語句は2段目だけ
     assert second["max_length"] > 507  # キャプションの上限より長く書ける
     stem = ASK.removesuffix(".png")
@@ -723,13 +737,13 @@ def test_qwen_answer_stays_for_hint_by_qwen_after_reopening(qwen_api):
 
 def test_qwen_fill_fills_up_with_public_samples_when_short(qwen_api, comfy):
     # 見本（8個）に足りなければ、足りない分を公開の例（映画の場面）から。公開の例は頼む文から遠い前の方。
-    # 語句は、見本にしなかった残りの行からだけ（公開の例からは取らない。残りが無ければ、2段目は思考だけ）
+    # 語句は、見本にしなかった残りの行からだけ（公開の例からは取らない。残りが無ければ、2段目は見出しを付けた思考と頼む文だけ）
     res = qwen_api.qwen_fill(qwen_api.row_index("r02.png"))  # 上は2行
     assert res["success"] and res["public"] == 6, res
     samples = sample_captions(comfy)
     assert len(samples) == 8 and "third-person POV" in samples[0]
     assert sample_numbers(comfy) == [0, 1]
-    assert stage(comfy, step=2)["prompt"] == comfy.thinking
+    assert stage(comfy, step=2)["prompt"] == words_prompt(comfy.thinking, [])  # 語句の一覧は付けない
     res = qwen_api.qwen_fill(qwen_api.row_index("r10.png"))  # 上は10行
     assert res["success"] and res["public"] == 0, res
     assert (sample_numbers(comfy, 1), word_numbers(comfy, 1)) == ([2, 3, 4, 5, 6, 7, 8, 9], [1, 0])
@@ -743,7 +757,7 @@ def test_qwen_fill_works_without_any_samples(api, comfy, tmp_path, monkeypatch):
         res = api.qwen_fill(api.row_index("a.png"), mode=mode)
         assert res["success"] and res["public"] == 8, res
         assert len(sample_captions(comfy, fill)) == 8
-        assert stage(comfy, fill, 2)["prompt"] == comfy.thinking
+        assert stage(comfy, fill, 2)["prompt"] == words_prompt(comfy.thinking, [])  # 語句の一覧は付けない
 
 
 def test_public_samples_follow_the_majority_verb_form(api, comfy, tmp_path, monkeypatch):
