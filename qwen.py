@@ -7,7 +7,8 @@
   🎲 はほかの行からランダム）。そのうち頼む文にいちばん近い8行を見本に、残りの24行からよく使う語句を数える
 - 1段目に送るもの: 見本（キャプション8個。足りなければ、足りない分を公開の例（public_samples.SCENES）で補う）と、
   その行に書いてあるもの（前に Qwen が入れて、そのあと直していない下書きは除く）を入れたひな形（何か書いてあるときだけ）
-- 2段目に送るもの: 1段目の思考と、残りの行でよく使う語句（picture・action・girl・guy ごとに多い順に 10 個まで）
+- 2段目に送るもの: 1段目の思考（下書きだという見出しを付ける）と、残りの行でよく使う語句（picture・action・girl・guy ごとに多い順に 10 個まで）と、
+  最後に、下書きを画像と照らして、見えるものだけを属するキーに1回だけ書くよう頼む文
 - 答えのキャプションを段落と行に分け、値の無いキーと、文の無い段落にだけ入れる（書いてあるものは変えない）。
   🔄 は答えにあるキーと文を、書いてあっても置き換える（外れる単語のマークの語句は残す）
 - ComfyUI の呼び方は pj_loratrain（loratrain/backends.py）と同じ。ComfyUI の起動・停止はしない（起動しておいたものに乗るだけ）
@@ -65,6 +66,13 @@ CAUTION = 'caution: It is possible that some parts (a few lines) have been fille
 WORDS_INTRO = 'Words often used in other captions of the same set:'
 WORDS_NOTE = ('Use these words when they fit the image. If they cannot express something in the image, '
               'do not be bound by them and describe it in your own words.')
+# 2段目で、1段目の思考の前に付ける見出しと、最後に付ける頼み方。思考は温度を上げて考えた下書きなので、推測・くり返し・
+# 違うキーの語句が混じる。画像と照らし、見えるものだけを、属するキーに1回だけ書かせる（温度のことは書かず、してほしい
+# ことを書く。「書くな」と頼むと軒並み no で返すので、書くものを頼む）
+DRAFT_INTRO = ('Draft notes written while looking at this image (they may include guesses, repeated phrases and phrases '
+               'under the wrong key):')
+DRAFT_TASK = ('Write the caption from the draft notes. Check each phrase against the image, keep only what you can see, '
+              'put it under the key it belongs to, and use it only once.')
 # その行に書いてあるもの（written_skeleton）を送るときの頼み方
 WRITTEN_INTRO = ("Part of the caption for this image is already written. Keep what is written as it is, and fill in the empty "
                  "parts by looking at the image:")
@@ -210,11 +218,11 @@ def frequent_words(captions, keys=None, sections=WORD_SECTIONS, count=WORD_COUNT
 
 
 def words_prompt(thinking, words):
-    """2段目に渡す文: 1段目の思考のあとに、よく使う語句（frequent_words）を段落ごと・キーごとに並べ、縛られずに書いて
-    よいという断りを添える。キーの無い語句だけの段落（action の文）は1行。語句が無ければ思考だけ"""
+    """2段目に渡す文: 見出し（DRAFT_INTRO）を付けた1段目の思考（下書き）のあとに、よく使う語句（frequent_words）を
+    段落ごと・キーごとに並べて縛られずに書いてよいという断りを添え、最後に、下書きを画像と照らして書くよう頼む（DRAFT_TASK）。
+    キーの無い語句だけの段落（action の文）は1行。語句が無ければ、見出しを付けた思考と頼み方だけ。思考が空なら（下書きが
+    無いので）見出しも頼み方も付けず、語句だけ"""
     thinking = thinking.strip()
-    if not words:
-        return thinking
 
     def line(key, phrases):
         return f'{key}: {", ".join(phrases)}' if key else ', '.join(phrases)
@@ -224,8 +232,10 @@ def words_prompt(thinking, words):
             return line(section, groups[0][1])
         return '\n'.join([f'{section}:', *(f'  {line(*group)}' for group in groups)])
 
-    block = '\n'.join([WORDS_INTRO, *(listed(*section) for section in words)]) + f'\n\n{WORDS_NOTE}'
-    return f'{thinking}\n\n---\n\n{block}' if thinking else block
+    block = ('\n'.join([WORDS_INTRO, *(listed(*section) for section in words)]) + f'\n\n{WORDS_NOTE}') if words else ''
+    if not thinking:
+        return block
+    return '\n\n'.join([DRAFT_INTRO, thinking, '---', *([block] if block else []), DRAFT_TASK])
 
 
 def is_sparse(action):
