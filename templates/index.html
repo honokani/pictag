@@ -71,7 +71,8 @@
         <!-- 📍 続きへ: 最後に書き換えた行（書き換えた時刻がいちばん新しい行）を、列の見出しのすぐ下に見せる。説明は表を読んだときに入れる -->
         <button id="resumeButton" type="button" disabled>📍</button>
         <!-- Qwen（qwen版だけ）: 選んだ行（表示中）に、上から1行ずつ、行のボタンと同じ処理で頼む（1行ごとに見本を選び直す）。
-             ⏹は頼んでいる行が終わったところで止める。ボタンの下に進み（今/全部）。説明は表を読んだときに入れる -->
+             ⏹は頼んでいる行が終わったところで止める。🧹は1秒長押しで、選んだ行のキャプションを消す（マークは残す）。
+             ボタンの下に進み（今/全部）。説明は表を読んだときに入れる -->
         <span id="qwenBatch" class="qwen-batch" hidden>
             <span class="qwen-batch-buttons">
                 <button type="button" data-mode="near" disabled>🤖</button>
@@ -79,6 +80,7 @@
                 <button type="button" data-mode="overwrite" disabled>🔄</button>
                 <button type="button" data-mode="random" disabled>🎲</button>
                 <button id="qwenStopButton" type="button" disabled>⏹</button>
+                <button id="clearRowsButton" type="button" class="hold" disabled>🧹</button>
             </span>
             <span id="qwenProgress"></span>
         </span>

@@ -1107,13 +1107,18 @@ function paintQwenBatch() {
     }
     $('qwenStopButton').disabled = !run || run.stop;
     $('qwenStopButton').title = run?.stop ? '今の行が終わったら止めます' : '止める（頼んでいる行が終わったところで）';
+    $('clearRowsButton').disabled = Boolean(run) || state.selected.size === 0;
+    $('clearRowsButton').title = '1秒長押しで、選んだ行（表示中）のキャプションを、全部の段落で消す（マークは残す）';
 }
+
+// 📍の右のボタンで扱う行: 選んだ行のうち、表示中で削除済みでない行（表の上から）
+const batchIndexes = () => visibleIndexes().filter(i => state.selected.has(i) && !state.byIndex.get(i).is_dead);
 
 // 📍の右の🤖🔖🔄🎲: 選んだ行（表示中。削除済みは除く）に、上から1行ずつ、行のボタンと同じ処理で頼む。1行ずつ答えを入れてから
 // 次の行を頼むので、次の行の見本は、入れた行も含めて選び直す。エラーならそこで止め、⏹なら頼んでいる行が終わったところで止める。
 // ボタンの下に進み（今/全部。終わっても次に押すまで残す）
 async function qwenBatch(mode) {
-    const indexes = visibleIndexes().filter(i => state.selected.has(i) && !state.byIndex.get(i).is_dead);
+    const indexes = batchIndexes();
     if (!indexes.length || state.qwenRun) return;
     const run = {mode, cur: 0, all: indexes.length, stop: false};
     state.qwenRun = run;
@@ -1141,6 +1146,21 @@ function stopQwenBatch() {
     state.qwenRun.stop = true;
     paintQwenBatch();
     setStatus(`${drafterName()}: 頼んでいる行が終わったら止めます`);
+}
+
+// 🧹（⏹の右）: 選んだ行（表示中。削除済みは除く）のキャプションを、全部の段落で消す（マークは残す）。見本に引っ張られた
+// 行を消して頼み直すため。Qwen・museが書いている間は消さない（答えが来たときに、消した行へ入れてしまうので）
+async function clearRows() {
+    const rows = batchIndexes();
+    if (!rows.length || state.qwenRun) return;
+    if (state.qwenBusy.size) return setStatus(`${drafterName()}が書き終わってから消してください`, 'error');
+    commitEdit();
+    await settled();
+    const res = await postJson('/clear_rows', {rows});
+    if (!res.success) return setStatus(res.message, 'error');
+    setDirty(true);
+    await refreshTable();
+    setStatus(`選んだ${rows.length}行のキャプションを消しました（マークは残しています）`, 'ok');
 }
 
 // その行の 👀 の選択肢: 人物の種類（A, B を除いた名前）ごとに、その行で入力のある段落が2つ以上ならその段落（guy A, guy B）、
@@ -2533,6 +2553,7 @@ function wire() {
         holdToRun(button, () => clearMarks(button.dataset.column), '1秒長押しすると、全行のマークを消します'));
     holdToRun($('deselectButton'), deselectAll, '1秒長押しすると、選択を解除します');
     holdToRun($('deleteImagesButton'), deleteImages, '1秒長押しすると、選んだ行の画像をごみ箱へ移します（行は削除済みになり、入力は残ります）');
+    holdToRun($('clearRowsButton'), clearRows, '1秒長押しすると、選んだ行のキャプションを消します（マークは残ります）');
     document.addEventListener('keydown', handleMarkKey);
 
     $('gridBody').addEventListener('click', event => {
