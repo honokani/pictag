@@ -17,6 +17,7 @@ from PIL import Image
 
 from caption_format import parse_line, phrases_of, render_caption, with_line
 from groups import blocked_by, clean_groups, drop_orphan_groups, group_of, label
+import muse
 from public_samples import SCENES
 from qwen import (ACTION, DEFAULT_URL, EXAMPLE_COUNT, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES,
                   SPARSE_ACTION_LINES, VIEW, WORD_SECTIONS, characters_note, clear_drafts, drop_overlaps, fill_section,
@@ -1243,8 +1244,9 @@ class CaptionTool:
         (folder / f"{Path(image_name).stem}{HINT_EXT}").write_text(text, encoding='utf-8', newline='\n')
         self.qwen_hints[image_name] = text
 
-    def qwen_fill(self, row_index, url, mode='near'):
-        """Qwen に2段で下書きさせ、その行の空の欄（値の無いキーと、文の無い段落）に入れる
+    def qwen_fill(self, row_index, url, mode='near', drafter='qwen'):
+        """Qwen（drafter が qwen。ComfyUI に2段で）か muse（drafter が muse。1回で）に下書きさせ、その行の空の欄
+        （値の無いキーと、文の無い段落）に入れる
 
         空でないキャプションの行を SAMPLE_COUNT（32）行選ぶ（削除済みの行と、actionの行が空行を除いて2行以下の行は除く）。
         mode が near（🤖）なら上にある行から近い順に、
@@ -1253,9 +1255,10 @@ class CaptionTool:
         random（🎲）ならその行のほかの全部の行からランダムに。overwrite（🔄）は mark と同じ行で、答えにあるキーと文を
         入力があっても置き換える（外れる単語のマークの語句は足し直す）。選んだ行のうち、頼む文に近い EXAMPLE_COUNT（8）行を
         1段目の見本に、残りの行（WORD_ROW_COUNT（24）行）でよく使う語句を2段目に渡す。どの mode でも、その行に書いてあるもの（前の下書きは除く）を
-        入れたひな形も1段目に送る。見本が足りなければ（0 でも）、足りない分を公開の例（public_samples.SCENES）から
+        入れたひな形も1段目に送る。museには、見本・よく使う語句・書いてあるものを1回の頼みにまとめて送る。
+        見本が足りなければ（0 でも）、足りない分を公開の例（public_samples.SCENES）から
         ランダムに補う（公開の例からは語句を数えない）。(画面に渡す1行, 入れた段落, 補った公開の例の数) を返す。
-        行・画像の問題は ValueError、ComfyUI の問題は OSError（繋がらない・時間切れ）か RuntimeError（実行の失敗）
+        行・画像の問題は ValueError、ComfyUI・museの問題は OSError（繋がらない・時間切れ）か RuntimeError（実行の失敗）
         """
         if mode not in QWEN_MODES:
             raise ValueError(f'見本の選び方が正しくありません: {mode}')
@@ -1304,11 +1307,14 @@ class CaptionTool:
         example = SENTENCE_EXAMPLES.get(target, SENTENCE_EXAMPLE)  # 文の例は、多い方の動詞の形
         # picture の view は、ボタンと同じ組（🎥 と、👀 はプロジェクトの人物の段落の POV）から1つずつ選ばせ、答えも整える
         groups = view_groups(choice['phrase'] for choice in pov_choices(pov_names(self.subjects())))
-        answer = generate(url, jpeg_of(self.image_dir / name), f"{self.dir_name}_{Path(name).stem}.jpg",
-                          user_prompt(examples, written, note),
-                          system_prompt([(s, keys[s]) for s in sections], example, groups),
-                          frequent_words(rest, {s: template_keys(s, self.shared['templates'], FIXED_SECTIONS)
-                                                for s in WORD_SECTIONS}))
+        image = jpeg_of(self.image_dir / name)
+        system = system_prompt([(s, keys[s]) for s in sections], example, groups)
+        frequent = frequent_words(rest, {s: template_keys(s, self.shared['templates'], FIXED_SECTIONS) for s in WORD_SECTIONS})
+        if drafter == 'muse':  # museには1回で頼む（よく使う語句も、見本のあとに入れる）
+            answer = muse.generate(url, image, user_prompt(examples, written, note, frequent), system)
+        else:  # Qwenは2段（1段目に見本と頼む文、2段目に1段目の思考とよく使う語句）
+            answer = generate(url, image, f"{self.dir_name}_{Path(name).stem}.jpg", user_prompt(examples, written, note),
+                              system, frequent)
         self.save_qwen_hint(name, answer)
         # 押し直したときは、前に Qwen が入れて、そのあと直していないもの（前の下書き）を消してから入れる
         before = {s: to_text(self.df.at[row_index, s]) for s in sections}
@@ -1531,12 +1537,13 @@ def get_table_data():
     others_section は確定タグを持たない段落（else）の名前。candidate_groups は語句の候補をまとめる名前の組（女性・男性）
     """
     df = caption_tool.df
+    drafter, drafter_url = drafter_of(app.config)
     common = {'token_limit': TOKEN_LIMIT, 'templates': caption_tool.shared['templates'], 'fixed_sections': FIXED_SECTIONS,
               'auto_keys': AUTO_KEYS, 'others_section': OTHERS, 'candidate_groups': CANDIDATE_GROUPS,
               'view_choices': {'camera': CAMERA_GROUPS, 'camera_emoji': CAMERA_EMOJI, 'targeted': TARGETED,
                                'pov': pov_choices(pov_names(caption_tool.subjects()))},
               'mark_choices': {'one': ONE, 'many': MANY, 'auto': AUTO}, 'auto_marks': caption_tool.auto_marks,
-              'qwen': bool(app.config.get('QWEN_URL')), 'qwen_samples': SAMPLE_COUNT, 'qwen_examples': EXAMPLE_COUNT,
+              'qwen': bool(drafter_url), 'drafter': drafter, 'qwen_samples': SAMPLE_COUNT, 'qwen_examples': EXAMPLE_COUNT,
               'qwen_public': len(SCENES), 'qwen_sparse_lines': SPARSE_ACTION_LINES}
     if 'サムネイル' not in df.columns:
         return jsonify({'sections': [], 'data': [], **common})
@@ -1693,26 +1700,37 @@ def freeze_dictionary():
         logger.error(f"Failed to freeze dictionary: {e}")
         return jsonify({'success': False, 'message': str(e)})
 
+def drafter_of(config):
+    """下書きを頼む先 (名前, 宛先): --museなら ('muse', museのサーバー)、--qwenなら ('qwen', ComfyUI)、
+    どちらも無ければ (None, None)"""
+    if config.get('MUSE_URL'):
+        return 'muse', config['MUSE_URL']
+    if config.get('QWEN_URL'):
+        return 'qwen', config['QWEN_URL']
+    return None, None
+
 @app.route('/qwen_fill', methods=['POST'])
 def qwen_fill():
-    """🤖 / 🔖 / 🔄 / 🎲: Qwen に下書きさせ、その行の空の欄に入れる（🔄 は入力のある欄も上書き）
-    （{row_index, mode: near（既定）/ mark / overwrite / random}。qwen 版のときだけ）
+    """🤖 / 🔖 / 🔄 / 🎲: Qwen（--qwen）か muse（--muse）に下書きさせ、その行の空の欄に入れる（🔄 は入力のある欄も上書き）
+    （{row_index, mode: near（既定）/ mark / overwrite / random}。qwen版・muse版のときだけ）
 
     入れた段落と、行と、補った公開の例の数（public）を返す
     """
-    url = app.config.get('QWEN_URL')
+    drafter, url = drafter_of(app.config)
     if not url:
-        return jsonify({'success': False, 'message': 'qwen 版で起動していません（--qwen を付けて起動）'})
+        return jsonify({'success': False, 'message': '下書きを頼む先がありません（--qwenか--museを付けて起動）'})
     data = request.get_json() or {}
+    server = 'muse' if drafter == 'muse' else 'ComfyUI'
     try:
-        row, filled, public = caption_tool.qwen_fill(data.get('row_index'), url, data.get('mode', 'near'))
-    except (ValueError, RuntimeError) as e:  # 行・画像の問題と、ComfyUI での実行の失敗
+        row, filled, public = caption_tool.qwen_fill(data.get('row_index'), url, data.get('mode', 'near'), drafter)
+    except (ValueError, RuntimeError) as e:  # 行・画像の問題と、ComfyUI・museでの実行の失敗
         return jsonify({'success': False, 'message': str(e)})
     except TimeoutError as e:
-        return jsonify({'success': False, 'message': f'ComfyUI（{url}）の答えを待ちきれませんでした（{e}）'})
+        return jsonify({'success': False, 'message': f'{server}（{url}）の答えを待ちきれませんでした（{e}）'})
     except OSError as e:  # 繋がらない（URLError も含む）
-        logger.error(f"Failed to reach ComfyUI at {url}: {e}")
-        return jsonify({'success': False, 'message': f'ComfyUI（{url}）に繋がりません。WSL で ComfyUI を起動してください（{e}）'})
+        logger.error(f"Failed to reach {server} at {url}: {e}")
+        start = 'muse startでサーバーを起動してください' if drafter == 'muse' else 'WSL で ComfyUI を起動してください'
+        return jsonify({'success': False, 'message': f'{server}（{url}）に繋がりません。{start}（{e}）'})
     return jsonify({'success': True, 'row': row, 'filled': filled, 'public': public})
 
 @app.route('/update_text', methods=['POST'])
@@ -1871,16 +1889,21 @@ def server_options(env):
     """起動設定（既定は 127.0.0.1 のみ。LAN へ公開するときは PICTAG_HOST=0.0.0.0）"""
     return {'host': env.get('PICTAG_HOST', '127.0.0.1'), 'port': 5000, 'debug': True}
 
-def qwen_url(argv):
-    """起動の引数から、qwen 版の ComfyUI の宛先を読む（--qwen が無ければ None。宛先は --comfyui-url、既定は 127.0.0.1:8189）"""
+def drafter_urls(argv):
+    """起動の引数から、下書きを頼む先 {'QWEN_URL': ComfyUIの宛先, 'MUSE_URL': museの宛先}（付けていない方は None）。
+    --qwenと--museはどちらか1つ。ComfyUIの宛先は--comfyui-url（既定は127.0.0.1:8189）、museは127.0.0.1:8001"""
     parser = argparse.ArgumentParser(description='pictag（Krea 2 の LoRA 学習用キャプション）')
-    parser.add_argument('--qwen', action='store_true', help='Qwen（ComfyUI の TextGenerate）で空の欄を下書きする 🤖 を使う')
+    drafters = parser.add_mutually_exclusive_group()
+    drafters.add_argument('--qwen', action='store_true', help='Qwen（ComfyUI の TextGenerate）で空の欄を下書きする 🤖 を使う')
+    drafters.add_argument('--muse', action='store_true',
+                          help=f'muse（{muse.DEFAULT_URL}で動いているllama-server）で空の欄を下書きする🤖を使う')
     parser.add_argument('--comfyui-url', default=DEFAULT_URL, help=f'ComfyUI の宛先（既定は {DEFAULT_URL}）')
     args = parser.parse_args(argv)
-    return args.comfyui_url.rstrip('/') if args.qwen else None
+    return {'QWEN_URL': args.comfyui_url.rstrip('/') if args.qwen else None,
+            'MUSE_URL': muse.DEFAULT_URL if args.muse else None}
 
 if __name__ == '__main__':
-    app.config['QWEN_URL'] = qwen_url(sys.argv[1:])
+    app.config.update(drafter_urls(sys.argv[1:]))
     options = server_options(os.environ)
     # トークナイザーは裏で取得し、仲間の語句が1つも無い kind（オーファン）は消す。debug のリローダーでは親プロセスでしない
     # （子プロセスと二重になるため）

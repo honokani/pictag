@@ -11,7 +11,7 @@
 - 右端の列に hint（画像と同じ名前の .txt）か、書き出す文面の preview を出す
 - 行ごとのトークン数と上限（507）
 - action の文の動詞の形（is doing / does）を、一覧で確かめてから動詞ごとに多い方にそろえる
-- qwen 版（`--qwen`）では、Qwen（ComfyUI）に空の欄を下書きさせられる
+- qwen版（`--qwen`）ではQwen（ComfyUI）に、muse版（`--muse`）では動いているmuseに、空の欄を下書きさせられる
 
 画面の操作と細かい動きは [docs/usage.md](docs/usage.md) にあります。
 
@@ -25,7 +25,8 @@ uv run python app.py
 
 ブラウザで [http://127.0.0.1:5000](http://127.0.0.1:5000) を開くと利用できます。  
 LAN 内の他の機器から使う場合は `PICTAG_HOST=0.0.0.0 uv run python app.py` で起動します。  
-qwen 版は `uv run python app.py --qwen` で起動します（ComfyUI を先に起動しておく。詳しくは [docs/usage.md](docs/usage.md#qwen-版qwen-で下書き)）。
+qwen 版は `uv run python app.py --qwen` で起動します（ComfyUI を先に起動しておく。詳しくは [docs/usage.md](docs/usage.md#qwen-版qwen-で下書き)）。  
+muse版は`uv run python app.py --muse`で起動します（museのサーバーを先に`muse start`で起動しておく。詳しくは[docs/usage.md](docs/usage.md#muse版museで下書き)）。
 
 初回の起動時に、トークン数を数えるトークナイザー（約 7MB）を Hugging Face から取得します。取得できないときはトークン数が「—」になり、ほかの機能はそのまま使えます。
 
@@ -38,8 +39,8 @@ data_out/<フォルダ名>/captions_dead/<画像名>.caption  # 元フォルダ�
 data_out/<フォルダ名>/table.json                  # 画像 × 段落の入力（マーク・行ごとの書き換えた時刻も）
 data_out/<フォルダ名>/tgt_path.txt                # 画像ディレクトリの絶対パス
 data_work/<フォルダ名>/                           # サムネイル
-data_work/<フォルダ名>/qwen/<画像名>.txt           # Qwen の答え（qwen 版の 🤖。右端の列の hint_by_qwen で見る）
-data_work/<フォルダ名>/qwen/<画像名>.json          # Qwen が欄に入れたもの（押し直したときに置き換える下書き）
+data_work/<フォルダ名>/qwen/<画像名>.txt           # Qwen・museの答え（🤖。右端の列のhint_by_qwen、muse版ではhint_by_museで見る）
+data_work/<フォルダ名>/qwen/<画像名>.json          # Qwen・museが欄に入れたもの（押し直したときに置き換える下書き）
 data_work/shared.json                            # 共用辞書（語句・単語、確定タグ、kind。全プロジェクト共通）
 data_work/tokenizer/qwen3vl_tokenizer.json        # トークン数を数えるトークナイザー
 ```
@@ -73,7 +74,8 @@ groups.py          # kind（名前・前後の決まり・排他制限）
 subjects.py        # 人物などの段落の自動命名、characters、view の選択肢
 marks.py           # マーキング
 tokens.py          # トークン数（Qwen3-VL のトークナイザー）
-qwen.py            # qwen 版の 🤖: Qwen（ComfyUI の TextGenerate）に送る文面、答えの分け方、空の欄への入れ方
+qwen.py            # qwen 版の 🤖: Qwen（ComfyUI の TextGenerate）に送る文面、答えの分け方、空の欄への入れ方（muse版も同じ）
+muse.py            # muse版の🤖: 動いているmuse（llama-server）に、画像と文面を1回で送る
 verbs.py           # action の文の動詞の形（is doing / does）を動詞ごとに数え、それぞれ多い方にそろえる（綴りは lemminflect）
 public_samples.py  # 公開の見本（映画の有名なシーン 10 場面）。Qwen の見本が足りないときに補う。テストの入力例にも使う
 templates/         # index.html
