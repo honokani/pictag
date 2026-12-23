@@ -1048,6 +1048,23 @@ class CaptionTool:
         stamp = max(now, datetime.fromisoformat(latest) + timedelta(milliseconds=1)) if latest else now
         self.df.at[row_index, 'edited_at'] = stamp.isoformat(timespec='milliseconds')
 
+    def clear_rows(self, rows):
+        """選んだ行の入力（キャプション）を、全部の段落で消す（⏹の右の🧹）。マークと書き換えた時刻はそのまま（複数行への
+        ボタンは📍に数えない）。前の下書き（Qwen・museが欄に入れたもの）の記録も消す（残すと、あとで同じ語句を書いたとき、
+        前の下書きと見なして消してしまう）。Qwen・museの答え（hint_by_qwen）は残す"""
+        self.last_error = ''
+        if not isinstance(rows, list) or not rows or not all(self.is_row(r) for r in rows):
+            return self.fail('行の指定が正しくありません')
+        sections = section_names(self.df)
+        for row in dict.fromkeys(rows):
+            for section in sections:
+                self.df.at[row, section] = ''
+            name = self.df.at[row, 'サムネイル']
+            if self.qwen_drafts_file(name).is_file():
+                self.save_qwen_drafts(name, {})
+        logger.info(f"Cleared the captions of {len(set(rows))} rows")
+        return True
+
     def edit_rows(self, rows, section, text, edit):
         """複数行の段落に、入力1行分（キー: 語句, 語句）の語句をまとめて足す・消す"""
         self.last_error = ''
@@ -1823,6 +1840,15 @@ def remove_phrase_from_rows():
     data = request.get_json() or {}
     rows = data.get('rows')
     if not caption_tool.edit_rows(rows, data.get('section'), data.get('text'), remove_phrase):
+        return jsonify({'success': False, 'message': caption_tool.last_error})
+    return jsonify({'success': True, 'rows': caption_tool.row_views(rows)})
+
+@app.route('/clear_rows', methods=['POST'])
+def clear_rows():
+    """選んだ行の入力（キャプション）を、全部の段落でまとめて消す（{rows}。マークは残す。⏹の右の🧹）"""
+    data = request.get_json() or {}
+    rows = data.get('rows')
+    if not caption_tool.clear_rows(rows):
         return jsonify({'success': False, 'message': caption_tool.last_error})
     return jsonify({'success': True, 'rows': caption_tool.row_views(rows)})
 
