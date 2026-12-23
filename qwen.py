@@ -198,14 +198,16 @@ def words_block(words):
     return ('\n'.join([WORDS_INTRO, *(listed(*section) for section in words)]) + f'\n\n{WORDS_NOTE}') if words else ''
 
 
-def user_prompt(samples, written='', note='', words=()):
+def user_prompt(samples, written='', note='', words=(), rule=''):
     """見本と頼む文。書いてあるもの（written_skeleton）と、誰がいるか（characters_note）があれば、頼む文の前に置く。
-    よく使う語句（frequent_words）を渡せば、見本のあと（書いてあるものの前）に置く（museには1回で頼むので。Qwenは2段目に渡す）"""
+    よく使う語句（frequent_words）を渡せば、見本のあと（書いてあるものの前）に置く（museには1回で頼むので。Qwenは2段目に渡す）。
+    rule（museでは、中身は画像からだけ書くという1文。muse.CONTENT_RULE）を渡せば、頼む文の直前に置く"""
     words_part = f'{words_block(words)}\n\n' if words else ''
     written_part = f'{WRITTEN_INTRO}\n\n{written}\n\n' if written else ''
     note_part = f'{note}\n\n' if note else ''
+    rule_part = f'{rule}\n\n' if rule else ''
     return ('Example captions of other images in the same set:\n\n' + '\n\n---\n\n'.join(samples)
-            + f'\n\n---\n\n{words_part}{written_part}{note_part}Write the caption for this image.')
+            + f'\n\n---\n\n{words_part}{written_part}{note_part}{rule_part}Write the caption for this image.')
 
 
 def frequent_words(captions, keys=None, sections=WORD_SECTIONS, count=WORD_COUNT):

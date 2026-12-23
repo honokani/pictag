@@ -5,7 +5,7 @@
 - 頼む相手は、そのとき動いているモデル（/v1/modelsの名前）。思考の深さはhigh（AnthropicのAPIと同じoutput_config.effortで
   送り、llama-serverがreasoning_effortにしてチャットのテンプレートに渡す）。温度などはサーバーの既定
 - 送るもの: Qwenと同じシステムプロンプト（指示文とひな形）と、画像（長辺1024pxのJPEGをbase64で）と、頼む文
-  （qwen.user_promptに、よく使う語句も入れたもの）
+  （qwen.user_promptに、よく使う語句と、頼む文の直前に中身は画像からだけ書くという1文（CONTENT_RULE）も入れたもの）
 """
 import base64
 import json
@@ -18,6 +18,10 @@ EFFORT = 'high'  # 思考の深さ（museを-pで使うときと同じ。museの
 MAX_TOKENS = 32000  # 長さの上限（思考も含めたトークン。思考が長くても切れないように大きくし、実際はTIMEOUTで止まる）
 TIMEOUT = 600  # 答えを待つ時間（秒。Qwenの2段の合計と同じ）
 MODELS_TIMEOUT = 10  # 動いているモデルを聞くときに待つ時間（秒）
+# 頼む文の直前に足す1文（muse版だけ）: 中身（姿勢・表情・視線・動き・物）は画像からだけ書き、見本からは言い回しだけを取る。
+# 指示文の「見本の語彙と細かさに合わせる」だけだと、同じ人物の見本が並んだとき、見えている物を落として見本の服の並びを写した
+CONTENT_RULE = ('Write only what you can see in this image. Take wording from the examples, but never content: '
+                'posture, expression, gaze, actions and objects must come from this image.')
 
 
 def request_body(model, image, prompt, system):
