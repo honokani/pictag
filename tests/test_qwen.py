@@ -911,6 +911,45 @@ def test_without_the_qwen_option_there_is_no_qwen(api, tmp_path):
     assert api.qwen_fill(0)["success"] is False
 
 
+# ---- API（選んだ行のキャプションを消す。⏹の右の🧹） ----
+
+def test_clear_rows_empties_every_section_and_keeps_the_marks_and_the_edited_time(qwen_api):
+    # 選んだ行の入力（キャプション）を、全部の段落で消す。マーク（排他・複数）と、書き換えた時刻（📍）は変えない。
+    # 選んでいない行はそのまま
+    index = {r["サムネイル"]: r["index"] for r in qwen_api.rows()}
+    picked = [index["r03.png"], index["r05.png"]]
+    qwen_api.write(picked[0], "view: from side", section="picture")
+    qwen_api.post("/set_mark", {"rows": picked, "mark": 1})
+    qwen_api.post("/set_marks", {"rows": [picked[1]], "mark": 2, "on": True})
+    before = {r["index"]: r for r in qwen_api.rows()}
+    res = qwen_api.post("/clear_rows", {"rows": picked})
+    assert res["success"], res
+    after = {r["index"]: r for r in qwen_api.rows()}
+    for i in picked:
+        assert before[i]["texts"]["girl"] and not any(after[i]["texts"].values())
+        assert [after[i][k] for k in ("mark", "marks", "edited_at")] == [before[i][k] for k in ("mark", "marks", "edited_at")]
+    assert after[index["r04.png"]]["texts"] == before[index["r04.png"]]["texts"]
+    assert [r["texts"] for r in res["rows"]] == [after[i]["texts"] for i in picked]  # 消した行を返す
+
+
+def test_clear_rows_forgets_the_previous_draft_and_keeps_the_answer(qwen_api, comfy):
+    # 前にQwenが入れたもの（前の下書き）の記録も消す。残すと、あとで同じ語句を自分で書いたとき、前の下書きと見なして
+    # 消してしまう。Qwenの答え（hint_by_qwen）は残す
+    row = qwen_api.row_index(ASK)
+    qwen_api.qwen_fill(row)  # girl: looks: standing, clothes: red dress
+    res = qwen_api.post("/clear_rows", {"rows": [row]})
+    assert res["rows"][0]["qwen_hint"] == ANSWER
+    qwen_api.write(row, "looks: standing")  # 前の下書きと同じ語句を、自分で書く
+    comfy.answer = ANSWER.replace("looks: standing", "looks: sitting")
+    texts = qwen_api.qwen_fill(row)["row"]["texts"]
+    assert texts["girl"] == "looks: standing\nclothes: red dress"  # 自分で書いたものは残り、空のキーだけ入る
+
+
+def test_clear_rows_needs_rows_of_the_table(qwen_api):
+    for rows in ([], [9999], None):
+        assert qwen_api.post("/clear_rows", {"rows": rows}) == {"success": False, "message": "行の指定が正しくありません"}
+
+
 # ---- API（偽のmuseで。--muse） ----
 
 @pytest.fixture

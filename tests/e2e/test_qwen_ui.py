@@ -252,21 +252,22 @@ ANSWER3 = ("picture:\n  - place: hilltop\n\naction:\n  - girl waves.\n  - girl s
            "girl:\n  - looks: standing")
 
 
-def test_head_buttons_sit_right_of_the_pin_with_stop_at_the_right_end(page, project, qwen_mode):
-    # 📍の右に🤖・🔖・🔄・🎲を横に並べ、右端に⏹。行を選んでいないときは押せない（⏹は頼んでいる間だけ押せる）
+def test_head_buttons_sit_right_of_the_pin_with_stop_and_clear_at_the_right_end(page, project, qwen_mode):
+    # 📍の右に🤖・🔖・🔄・🎲を横に並べ、その右に⏹、右端に🧹。行を選んでいないときは押せない（⏹は頼んでいる間だけ押せる）
     open_project(page)
     buttons = page.locator("#qwenBatch button")
-    expect(buttons).to_have_text(["🤖", "🔖", "🔄", "🎲", "⏹"])
+    expect(buttons).to_have_text(["🤖", "🔖", "🔄", "🎲", "⏹", "🧹"])
     pin = page.locator("#resumeButton").bounding_box()
-    boxes = [buttons.nth(i).bounding_box() for i in range(5)]
+    boxes = [buttons.nth(i).bounding_box() for i in range(6)]
     assert boxes[0]["x"] >= pin["x"] + pin["width"]
     assert all(b["x"] >= a["x"] + a["width"] and abs(b["y"] - a["y"]) < 1 for a, b in pairwise(boxes))  # 横に1列
-    for i in range(5):
+    for i in range(6):
         expect(buttons.nth(i)).to_be_disabled()
     select(page, ASK)
     for mode in MODES:
         expect(head_button(page, mode)).to_be_enabled()
     expect(page.locator("#qwenStopButton")).to_be_disabled()
+    expect(page.locator("#clearRowsButton")).to_be_enabled()
 
 
 def test_head_buttons_fill_the_selected_rows_one_by_one_from_the_top(page, project, qwen_mode, comfy):
@@ -296,6 +297,7 @@ def test_stop_ends_after_the_current_row_and_an_error_stops_too(page, project, q
     expect(page.locator("#qwenProgress")).to_have_text("1/3")
     for mode in MODES:
         expect(head_button(page, mode)).to_be_disabled()  # 頼んでいる間は⏹だけ押せる
+    expect(page.locator("#clearRowsButton")).to_be_disabled()
     page.locator("#qwenStopButton").click()
     held[0].continue_()
     expect(page.locator("#status")).to_have_text("Qwen: 3行のうち1行で止めました")
@@ -310,3 +312,60 @@ def test_stop_ends_after_the_current_row_and_an_error_stops_too(page, project, q
     expect(page.locator("#qwenProgress")).to_have_text("1/3")
     expect(head_button(page, "mark")).to_be_enabled()  # 終わった
     assert len(comfy.uploads) == 2  # 止めた1行と、エラーの1行
+
+
+def hold(page, button):
+    """1秒長押し（押している間はボタンの中で帯が伸び、満タンで実行）"""
+    button.hover()
+    page.mouse.down()
+    page.wait_for_timeout(1300)
+    page.mouse.up()
+
+
+def filled_lines(page, name):
+    """その行の、入力のある欄の行（全部の段落）"""
+    return row(page, name).locator("td.cell .ln:not(.empty)")
+
+
+def girl_lines(page, name):
+    """その行の、girlの欄の入力のある行"""
+    return row(page, name).locator('td.cell[data-section="girl"] .ln:not(.empty)')
+
+
+def test_clear_button_clears_the_selected_rows_on_a_long_press_and_keeps_the_marks(page, project, qwen_mode, trash):
+    # ⏹の右の🧹: 1秒長押しで、選んだ行（表示中。削除済みは除く）のキャプションを、全部の段落で消す。マークは残す。
+    # 短く押すと説明だけ
+    index = {r["サムネイル"]: r["index"] for r in project.rows()}
+    project.post("/set_mark", {"rows": [index["r03.png"]], "mark": 0})
+    project.post("/delete_images", {"names": ["r07.png"]})  # 削除済みの行
+    project.save()
+    open_project(page)
+    page.check("#showDead")
+    select(page, "r03.png", "r05.png", "r07.png")
+    button = page.locator("#clearRowsButton")
+    button.click()
+    expect(page.locator("#status")).to_have_text("1秒長押しすると、選んだ行のキャプションを消します（マークは残ります）")
+    expect(girl_lines(page, "r03.png")).to_have_text(["looks: pose3"])  # 短く押しただけでは消えない
+    hold(page, button)
+    expect(page.locator("#status")).to_have_text("選んだ2行のキャプションを消しました（マークは残しています）")
+    expect(filled_lines(page, "r03.png")).to_have_count(0)
+    expect(filled_lines(page, "r05.png")).to_have_count(0)
+    expect(girl_lines(page, "r07.png")).to_have_text(["looks: pose7"])  # 削除済みの行は消さない
+    expect(girl_lines(page, "r04.png")).to_have_text(["looks: pose4"])  # 選んでいない行はそのまま
+    expect(row(page, "r03.png").locator('td.marks .mark-btn.on[data-kind="one"][data-mark="0"]')).to_have_count(1)
+
+
+def test_clear_button_waits_until_qwen_has_written(page, project, qwen_mode):
+    # Qwen・museが書いている間は消さない（答えが来たときに、消した行へ入れてしまうので）
+    held = []
+    page.route("**/qwen_fill", lambda route: held.append(route))  # 答えが返るまでを止めておく
+    open_project(page)
+    robot(page, ASK).click()
+    expect(page.locator("#status")).to_have_text(f"{ASK}をQwenが書いています…")
+    select(page, "r03.png")
+    hold(page, page.locator("#clearRowsButton"))
+    expect(page.locator("#status")).to_have_text("Qwenが書き終わってから消してください")
+    expect(girl_lines(page, "r03.png")).to_have_text(["looks: pose3"])
+    held[0].continue_()
+    expect(row(page, ASK).locator('td.cell[data-section="girl"] .ln:not(.empty)')).to_have_text(
+        ["looks: standing", "clothes: red dress"])
