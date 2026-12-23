@@ -12,6 +12,7 @@
 - 答えのキャプションを段落と行に分け、値の無いキーと、文の無い段落にだけ入れる（書いてあるものは変えない）。
   🔄 は答えにあるキーと文を、書いてあっても置き換える（外れる単語のマークの語句は残す）
 - ComfyUI の呼び方は pj_loratrain（loratrain/backends.py）と同じ。ComfyUI の起動・停止はしない（起動しておいたものに乗るだけ）
+- muse（--muse。muse.py）に頼むときも、同じシステムプロンプトと文面を使う（1回で頼むので、よく使う語句は見本のあとに入れる）
 """
 import io
 import json
@@ -62,7 +63,7 @@ INSTRUCTIONS = ("You write training captions for an image generation model. Desc
                 "apply. Output only the caption.")
 # 指示文のあとに置く断り（何行かは、もう正しく書けているかもしれない）
 CAUTION = 'caution: It is possible that some parts (a few lines) have been filled in correctly.'
-# 2段目で、1段目の思考のあとに足す、よく使う語句の一覧の頭と、表せなければ縛られずに書いてよいという断り
+# よく使う語句の一覧の頭と、表せなければ縛られずに書いてよいという断り（Qwenは2段目で1段目の思考のあとに、museは見本のあとに足す）
 WORDS_INTRO = 'Words often used in other captions of the same set:'
 WORDS_NOTE = ('Use these words when they fit the image. If they cannot express something in the image, '
               'do not be bound by them and describe it in your own words.')
@@ -183,12 +184,28 @@ def characters_note(characters, words):
     return CHARACTERS_NOTE.format(characters=characters, words=', '.join(words)) if characters else ''
 
 
-def user_prompt(samples, written='', note=''):
-    """見本と頼む文。書いてあるもの（written_skeleton）と、誰がいるか（characters_note）があれば、頼む文の前に置く"""
+def words_block(words):
+    """よく使う語句（frequent_words）を段落ごと・キーごとに並べ、表せなければ縛られずに書いてよいという断りを添えた文
+    （キーの無い語句だけの段落（actionの文）は1行。語句が無ければ ''）"""
+    def line(key, phrases):
+        return f'{key}: {", ".join(phrases)}' if key else ', '.join(phrases)
+
+    def listed(section, groups):
+        if [key for key, _ in groups] == ['']:  # キーの無い語句だけ（action の文）は1行
+            return line(section, groups[0][1])
+        return '\n'.join([f'{section}:', *(f'  {line(*group)}' for group in groups)])
+
+    return ('\n'.join([WORDS_INTRO, *(listed(*section) for section in words)]) + f'\n\n{WORDS_NOTE}') if words else ''
+
+
+def user_prompt(samples, written='', note='', words=()):
+    """見本と頼む文。書いてあるもの（written_skeleton）と、誰がいるか（characters_note）があれば、頼む文の前に置く。
+    よく使う語句（frequent_words）を渡せば、見本のあと（書いてあるものの前）に置く（museには1回で頼むので。Qwenは2段目に渡す）"""
+    words_part = f'{words_block(words)}\n\n' if words else ''
     written_part = f'{WRITTEN_INTRO}\n\n{written}\n\n' if written else ''
     note_part = f'{note}\n\n' if note else ''
     return ('Example captions of other images in the same set:\n\n' + '\n\n---\n\n'.join(samples)
-            + f'\n\n---\n\n{written_part}{note_part}Write the caption for this image.')
+            + f'\n\n---\n\n{words_part}{written_part}{note_part}Write the caption for this image.')
 
 
 def frequent_words(captions, keys=None, sections=WORD_SECTIONS, count=WORD_COUNT):
@@ -218,21 +235,11 @@ def frequent_words(captions, keys=None, sections=WORD_SECTIONS, count=WORD_COUNT
 
 
 def words_prompt(thinking, words):
-    """2段目に渡す文: 見出し（DRAFT_INTRO）を付けた1段目の思考（下書き）のあとに、よく使う語句（frequent_words）を
-    段落ごと・キーごとに並べて縛られずに書いてよいという断りを添え、最後に、下書きを画像と照らして書くよう頼む（DRAFT_TASK）。
-    キーの無い語句だけの段落（action の文）は1行。語句が無ければ、見出しを付けた思考と頼み方だけ。思考が空なら（下書きが
-    無いので）見出しも頼み方も付けず、語句だけ"""
+    """2段目に渡す文: 見出し（DRAFT_INTRO）を付けた1段目の思考（下書き）のあとに、よく使う語句（words_block）を並べ、
+    最後に、下書きを画像と照らして書くよう頼む（DRAFT_TASK）。語句が無ければ、見出しを付けた思考と頼み方だけ。
+    思考が空なら（下書きが無いので）見出しも頼み方も付けず、語句だけ"""
     thinking = thinking.strip()
-
-    def line(key, phrases):
-        return f'{key}: {", ".join(phrases)}' if key else ', '.join(phrases)
-
-    def listed(section, groups):
-        if [key for key, _ in groups] == ['']:  # キーの無い語句だけ（action の文）は1行
-            return line(section, groups[0][1])
-        return '\n'.join([f'{section}:', *(f'  {line(*group)}' for group in groups)])
-
-    block = ('\n'.join([WORDS_INTRO, *(listed(*section) for section in words)]) + f'\n\n{WORDS_NOTE}') if words else ''
+    block = words_block(words)
     if not thinking:
         return block
     return '\n\n'.join([DRAFT_INTRO, thinking, '---', *([block] if block else []), DRAFT_TASK])

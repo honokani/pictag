@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -112,6 +113,62 @@ class FakeComfy:
                           "messages": [["execution_error", {"exception_message": "out of memory"}]]}
                 text = fake.thinking if thinks else fake.answer
                 self.reply({prompt_id: {"status": status, "outputs": {"show": {"text": [text]}}}})
+
+        return Handler
+
+
+class FakeMuse:
+    """museのllama-serverの代わり（/v1/modelsと/v1/messagesだけ）。/v1/messagesに送られた中身を覚え、
+    思考（thinkingのブロック）とanswer（textのブロック。空なら付けない）を答える
+
+    errorを入れると、その文で400を返す（頼みを断ったとき）。delayは答えるまでに待つ秒
+    """
+
+    def __init__(self, answer="", model="muse-test"):
+        self.answer, self.model, self.error, self.delay, self.stop_reason = answer, model, None, 0, "end_turn"
+        self.requests = []  # /v1/messagesに送られた中身
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), self.handler())
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def handler(self):
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def reply(self, data, status=200):
+                body = json.dumps(data).encode()
+                try:
+                    self.send_response(status)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                except ConnectionError:  # 待ちきれずに切られたとき（時間切れのテスト）
+                    pass
+
+            def do_GET(self):
+                if self.path != "/v1/models":
+                    return self.reply({"error": {"code": 404, "message": "not found"}}, 404)
+                self.reply({"object": "list", "data": [{"id": fake.model, "object": "model"}]})
+
+            def do_POST(self):
+                if self.path != "/v1/messages":
+                    return self.reply({"error": {"code": 404, "message": "not found"}}, 404)
+                fake.requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                time.sleep(fake.delay)
+                if fake.error:
+                    return self.reply({"error": {"code": 400, "message": fake.error, "type": "invalid_request_error"}}, 400)
+                text = [{"type": "text", "text": fake.answer}] if fake.answer else []
+                self.reply({"id": "msg_1", "type": "message", "role": "assistant", "model": fake.model,
+                            "content": [{"type": "thinking", "thinking": "Looking at the image."}, *text],
+                            "stop_reason": fake.stop_reason})
 
         return Handler
 
