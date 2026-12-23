@@ -1,11 +1,13 @@
-"""Qwen（ComfyUI の TextGenerate）で空の欄を下書きする: 送る文面・答えの分け方・空の欄への入れ方・API"""
+"""Qwen（ComfyUI の TextGenerate）で空の欄を下書きする: 送る文面・答えの分け方・空の欄への入れ方・API
+（museに1回で頼む--museのAPIも。答えの分け方・入れ方はQwenと同じ）"""
+import base64
 import random
 import re
 
 import pytest
 
 import app as pictag
-from helpers import FakeComfy, make_images
+from helpers import FakeComfy, FakeMuse, make_images
 from public_samples import SCENES
 from qwen import (CAUTION, EXAMPLE_COUNT, INSTRUCTIONS, SAMPLE_COUNT, WORD_ROW_COUNT, characters_note, clear_drafts,
                   comfy_graph, drop_overlaps, fill_section, frequent_words, is_sparse, keep_word_marks, match_section,
@@ -133,6 +135,25 @@ def test_user_prompt_tells_who_is_in_the_image_right_before_the_request():
     assert user_prompt(["girl:\n  - looks: sitting"], "girl:\n  - looks: smile", note) == (
         "Example captions of other images in the same set:\n\n"
         "girl:\n  - looks: sitting\n\n---\n\n"
+        "Part of the caption for this image is already written. Keep what is written as it is, "
+        "and fill in the empty parts by looking at the image:\n\n"
+        "girl:\n  - looks: smile\n\n"
+        f"{note}\n\n"
+        "Write the caption for this image.")
+
+
+def test_user_prompt_for_one_request_puts_the_frequent_words_after_the_samples():
+    # museには1回で頼むので、よく使う語句（Qwenの2段目に渡すのと同じ一覧と断り）も、見本のあと・書いてあるものの前に置く
+    words = [("girl", [("looks", ["smile", "standing"])]), ("action", [("", ["girl waves."])])]
+    note = "The characters in this image: 1 girl. Use these words for them: girl, she, her."
+    assert user_prompt(["girl:\n  - looks: sitting"], "girl:\n  - looks: smile", note, words) == (
+        "Example captions of other images in the same set:\n\n"
+        "girl:\n  - looks: sitting\n\n---\n\n"
+        "Words often used in other captions of the same set:\n"
+        "girl:\n  looks: smile, standing\n"
+        "action: girl waves.\n\n"
+        "Use these words when they fit the image. If they cannot express something in the image, "
+        "do not be bound by them and describe it in your own words.\n\n"
         "Part of the caption for this image is already written. Keep what is written as it is, "
         "and fill in the empty parts by looking at the image:\n\n"
         "girl:\n  - looks: smile\n\n"
@@ -562,7 +583,8 @@ def word_numbers(comfy, fill=0):
 
 
 def test_qwen_fill_sends_format_samples_and_image_then_fills_empty_keys(qwen_api, comfy, tool):
-    assert qwen_api.table()["qwen"] is True
+    table = qwen_api.table()
+    assert table["qwen"] is True and table["drafter"] == "qwen"
     row = qwen_api.row_index(ASK)
     qwen_api.write(row, "looks: sitting")
     res = qwen_api.qwen_fill(row)
@@ -876,10 +898,77 @@ def test_without_the_qwen_option_there_is_no_qwen(api, tmp_path):
     assert api.qwen_fill(0)["success"] is False
 
 
+# ---- API（偽のmuseで。--muse） ----
+
+@pytest.fixture
+def muse():
+    fake = FakeMuse(ANSWER)
+    yield fake
+    fake.close()
+
+
+@pytest.fixture
+def muse_api(api, muse, tmp_path, monkeypatch):
+    """--museで開いたプロジェクトproj（行はqwen_apiと同じ）"""
+    monkeypatch.setitem(pictag.app.config, "MUSE_URL", muse.url)
+    api.load(make_images(tmp_path / "imgs" / "proj", {f"r{i:02}.png": (100, 100) for i in range(SAMPLE_COUNT + 2)}))
+    for i in range(SAMPLE_COUNT):
+        write_sample(api, f"r{i:02}.png", f"pose{i}")
+    return api
+
+
+def test_muse_fill_asks_once_with_everything_and_fills_empty_keys(muse_api, muse, tool):
+    # --museでは、同じボタンでmuseに頼む。Qwenのように2段に分けず、見本・よく使う語句・書いてあるもの・頼む文と画像を
+    # 1回で送る（システムプロンプトはQwenと同じ）。答えの入れ方と置き場もQwenと同じ
+    table = muse_api.table()
+    assert table["qwen"] is True and table["drafter"] == "muse"
+    row = muse_api.row_index(ASK)
+    muse_api.write(row, "looks: sitting")
+    res = muse_api.qwen_fill(row)
+    assert res["success"], res
+    texts = res["row"]["texts"]
+    assert texts["picture"] == "place: hilltop\nview: from side"
+    assert texts["action"] == "girl waves."
+    assert texts["girl"] == "looks: sitting\nclothes: red dress"
+    assert res["row"]["qwen_hint"] == ANSWER
+    [sent] = muse.requests  # 1回だけ頼む
+    assert f"girl:\n{LOOKS_LINE}\n{FACE_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}" in sent["system"]
+    image, text = sent["messages"][0]["content"]
+    assert base64.b64decode(image["source"]["data"]).startswith(b"\xff\xd8\xff")  # 画像はJPEGで
+    examples, rest = text["text"].rsplit("\n\n---\n\n", 1)
+    assert re.findall(r"looks: pose(\d+)", examples) == [str(i) for i in range(24, 32)]  # 近い8行が見本
+    assert rest.startswith("Words often used in other captions of the same set:\n")  # 見本のあとに、よく使う語句
+    assert re.search(r"^girl:\n  looks: pose23, pose22, ", rest, re.M)  # 残りの24行の語句（多い順）
+    assert rest.index("Words often used") < rest.index("looks: sitting")  # 語句のあとに、書いてあるもの
+    assert rest.endswith("Write the caption for this image.")  # 最後に頼む文
+    assert "Draft notes" not in text["text"]  # Qwenの2段目の頼み方は使わない
+    stem = ASK.removesuffix(".png")
+    assert (tool.data_work_target / "qwen" / f"{stem}.txt").read_text(encoding="utf-8") == ANSWER
+
+
+def test_muse_fill_tells_to_start_muse_when_it_is_not_running(muse_api, monkeypatch):
+    monkeypatch.setitem(pictag.app.config, "MUSE_URL", "http://127.0.0.1:9")  # 誰も待っていないポート
+    res = muse_api.qwen_fill(muse_api.row_index(ASK))
+    assert res["success"] is False and "muse start" in res["message"]
+
+
+def test_muse_fill_reports_a_rejected_request(muse_api, muse):
+    muse.error = "image input is not supported"
+    res = muse_api.qwen_fill(muse_api.row_index(ASK))
+    assert res["success"] is False and "image input is not supported" in res["message"]
+
+
 @pytest.mark.parametrize("argv, expected", [
-    ([], None),
-    (["--qwen"], "http://127.0.0.1:8189"),
-    (["--qwen", "--comfyui-url", "http://127.0.0.1:9000/"], "http://127.0.0.1:9000"),
+    ([], {"QWEN_URL": None, "MUSE_URL": None}),
+    (["--qwen"], {"QWEN_URL": "http://127.0.0.1:8189", "MUSE_URL": None}),
+    (["--qwen", "--comfyui-url", "http://127.0.0.1:9000/"], {"QWEN_URL": "http://127.0.0.1:9000", "MUSE_URL": None}),
+    (["--muse"], {"QWEN_URL": None, "MUSE_URL": "http://127.0.0.1:8001"}),  # museのサーバー（museの設定のport）
 ])
-def test_qwen_option(argv, expected):
-    assert pictag.qwen_url(argv) == expected
+def test_drafter_options(argv, expected):
+    assert pictag.drafter_urls(argv) == expected
+
+
+def test_qwen_and_muse_are_one_or_the_other(capsys):
+    with pytest.raises(SystemExit):
+        pictag.drafter_urls(["--qwen", "--muse"])
+    assert "not allowed with argument" in capsys.readouterr().err

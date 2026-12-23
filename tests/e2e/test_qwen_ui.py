@@ -6,7 +6,7 @@ from itertools import pairwise
 import pytest
 
 import app as pictag
-from helpers import Api, FakeComfy, make_images, word_tokenizer
+from helpers import Api, FakeComfy, FakeMuse, make_images, word_tokenizer
 from qwen import SAMPLE_COUNT
 from tokens import TokenCounter
 
@@ -59,6 +59,19 @@ def project(tool, tmp_path):
 def qwen_mode(comfy, monkeypatch):
     """--qwen で起動したことにする（宛先は偽の ComfyUI）"""
     monkeypatch.setitem(pictag.app.config, "QWEN_URL", comfy.url)
+
+
+@pytest.fixture
+def muse():
+    fake = FakeMuse(ANSWER)
+    yield fake
+    fake.close()
+
+
+@pytest.fixture
+def muse_mode(muse, monkeypatch):
+    """--museで起動したことにする（宛先は偽のmuse）"""
+    monkeypatch.setitem(pictag.app.config, "MUSE_URL", muse.url)
 
 
 def open_project(page):
@@ -170,10 +183,31 @@ def test_robot_fills_empty_keys_and_hint_by_qwen_shows_the_answer(page, project,
     expect(girl).to_have_text(["looks: standing", "clothes: red dress"])
     expect(row(page, ASK).locator('td.cell[data-section="action"] .ln')).to_have_text(["girl waves."])
     expect(page.locator("#status")).to_have_class("ok")
+    expect(page.locator("#status")).to_contain_text("Qwenの答えはhint_by_qwenで見られます")
 
-    page.locator('#gridHead .side-view[data-view="hint_by_qwen"]').click()  # hint が無いので preview / hint_by_qwen
+    side = page.locator('#gridHead .side-view[data-view="hint_by_qwen"]')
+    expect(side).to_have_text("hint_by_qwen")
+    expect(side).to_have_attribute("title", re.compile("^Qwenが返した文面"))
+    side.click()  # hint が無いので preview / hint_by_qwen
     expect(row(page, ASK).locator("td.hint textarea")).to_have_value(ANSWER)
     expect(row(page, LAST).locator("td.hint textarea")).to_have_count(0)  # 答えの無い行は空
+
+
+def test_muse_uses_the_same_buttons_and_names_the_answer_hint_by_muse(page, project, muse_mode, muse):
+    # --museでは、同じ🤖🔖🔄🎲がmuseに頼む。見出し・ボタン・知らせはmuseと書き、答えの列の名前はhint_by_muse
+    open_project(page)
+    expect(page.locator("#gridHead th.qwen-head")).to_have_attribute("title", re.compile("^museで、その行の空の欄を下書きする"))
+    expect(robot(page, ASK)).to_have_attribute("title", re.compile("^museで、この行の"))
+    robot(page, ASK).click()
+    girl = row(page, ASK).locator('td.cell[data-section="girl"] .ln:not(.empty)')
+    expect(girl).to_have_text(["looks: standing", "clothes: red dress"])
+    expect(page.locator("#status")).to_contain_text("museの答えはhint_by_museで見られます")
+    side = page.locator('#gridHead .side-view[data-view="hint_by_qwen"]')
+    expect(side).to_have_text("hint_by_muse")
+    expect(side).to_have_attribute("title", re.compile("^museが返した文面"))
+    side.click()
+    expect(row(page, ASK).locator("td.hint textarea")).to_have_value(ANSWER)
+    assert len(muse.requests) == 1
 
 
 def test_rewriter_overwrites_fields_that_have_input(page, project, qwen_mode):
@@ -205,9 +239,9 @@ def test_rename_waits_until_qwen_has_written(page, project, qwen_mode):
     page.route("**/qwen_fill", lambda route: held.append(route))  # 答えが返るまでを止めておく
     open_project(page)
     robot(page, ASK).click()
-    expect(page.locator("#status")).to_have_text(f"{ASK} を Qwen が書いています…")
+    expect(page.locator("#status")).to_have_text(f"{ASK}をQwenが書いています…")
     page.click("#renameProjectButton")
-    expect(page.locator("#status")).to_have_text("Qwen が書き終わってから改名してください")
+    expect(page.locator("#status")).to_have_text("Qwenが書き終わってから改名してください")
     expect(page.locator("#renameDialog")).to_be_hidden()
     held[0].continue_()
     girl = row(page, ASK).locator('td.cell[data-section="girl"] .ln:not(.empty)')
