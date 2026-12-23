@@ -8,6 +8,7 @@ import pytest
 
 import app as pictag
 from helpers import FakeComfy, FakeMuse, make_images
+from muse import CONTENT_RULE
 from public_samples import SCENES
 from qwen import (CAUTION, EXAMPLE_COUNT, INSTRUCTIONS, SAMPLE_COUNT, WORD_ROW_COUNT, characters_note, clear_drafts,
                   comfy_graph, drop_overlaps, fill_section, frequent_words, is_sparse, keep_word_marks, match_section,
@@ -158,6 +159,17 @@ def test_user_prompt_for_one_request_puts_the_frequent_words_after_the_samples()
         "and fill in the empty parts by looking at the image:\n\n"
         "girl:\n  - looks: smile\n\n"
         f"{note}\n\n"
+        "Write the caption for this image.")
+
+
+def test_user_prompt_puts_the_rule_right_before_the_request():
+    # 渡した1文（museでは、中身は画像からだけ書くという断り）は、誰がいるかのあと、頼む文の直前に置く
+    note = "The characters in this image: 1 girl. Use these words for them: girl, she, her."
+    assert user_prompt(["girl:\n  - looks: sitting"], "", note, (), "Write only what you can see.") == (
+        "Example captions of other images in the same set:\n\n"
+        "girl:\n  - looks: sitting\n\n---\n\n"
+        f"{note}\n\n"
+        "Write only what you can see.\n\n"
         "Write the caption for this image.")
 
 
@@ -608,6 +620,7 @@ def test_qwen_fill_sends_format_samples_and_image_then_fills_empty_keys(qwen_api
     assert f"):\n\n{comfy.thinking}\n\n---\n\nWords often used" in second["prompt"]  # 見出しのあとに思考、そのあとに語句
     assert second["prompt"].endswith("and use it only once.")  # 最後に、下書きを画像と照らして書くよう頼む
     assert "Words often used" not in first["prompt"] and "Example captions" not in second["prompt"]  # 見本は1段目、語句は2段目だけ
+    assert CONTENT_RULE not in first["prompt"] + second["prompt"]  # 中身は画像からだけ書くという1文は、muse版だけ
     assert second["max_length"] > 507  # キャプションの上限より長く書ける
     stem = ASK.removesuffix(".png")
     assert len(comfy.uploads) == 1  # 画像は1回だけ送る（2段目も同じ画像）
@@ -940,7 +953,10 @@ def test_muse_fill_asks_once_with_everything_and_fills_empty_keys(muse_api, muse
     assert rest.startswith("Words often used in other captions of the same set:\n")  # 見本のあとに、よく使う語句
     assert re.search(r"^girl:\n  looks: pose23, pose22, ", rest, re.M)  # 残りの24行の語句（多い順）
     assert rest.index("Words often used") < rest.index("looks: sitting")  # 語句のあとに、書いてあるもの
-    assert rest.endswith("Write the caption for this image.")  # 最後に頼む文
+    # 最後に頼む文。その直前に、中身は画像からだけ書き、見本からは言い回しだけを取るという1文（muse版だけ）
+    assert rest.endswith("Write only what you can see in this image. Take wording from the examples, but never content: "
+                         "posture, expression, gaze, actions and objects must come from this image.\n\n"
+                         "Write the caption for this image.")
     assert "Draft notes" not in text["text"]  # Qwenの2段目の頼み方は使わない
     stem = ASK.removesuffix(".png")
     assert (tool.data_work_target / "qwen" / f"{stem}.txt").read_text(encoding="utf-8") == ANSWER
