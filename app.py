@@ -1255,7 +1255,8 @@ class CaptionTool:
         random（🎲）ならその行のほかの全部の行からランダムに。overwrite（🔄）は mark と同じ行で、答えにあるキーと文を
         入力があっても置き換える（外れる単語のマークの語句は足し直す）。選んだ行のうち、頼む文に近い EXAMPLE_COUNT（8）行を
         1段目の見本に、残りの行（WORD_ROW_COUNT（24）行）でよく使う語句を2段目に渡す。どの mode でも、その行に書いてあるもの（前の下書きは除く）を
-        入れたひな形も1段目に送る。museには、見本・よく使う語句・書いてあるものを1回の頼みにまとめて送る。
+        入れたひな形も1段目に送る。museには、見本・よく使う語句・書いてあるものを1回の頼みにまとめ、
+        頼む文の直前に、中身は画像からだけ書くという1文（muse.CONTENT_RULE）を足して送る。
         見本が足りなければ（0 でも）、足りない分を公開の例（public_samples.SCENES）から
         ランダムに補う（公開の例からは語句を数えない）。(画面に渡す1行, 入れた段落, 補った公開の例の数) を返す。
         行・画像の問題は ValueError、ComfyUI・museの問題は OSError（繋がらない・時間切れ）か RuntimeError（実行の失敗）
@@ -1310,8 +1311,8 @@ class CaptionTool:
         image = jpeg_of(self.image_dir / name)
         system = system_prompt([(s, keys[s]) for s in sections], example, groups)
         frequent = frequent_words(rest, {s: template_keys(s, self.shared['templates'], FIXED_SECTIONS) for s in WORD_SECTIONS})
-        if drafter == 'muse':  # museには1回で頼む（よく使う語句も、見本のあとに入れる）
-            answer = muse.generate(url, image, user_prompt(examples, written, note, frequent), system)
+        if drafter == 'muse':  # museには1回で頼む（よく使う語句も見本のあとに入れ、頼む文の直前に中身は画像からだけ書く1文を足す）
+            answer = muse.generate(url, image, user_prompt(examples, written, note, frequent, muse.CONTENT_RULE), system)
         else:  # Qwenは2段（1段目に見本と頼む文、2段目に1段目の思考とよく使う語句）
             answer = generate(url, image, f"{self.dir_name}_{Path(name).stem}.jpg", user_prompt(examples, written, note),
                               system, frequent)
