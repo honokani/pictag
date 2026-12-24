@@ -951,6 +951,19 @@ def test_leaving_action_puts_sentences_in_ascending_order(page, imgs):
     expect(filled(page, "a.png", "action")).to_have_text(["boy runs?", "dog barks.", "Girl sits!", "guy waves."])
 
 
+def test_leaving_action_drops_the_leading_spaces_and_bullets_before_ordering(page, imgs):
+    # actionの各行（キーのある行も）は、行頭の空白とmdの箇条書きの「- 」を外してから並べる（Qwenの答えの形を貼っても、
+    # 頭に寄らずに並ぶ）。「-」の後ろに空白が無くても外す（行を読むときと同じ）
+    load_dir(page, imgs)
+    editor = open_editor(page, "a.png", section="action")
+    editor.fill("  - guy waves.\n- Girl sits!\n  - pose: standing\nboy runs. - dog barks\n-cat naps")
+    editor.evaluate("el => el.blur()")
+    expect(filled(page, "a.png", "action")).to_have_text(
+        ["pose: standing", "boy runs.", "cat naps.", "dog barks.", "Girl sits!", "guy waves."])
+    expect(open_editor(page, "a.png", section="action")).to_have_value(
+        "pose: standing\nboy runs.\ncat naps.\ndog barks.\nGirl sits!\nguy waves.")
+
+
 def test_text_is_tidied_to_english(page, imgs):
     # 英字にそろえる: 全角の英数字・記号・空白は半角、アクセントは外す、「、」「。」と曲がった引用符・ダッシュは英字の記号、タブは空白。
     # そろえても英字（半角の英数字・記号・空白。入力欄は改行も）にならないかな・漢字などは消す
