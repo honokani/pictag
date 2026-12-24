@@ -29,6 +29,7 @@ const state = {
     qwenSparseLines: 0,   // actionの行（空行を除く）がこの数以下の行は見本にしない（qwen.pyのSPARSE_ACTION_LINES）
     qwenBusy: new Map(),  // Qwen が書いている行の index → 押したボタン（near / mark / overwrite / random）
     qwenRun: null,        // 選んだ行に1行ずつ頼んでいる間の {mode, cur, all, stop}（📍の右の🤖🔖🔄🎲。終わればnull）
+    qwenLastRun: null,    // 最後に終わったqwenRun（ボタンの下に(終了：今/全部)で、次に押すまで残す）
     thumbBase: null,      // 広げる前のサムネイルの大きさ（px。picture の欄の高さから測る）
     markChoices: {one: [], many: [], auto: []},  // マークの記号（番号の順。排他 A〜H、複数 ★●▲■◆♥♣♠、単語 ①〜⑯）。行のマークは番号で持つ
     autoMarks: [],                     // 単語のマークの設定（番号ごとに {section, key, phrase} か null。プロジェクトごと）
@@ -1099,7 +1100,9 @@ const QWEN_MARKS = {near: '🤖', mark: '🔖', overwrite: '🔄', random: '🎲
 const QWEN_BATCH_WAYS = {near: '上の行から見本を選んで', mark: '同じマークの行から見本を選んで',
     overwrite: '同じマークの行から見本を選んで上書きで', random: 'ほかの行からランダムに見本を選んで'};
 
-// 📍の右の🤖🔖🔄🎲と⏹を描き直す: 🤖🔖🔄🎲は、行を選んでいて頼んでいないときだけ押せる（押した方は⏳）。⏹は頼んでいる間だけ
+// 📍の右の🤖🔖🔄🎲と⏹を描き直す: 🤖🔖🔄🎲は、行を選んでいて頼んでいないときだけ押せる（押した方は⏳）。⏹は頼んでいる間だけ。
+// ボタンの下に、頼んでいる間は(実行中：今/全部)、終われば(終了：今/全部)（次に押すまで残す）。その右に、今選んでいる行の
+// 頼む行（表示中で削除済みでない行）/選んだ行（選んでいないときは出さない）。頼んでいる間に行を選び直しても、進みは残る
 function paintQwenBatch() {
     if (!state.qwen) return;
     const run = state.qwenRun;
@@ -1114,6 +1117,12 @@ function paintQwenBatch() {
     $('qwenStopButton').title = run?.stop ? '今の行が終わったら止めます' : '止める（頼んでいる行が終わったところで）';
     $('clearRowsButton').disabled = Boolean(run) || state.selected.size === 0;
     $('clearRowsButton').title = '1秒長押しで、選んだ行（表示中）のキャプションを、全部の段落で消す（マークは残す）';
+    const shown = run || state.qwenLastRun;
+    const progress = shown ? `(${run ? '実行中' : '終了'}：${shown.cur}/${shown.all})` : '';
+    const chosen = state.selected.size ? `${batchIndexes().length}/${state.selected.size}` : '';
+    $('qwenProgress').textContent = [progress, chosen].filter(Boolean).join(' ');
+    $('qwenProgress').title = '(実行中：今/全部) は、まとめて頼んでいる行の進み（終わると(終了：今/全部)で、次に押すまで残す）。' +
+        '右は、今選んでいる行のうち、ボタンで頼む行（表示中で削除済みでない行）/選んだ行';
 }
 
 // 📍の右のボタンで扱う行: 選んだ行のうち、表示中で削除済みでない行（表の上から）
@@ -1121,7 +1130,7 @@ const batchIndexes = () => visibleIndexes().filter(i => state.selected.has(i) &&
 
 // 📍の右の🤖🔖🔄🎲: 選んだ行（表示中。削除済みは除く）に、上から1行ずつ、行のボタンと同じ処理で頼む。1行ずつ答えを入れてから
 // 次の行を頼むので、次の行の見本は、入れた行も含めて選び直す。エラーならそこで止め、⏹なら頼んでいる行が終わったところで止める。
-// ボタンの下に進み（今/全部。終わっても次に押すまで残す）
+// ボタンの下に進み（(実行中：今/全部)。終わると(終了：今/全部)で、次に押すまで残す。paintQwenBatch）
 async function qwenBatch(mode) {
     const indexes = batchIndexes();
     if (!indexes.length || state.qwenRun) return;
@@ -1135,11 +1144,12 @@ async function qwenBatch(mode) {
                 return;
             }
             run.cur += 1;
-            $('qwenProgress').textContent = `${run.cur}/${run.all}`;
+            paintQwenBatch();
             if (!await qwenFill(index, mode)) return;  // エラー（帯に出ている）なら、そこで止める
         }
         setStatus(`${drafterName()}: 選んだ${run.all}行を書き終えました`, 'ok');
     } finally {
+        state.qwenLastRun = run;
         state.qwenRun = null;
         paintQwenBatch();
     }

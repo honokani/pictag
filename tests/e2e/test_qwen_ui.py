@@ -272,13 +272,13 @@ def test_head_buttons_sit_right_of_the_pin_with_stop_and_clear_at_the_right_end(
 
 def test_head_buttons_fill_the_selected_rows_one_by_one_from_the_top(page, project, qwen_mode, comfy):
     # 選んだ行に上から1行ずつ、行のボタンと同じ処理で頼む。1行ごとに見本を選び直すので、2行目の見本には、
-    # 1行目に入れた行（actionが3行になった）も入る。ボタンの下に進み（今/全部）
+    # 1行目に入れた行（actionが3行になった）も入る。ボタンの下に進み（終わると(終了：今/全部)）と、今選んでいる行（頼む行/選んだ行）
     comfy.answer = ANSWER3
     open_project(page)
     select(page, SPARE, ASK)  # 選んだ順ではなく、表の上から
     head_button(page, "near").click()
     expect(page.locator("#status")).to_have_text("Qwen: 選んだ2行を書き終えました")
-    expect(page.locator("#qwenProgress")).to_have_text("2/2")
+    expect(page.locator("#qwenProgress")).to_have_text("(終了：2/2) 2/2")
     expect(row(page, SPARE).locator('td.cell[data-section="action"] .ln')).to_have_text(
         ["girl sits.", "girl smiles.", "girl waves."])
     names = [re.search(rb'filename="proj_(r\d+)\.jpg"', body).group(1).decode() for body in comfy.uploads]
@@ -294,14 +294,14 @@ def test_stop_ends_after_the_current_row_and_an_error_stops_too(page, project, q
     open_project(page)
     select(page, "r03.png", "r05.png", ASK)
     head_button(page, "random").click()
-    expect(page.locator("#qwenProgress")).to_have_text("1/3")
+    expect(page.locator("#qwenProgress")).to_have_text("(実行中：1/3) 3/3")
     for mode in MODES:
         expect(head_button(page, mode)).to_be_disabled()  # 頼んでいる間は⏹だけ押せる
     expect(page.locator("#clearRowsButton")).to_be_disabled()
     page.locator("#qwenStopButton").click()
     held[0].continue_()
     expect(page.locator("#status")).to_have_text("Qwen: 3行のうち1行で止めました")
-    expect(page.locator("#qwenProgress")).to_have_text("1/3")
+    expect(page.locator("#qwenProgress")).to_have_text("(終了：1/3) 3/3")
     assert len(held) == 1
     page.unroute("**/qwen_fill")
 
@@ -309,9 +309,39 @@ def test_stop_ends_after_the_current_row_and_an_error_stops_too(page, project, q
     comfy.status = "error"
     head_button(page, "mark").click()
     expect(page.locator("#status")).to_contain_text("out of memory")
-    expect(page.locator("#qwenProgress")).to_have_text("1/3")
+    expect(page.locator("#qwenProgress")).to_have_text("(終了：1/3) 3/3")
     expect(head_button(page, "mark")).to_be_enabled()  # 終わった
     assert len(comfy.uploads) == 2  # 止めた1行と、エラーの1行
+
+
+def test_progress_stays_beside_the_rows_selected_while_running(page, project, qwen_mode, trash):
+    # ボタンの下: 頼んでいる間は(実行中：今/全部)、終わると(終了：今/全部)で、次に押すまで残す。その右に、今選んでいる行の
+    # 頼む行（表示中で削除済みでない行）/選んだ行（選んでいないときは出さない）。頼んでいる間に行を選び直したり、
+    # マークを付けたりしても、進みは消えない
+    project.post("/delete_images", {"names": ["r07.png"]})  # 削除済みの行
+    project.save()
+    held = []
+    page.route("**/qwen_fill", lambda route: route.continue_() if held else held.append(route))  # 1行目の答えだけ止めておく
+    open_project(page)
+    page.check("#showDead")
+    progress = page.locator("#qwenProgress")
+    expect(progress).to_have_text("")
+    select(page, "r03.png", "r05.png")
+    expect(progress).to_have_text("2/2")
+    head_button(page, "overwrite").click()
+    expect(progress).to_have_text("(実行中：1/2) 2/2")
+    select(page, "r06.png", "r07.png", "r08.png")
+    expect(progress).to_have_text("(実行中：1/2) 2/3")  # 削除済みの r07 は頼まない
+    row(page, "r06.png").locator('td.marks .mark-btn[data-kind="one"][data-mark="0"]').click()  # ほかの作業
+    expect(row(page, "r08.png").locator('td.marks .mark-btn.on[data-kind="one"][data-mark="0"]')).to_have_count(1)
+    expect(progress).to_have_text("(実行中：1/2) 2/3")
+    held[0].continue_()
+    expect(page.locator("#status")).to_have_text("Qwen: 選んだ2行を書き終えました")
+    expect(progress).to_have_text("(終了：2/2) 2/3")
+    select(page, "r04.png")
+    expect(progress).to_have_text("(終了：2/2) 1/1")
+    select(page, "r04.png")  # もう一度押すと、選んでいない
+    expect(progress).to_have_text("(終了：2/2)")
 
 
 def hold(page, button):
