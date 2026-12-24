@@ -197,16 +197,21 @@ function fixDots(line) {
         .replace(/(^|,)\s*\.+(?=\S)/g, '$1 ');
 }
 
-// actionのキーの無い文を、1文ずつに分け（. ! ?と空白の後ろ）、. ! ?で終わらない文に「.」を足し、昇順（大文字・小文字は
-// 問わない）に並べる。キーのある行は、書いた順のまま前に置く（qwen.pyのtidy_sentencesと同じ）
+// 行頭の空白とmdの箇条書きの「- 」を外す（parseLineと同じく、「-」の後ろに空白が無くても外す。qwen.pyのdrop_bulletと同じ）
+const dropBullet = line => line.replace(/^\s*-*\s*/, '');
+
+// actionの各行の、行頭の空白とmdの箇条書きの「- 」を外してから（キーのある行も。1行に続けた文の頭も）、キーの無い文を1文ずつに
+// 分け（. ! ?と空白の後ろ）、. ! ?で終わらない文に「.」を足し、昇順（大文字・小文字は問わない）に並べる。キーのある行は、
+// 書いた順のまま前に置く（qwen.pyのtidy_sentencesと同じ）
 function orderSentences(lines) {
     const lower = s => s.toLowerCase();
     const sentences = lines.filter(line => !parseLine(line).key)
         .flatMap(line => line.split(/(?<=[.!?])\s+/))
+        .map(dropBullet)
         .filter(s => /[^\s,.!?]/.test(s))
         .map(s => (/[.!?]$/.test(s) ? s : `${s}.`));
     sentences.sort((a, b) => (lower(a) < lower(b) ? -1 : lower(a) > lower(b) ? 1 : 0));
-    return [...lines.filter(line => parseLine(line).key), ...sentences];
+    return [...lines.filter(line => parseLine(line).key).map(dropBullet), ...sentences];
 }
 
 // 保存する形に整える: 「.」を直し、各行を整え、空行と値の無いキーの行を落とす。actionの文は並べ直す（orderSentences）

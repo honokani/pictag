@@ -534,6 +534,13 @@ def test_tidy_sentences_splits_ends_and_orders_the_sentences_of_action():
         "pose: standing", "boy runs.", "dog barks.", "Girl sits!", "guy waves."]
 
 
+def test_tidy_sentences_drops_the_leading_spaces_and_bullets_before_ordering():
+    # actionの各行（キーのある行も）は、行頭の空白とmdの箇条書きの「- 」を外してから並べる（行を読むときと同じく、「-」の後ろに
+    # 空白が無くても外す。1行に続けた文の頭の「- 」も）
+    assert tidy_sentences(["  - guy waves.", "- Girl sits!", "  - pose: standing", "boy runs. - dog barks", "-cat naps"]) == [
+        "pose: standing", "boy runs.", "cat naps.", "dog barks.", "Girl sits!", "guy waves."]
+
+
 # ---- API（偽の ComfyUI で） ----
 
 ANSWER = ("picture:\n  - place: hilltop\n  - characters: 1 girl\n  - view: from side\n\naction:\n  - girl waves.\n\n"

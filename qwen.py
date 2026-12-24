@@ -395,12 +395,18 @@ def drop_overlaps(blocks, texts):
             for section, lines in blocks]
 
 
+def drop_bullet(line):
+    """行頭の空白とmdの箇条書きの「- 」を外す（parse_lineと同じく、「-」の後ろに空白が無くても外す。control.jsのdropBulletと同じ）"""
+    return re.sub(r'^\s*-*\s*', '', line)
+
+
 def tidy_sentences(lines):
-    """答えのactionの行を整える: 文（キーの無い行）は1文ずつに分け（. ! ?と空白の後ろ）、行末のカンマを外して、. ! ?で
-    終わらない文に「.」を足し、昇順（大文字・小文字は問わない）に並べる。キーのある行は、そのまま前に置く
-    （手で書いた文を確定するときと同じ。control.jsのorderSentences）"""
-    keyed = [line for line in lines if parse_line(line)[0]]
-    parts = [re.sub(r'[\s,]+(?=[.!?]?$)', '', part) for line in lines if not parse_line(line)[0]
+    """答えのactionの行を整える: 各行の行頭の空白とmdの箇条書きの「- 」を外してから（キーのある行も。1行に続けた文の頭も）、
+    文（キーの無い行）は1文ずつに分け（. ! ?と空白の後ろ）、行末のカンマを外して、. ! ?で終わらない文に「.」を足し、
+    昇順（大文字・小文字は問わない）に並べる。キーのある行は、そのまま前に置く（手で書いた文を確定するときと同じ。
+    control.jsのorderSentences）"""
+    keyed = [drop_bullet(line) for line in lines if parse_line(line)[0]]
+    parts = [re.sub(r'[\s,]+(?=[.!?]?$)', '', drop_bullet(part)) for line in lines if not parse_line(line)[0]
              for part in re.split(r'(?<=[.!?])\s+', line.strip())]
     sentences = [part if part.endswith(SENTENCE_END) else f'{part}.' for part in parts if re.search(r'[^\s,.!?]', part)]
     return [*keyed, *sorted(sentences, key=str.lower)]
