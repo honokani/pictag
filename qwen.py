@@ -55,9 +55,10 @@ TIMEOUT = 300       # 答えを待つ時間（秒。段ごと）
 
 INSTRUCTIONS = ("You write training captions for an image generation model. Describe the image in exactly this structured "
                 "format, with short comma-separated English phrases as values (lines without a key are one short sentence). "
-                "Put only actions in action (what the characters are doing, including their posture, and how they interact). "
-                "Expressions, gaze, appearance and clothing belong to each character's section, never to action. "
-                "Within a character's section, looks is only for temporary states such as expression and gaze; "
+                "Put only actions in action (what the characters are doing, including their posture and gaze, "
+                "and how they interact). "
+                "Expressions, appearance and clothing belong to each character's section, never to action. "
+                "Within a character's section, looks is only for temporary states such as expression; "
                 "face, clothes and body are only for permanent features. "
                 "Match the vocabulary and level of detail of the example captions. Leave out sections and keys that do not "
                 "apply. Output only the caption.")
@@ -92,10 +93,11 @@ EXTRA = ('picture', 'extra')
 # 人物の服や見た目（white socks・muscular warrior）まで入るので、placeに書かない目に付く物で、人物のことは書かないと添える
 KEY_NOTES = {EXTRA: ('(other notable things that place does not name, such as speech bubbles, text or objects; '
                      'nothing about the characters)')}
-# 人物の段落（pictureのほかで確定タグのある段落）のキーに添える、書くもの: looksは一時的なもの（表情・視線）、
+# 人物の段落（pictureのほかで確定タグのある段落）のキーに添える、書くもの: looksは一時的なもの（表情）、
 # face・clothes・bodyは普遍的なもの（smileはlooks、hair tieはclothes、dark skinはbody）。looksにdark skinのような
-# 普遍的なものが入るので、キーごとに書く（指示文にも書く）
-CHARACTER_KEY_NOTES = {'looks': '(temporary states only, such as expression and gaze)',
+# 普遍的なものが入るので、キーごとに書く（指示文にも書く）。視線（guy is looking at viewer.）は姿勢と同じくactionの文に
+# 書くので、looksにもactionへと添える（looksに視線を書くと頼んでいたときは、何度頼んでもlooksに入った）
+CHARACTER_KEY_NOTES = {'looks': '(temporary states only, such as expression; gaze such as looking at viewer goes to action)',
                        'face': '(permanent features of the face only; a smile goes to looks)',
                        'clothes': '(what the character always wears, including accessories such as a hair tie)',
                        'body': '(permanent features of the body, such as dark skin)'}
