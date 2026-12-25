@@ -1271,8 +1271,8 @@ class CaptionTool:
         複数の残り → 排他のマークが同じ行 → ほかの行の順にランダムに、
         random（🎲）ならその行のほかの全部の行からランダムに。overwrite（🔄）は mark と同じ行で、答えにあるキーと文を
         入力があっても置き換える（外れる単語のマークの語句は足し直す）。選んだ行のうち、頼む文に近い EXAMPLE_COUNT（8）行を
-        1段目の見本に、残りの行（WORD_ROW_COUNT（24）行）でよく使う語句を2段目に渡す。どの mode でも、その行に書いてあるもの（前の下書きは除く）を
-        入れたひな形も1段目に送る。museには、見本・よく使う語句・書いてあるものを1回の頼みにまとめ、
+        1段目の見本に、残りの行（WORD_ROW_COUNT（24）行）でよく使う語句を2段目に渡す。その行に書いてあるもの（前の下書きは除く）を
+        入れたひな形も1段目に送る（🔄 は答えで置き換えるので送らない。誰がいるかの1文は 🔄 でも送る）。museには、見本・よく使う語句・書いてあるものを1回の頼みにまとめ、
         頼む文の直前に、中身は画像からだけ書くという1文（muse.CONTENT_RULE）を足して送る。
         見本が足りなければ（0 でも）、足りない分を公開の例（public_samples.SCENES）から
         ランダムに補う（公開の例からは語句を数えない）。(画面に渡す1行, 入れた段落, 補った公開の例の数) を返す。
@@ -1320,8 +1320,11 @@ class CaptionTool:
         public = self.public_captions(EXAMPLE_COUNT - len(examples), target)  # 足りない分（頼む文から遠い前の方に置く）
         examples = [*public, *examples]
         keys = {s: template_keys(s, self.shared['templates'], FIXED_SECTIONS) for s in sections}
-        # 送るのは押したときに書いてあるもの。入れるときは答えが来てから読み直す（待つ間に書いたものも残す）
+        # 送るのは押したときに書いてあるもの。入れるときは答えが来てから読み直す（待つ間に書いたものも残す）。
+        # 🔄 は答えで置き換えるので、書いてあるものは送らない（送ると、置き換える前の文を「そのまま残せ」と頼むことになる）。
+        # 誰がいるかの1文は「残せ」と頼むものではないので、🔄 でも送る
         written, note = self.written_and_note(self.own_texts(row_index, sections, name), sections, keys)
+        written = '' if mode == 'overwrite' else written
         example = SENTENCE_EXAMPLES.get(target, SENTENCE_EXAMPLE)  # 文の例は、多い方の動詞の形
         # picture の view は、ボタンと同じ組（🎥 と、👀 はプロジェクトの人物の段落の POV）から1つずつ選ばせ、答えも整える
         groups = view_groups(choice['phrase'] for choice in pov_choices(pov_names(self.subjects())))
