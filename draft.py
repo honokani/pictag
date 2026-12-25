@@ -1,26 +1,18 @@
-"""Qwen（ComfyUI の TextGenerate。Qwen3.5 9B に、テキストエンコーダーの LoRA を当てる）で、空の欄を下書きする
+"""空の欄の下書き（🤖🔖🔄🎲）の、頼む先に依らない部分: 送る文面・見本の選び方・答えの入れ方
 
-- 2段で頼む。1段目は思考オンで考えさせ、その思考を2段目（思考オフ）に渡してキャプションを書かせる。
-  どちらの段にも、同じシステムプロンプト（指示文と、段落・確定タグの空のひな形）と、その行の画像を送る
-- 温度は、考える1段目を0.9に上げ、答えを書く2段目は0.6にする。ほかの値はComfyUIの既定で、シードは頼むたびに引き直す
+- 頼む先は2つ: ComfyUI（comfyui.py。--qwen。2段で頼む）と、muse（muse.py。--muse。1回で頼む）。
+  どちらにも、同じシステムプロンプト（指示文と、段落・確定タグの空のひな形）と、その行の画像（長辺1024pxのJPEG）を送る
 - 行の選び方: キャプションのある行を32行（🤖 は上にある行から近い順、🔖・🔄 は同じマークの行を先にランダム、
   🎲 はほかの行からランダム）。そのうち頼む文にいちばん近い8行を見本に、残りの24行からよく使う語句を数える
-- 1段目に送るもの: 見本（キャプション8個。足りなければ、足りない分を公開の例（public_samples.SCENES）で補う）と、
-  その行に書いてあるもの（前に Qwen が入れて、そのあと直していない下書きは除く）を入れたひな形（何か書いてあるときだけ）
-- 2段目に送るもの: 1段目の思考（下書きだという見出しを付ける）と、残りの行でよく使う語句（picture・action・girl・guy ごとに多い順に 10 個まで）と、
-  最後に、下書きを画像と照らして、見えるものだけを属するキーに1回だけ書くよう頼む文
+- 頼む文に入れるもの: 見本（キャプション8個。足りなければ、足りない分を公開の例（public_samples.SCENES）で補う）と、
+  その行に書いてあるもの（前に入れて、そのあと直していない下書きは除く）を入れたひな形（何か書いてあるときだけ）。
+  残りの行でよく使う語句（picture・action・girl・guy ごとに多い順に 10 個まで）は、ComfyUIには2段目に、museには見本のあとに入れる
 - 答えのキャプションを段落と行に分け、値の無いキーと、文の無い段落にだけ入れる（書いてあるものは変えない）。
   🔄 は答えにあるキーと文を、書いてあっても置き換える（外れる単語のマークの語句は残す）
-- ComfyUI の呼び方は pj_loratrain（loratrain/backends.py）と同じ。ComfyUI の起動・停止はしない（起動しておいたものに乗るだけ）
-- muse（--muse。muse.py）に頼むときも、同じシステムプロンプトと文面を使う（1回で頼むので、よく使う語句は見本のあとに入れる）
 """
 import io
-import json
 import random
 import re
-import time
-import urllib.request
-import uuid
 from collections import Counter
 
 from PIL import Image
@@ -31,27 +23,13 @@ from subjects import CAMERA_GROUPS, FEMALE, MALE, OTHERS, TARGETED, base_name
 from verbs import PRESENT, PROGRESSIVE
 from words import AUTO_KEYS
 
-DEFAULT_URL = 'http://127.0.0.1:8189'
-CLIP = 'qwen3.5_9b_int8_convrot.safetensors'  # Qwen3.5 9B
-CLIP_TYPE = 'moss_image'  # CLIPLoader の type
-TE_LORA = 'te/qwen35-9b-expanding_rank4_fp32.safetensors'  # テキストエンコーダーに当てる LoRA
-TE_LORA_STRENGTH = 1.0
-EXAMPLE_COUNT = 8   # 1段目に渡す見本の数
+EXAMPLE_COUNT = 8   # 頼む文に入れる見本の数
 WORD_ROW_COUNT = 24  # 見本のほかに選び、よく使う語句を数える行の数
 SAMPLE_COUNT = EXAMPLE_COUNT + WORD_ROW_COUNT  # 選ぶ行の数（空でないキャプション。頼む文に近いEXAMPLE_COUNT行が見本）
 SPARSE_ACTION_LINES = 2  # actionの行（空行を除く）がこの数以下の行は、情報が少ないので見本にしない（語句も数えない）
 WORD_SECTIONS = ['picture', 'action', 'girl', 'guy']  # 語句を数える段落（人物は A, B を除いた名前でまとめる）
-WORD_COUNT = 10     # 段落ごとに2段目に渡す語句の数（多い順）
-THINK_LENGTH = 1536  # 1段目（思考）の長さの上限（トークン。思考が途中で切れないように）
-MAX_LENGTH = 700    # 2段目（答え）の長さの上限（トークン。キャプションの上限 507 に余裕を足す）
-THINK_TEMPERATURE = 0.9   # 1段目（思考）の温度（考えている間だけ上げる）
-ANSWER_TEMPERATURE = 0.6  # 2段目（答え）の温度
-# 温度のほかに渡す値は、ComfyUIの既定（画面でSampling Modeをonにしたときと同じ）
-SAMPLING = {'top_k': 64, 'top_p': 0.95, 'min_p': 0.05, 'repetition_penalty': 1.05, 'presence_penalty': 0.0}
-SEED_LIMIT = 2 ** 64  # シードは0〜これ未満（TextGenerateの上限0xffffffffffffffffまで）
+WORD_COUNT = 10     # 段落ごとに渡す語句の数（多い順）
 IMAGE_SIDE = 1024   # 送る画像の長辺（画像のトークン数を抑える）
-UPLOAD_FOLDER = 'pictag'  # ComfyUI の input/ の下に置く（同じ画像は上書きする）
-TIMEOUT = 300       # 答えを待つ時間（秒。段ごと）
 
 INSTRUCTIONS = ("You write training captions for an image generation model. Describe the image in exactly this structured "
                 "format, with short comma-separated English phrases as values (lines without a key are one short sentence). "
@@ -64,17 +42,10 @@ INSTRUCTIONS = ("You write training captions for an image generation model. Desc
                 "apply. Output only the caption.")
 # 指示文のあとに置く断り（何行かは、もう正しく書けているかもしれない）
 CAUTION = 'caution: It is possible that some parts (a few lines) have been filled in correctly.'
-# よく使う語句の一覧の頭と、表せなければ縛られずに書いてよいという断り（Qwenは2段目で1段目の思考のあとに、museは見本のあとに足す）
+# よく使う語句の一覧の頭と、表せなければ縛られずに書いてよいという断り（ComfyUIには2段目で1段目の思考のあとに、museには見本のあとに足す）
 WORDS_INTRO = 'Words often used in other captions of the same set:'
 WORDS_NOTE = ('Use these words when they fit the image. If they cannot express something in the image, '
               'do not be bound by them and describe it in your own words.')
-# 2段目で、1段目の思考の前に付ける見出しと、最後に付ける頼み方。思考は温度を上げて考えた下書きなので、推測・くり返し・
-# 違うキーの語句が混じる。画像と照らし、見えるものだけを、属するキーに1回だけ書かせる（温度のことは書かず、してほしい
-# ことを書く。「書くな」と頼むと軒並み no で返すので、書くものを頼む）
-DRAFT_INTRO = ('Draft notes written while looking at this image (they may include guesses, repeated phrases and phrases '
-               'under the wrong key):')
-DRAFT_TASK = ('Write the caption from the draft notes. Check each phrase against the image, keep only what you can see, '
-              'put it under the key it belongs to, and use it only once.')
 # その行に書いてあるもの（written_skeleton）を送るときの頼み方
 WRITTEN_INTRO = ("Part of the caption for this image is already written. Keep what is written as it is, and fill in the empty "
                  "parts by looking at the image:")
@@ -206,7 +177,7 @@ def words_block(words):
 def user_prompt(samples, written='', note='', words=(), rule='', intro=WRITTEN_INTRO):
     """見本と頼む文。書いてあるもの（written_skeleton）と、誰がいるか（characters_note）があれば、頼む文の前に置く。
     書いてあるものの前には intro（既定は、そのまま残して空いている所を埋めるよう頼む WRITTEN_INTRO。🔄 では REWRITE_INTRO）を置く。
-    よく使う語句（frequent_words）を渡せば、見本のあと（書いてあるものの前）に置く（museには1回で頼むので。Qwenは2段目に渡す）。
+    よく使う語句（frequent_words）を渡せば、見本のあと（書いてあるものの前）に置く（museには1回で頼むので。ComfyUIには2段目に渡す）。
     rule（museでは、中身は画像からだけ書くという1文。muse.CONTENT_RULE）を渡せば、頼む文の直前に置く"""
     words_part = f'{words_block(words)}\n\n' if words else ''
     written_part = f'{intro}\n\n{written}\n\n' if written else ''
@@ -240,17 +211,6 @@ def frequent_words(captions, keys=None, sections=WORD_SECTIONS, count=WORD_COUNT
         return [(key, [phrase for phrase, _ in by_key[key].most_common(count)]) for key in order if by_key[key]]
 
     return [(section, found) for section in sections if (found := groups(section))]
-
-
-def words_prompt(thinking, words):
-    """2段目に渡す文: 見出し（DRAFT_INTRO）を付けた1段目の思考（下書き）のあとに、よく使う語句（words_block）を並べ、
-    最後に、下書きを画像と照らして書くよう頼む（DRAFT_TASK）。語句が無ければ、見出しを付けた思考と頼み方だけ。
-    思考が空なら（下書きが無いので）見出しも頼み方も付けず、語句だけ"""
-    thinking = thinking.strip()
-    block = words_block(words)
-    if not thinking:
-        return block
-    return '\n\n'.join([DRAFT_INTRO, thinking, '---', *([block] if block else []), DRAFT_TASK])
 
 
 def is_sparse(action):
@@ -453,7 +413,7 @@ def fill_section(text, lines, keys, overwrite=False):
 
 
 def clear_drafts(text, drafted):
-    """前に Qwen が入れて、そのあと直していないもの（drafted と同じ値のキーと、同じ並びの文）を消す（押し直す前に）
+    """前に下書きで入れて、そのあと直していないもの（drafted と同じ値のキーと、同じ並びの文）を消す（押し直す前に）
 
     drafted は fill_section が返した「入れたもの」。直したキー・足した文は、自分で書いたものとして残す
     """
@@ -496,7 +456,7 @@ def keep_word_marks(before, after, auto_marks, keys):
     return {section: restored(section) for section in after}
 
 
-# ---- ComfyUI（pj_loratrain の loratrain/backends.py と同じ呼び方） ----
+# ---- 送る画像（ComfyUI にも muse にも） ----
 
 def jpeg_of(path):
     """画像を長辺 IMAGE_SIDE に縮めた JPEG のバイト列にする"""
@@ -506,87 +466,3 @@ def jpeg_of(path):
         buffer = io.BytesIO()
         image.save(buffer, 'JPEG', quality=90)
         return buffer.getvalue()
-
-
-def http_json(url, payload=None):
-    data = json.dumps(payload).encode() if payload is not None else None
-    request = urllib.request.Request(url, data=data, headers={'Content-Type': 'application/json'})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        return json.load(response)
-
-
-def upload(url, image, name):
-    """画像を ComfyUI の input/pictag/ に上書きで置き、LoadImage に渡す名前を返す"""
-    boundary = uuid.uuid4().hex
-
-    def field(key, value):
-        return f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode()
-
-    body = b''.join([
-        f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{name}"\r\n'
-        f'Content-Type: image/jpeg\r\n\r\n'.encode(), image, b'\r\n',
-        field('subfolder', UPLOAD_FOLDER), field('overwrite', 'true'), f'--{boundary}--\r\n'.encode()])
-    request = urllib.request.Request(f'{url}/upload/image', data=body,
-                                     headers={'Content-Type': f'multipart/form-data; boundary={boundary}'})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        saved = json.load(response)
-    return f"{saved['subfolder']}/{saved['name']}" if saved.get('subfolder') else saved['name']
-
-
-def sampling_inputs(temperature, seed):
-    """TextGenerateのsampling_modeをonにして、温度とシードを渡す入力。DynamicComboの中の値は
-    「sampling_mode.値の名前」の平らなキーで渡す（ComfyUIが辞書に組み直す）"""
-    values = {'temperature': temperature, **SAMPLING, 'seed': seed}
-    return {'sampling_mode': 'on', **{f'sampling_mode.{key}': value for key, value in values.items()}}
-
-
-def comfy_graph(image_name, prompt, system, thinking, seed):
-    """ComfyUI に送るノードのつながり: Qwen を読む → LoRA を当てる → 画像を読む → 文章を作る → 受け取る
-
-    thinking が True なら1段目（思考オンで、思考を受け取る）、False なら2段目（思考オフで、生成テキストを受け取る）。
-    温度は1段目がTHINK_TEMPERATURE、2段目がANSWER_TEMPERATURE。seedはその段のシード
-    """
-    def node(class_type, **inputs):
-        return {'class_type': class_type, 'inputs': inputs}
-
-    lora = {'loras.0.lora_name': TE_LORA, 'loras.0.strength': TE_LORA_STRENGTH, 'loras.0.enabled': True}
-    sampling = sampling_inputs(THINK_TEMPERATURE if thinking else ANSWER_TEMPERATURE, seed)
-    return {'clip': node('CLIPLoader', clip_name=CLIP, type=CLIP_TYPE, device='default'),
-            'lora': node('LoadLoraTextEncoder', clip=['clip', 0], **lora),
-            'img': node('LoadImage', image=image_name),
-            'tg': node('TextGenerate', clip=['lora', 0], prompt=prompt, max_length=THINK_LENGTH if thinking else MAX_LENGTH,
-                       **sampling, image=['img', 0], thinking=thinking, use_default_template=True,
-                       system_prompt=system, mtp='auto'),
-            'show': node('PreviewAny', source=['tg', 1 if thinking else 0])}
-
-
-def new_seed():
-    """段のシード（頼むたびに引き直す。同じ入力でも毎回違う文になる）"""
-    return random.randrange(SEED_LIMIT)
-
-
-def generate(url, image, name, prompt, system, words=(), timeout=TIMEOUT):
-    """画像を送って Qwen に2段で書かせ、答えの文面を返す: 1段目（思考オン）に prompt を、2段目（思考オフ）に
-    1段目の思考と、よく使う語句（words）を渡す。シードは段ごとに引き直す（失敗は RuntimeError、時間切れは TimeoutError。
-    どちらも段ごと）"""
-    image_name = upload(url, image, name)
-    thinking = run(url, comfy_graph(image_name, prompt, system, thinking=True, seed=new_seed()), timeout)
-    answer = comfy_graph(image_name, words_prompt(thinking, words), system, thinking=False, seed=new_seed())
-    return run(url, answer, timeout)
-
-
-def run(url, graph, timeout=TIMEOUT):
-    """ノードのつながりを ComfyUI で実行し、受け取った文面を返す（失敗は RuntimeError、時間切れは TimeoutError）"""
-    prompt_id = http_json(f'{url}/prompt', {'prompt': graph})['prompt_id']
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        entry = http_json(f'{url}/history/{prompt_id}').get(prompt_id)
-        status = (entry or {}).get('status', {})
-        if status.get('completed') is not None:
-            if status.get('status_str') != 'success':
-                messages = status.get('messages', [])
-                detail = messages[-1][1].get('exception_message', '') if messages else ''
-                raise RuntimeError(f'ComfyUI での実行に失敗しました: {detail}'.rstrip(': '))
-            return ''.join(entry['outputs']['show']['text'])
-        time.sleep(0.25)
-    raise TimeoutError(f'ComfyUI の答えが {timeout} 秒で返りませんでした')

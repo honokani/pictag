@@ -46,12 +46,12 @@ input[type=text], select, textarea {
 
 #bulkText { width: 140px; }
 #resumeButton { padding: 4px; }  /* 📍 は絵文字だけ（1440px で2段目の右端に収める） */
-/* 📍の右の、選んだ行に1行ずつ頼むQwenのボタン（qwen版だけ）: 🤖🔖🔄🎲と⏹を横に並べ、その下に進み（今/全部） */
-.qwen-batch { display: inline-flex; flex-direction: column; align-items: center; }
-.qwen-batch[hidden] { display: none; }
-.qwen-batch-buttons { display: flex; gap: 2px; }
-.qwen-batch-buttons button { padding: 4px; }
-#qwenProgress { min-height: 1.2em; font-size: 11px; line-height: 1.2; color: #555; }
+/* 📍の右の、選んだ行に1行ずつ下書きを頼むボタン（qwen版・muse版だけ）: 🤖🔖🔄🎲と⏹を横に並べ、その下に進み（今/全部） */
+.draft-batch { display: inline-flex; flex-direction: column; align-items: center; }
+.draft-batch[hidden] { display: none; }
+.draft-batch-buttons { display: flex; gap: 2px; }
+.draft-batch-buttons button { padding: 4px; }
+#draftProgress { min-height: 1.2em; font-size: 11px; line-height: 1.2; color: #555; }
 #bulkSection, #bulkKey { max-width: 120px; }
 /* 一括入力（2段目の帯の右端）は2段に積み、部品は絞り込みのボタンと同じ高さ（21px）・文字（12px）。1440px で2段目のほかの道具と同じ行に収める */
 #bulkForm { flex-direction: column; align-items: flex-start; gap: 1px; }
@@ -123,11 +123,11 @@ td.meta { width: 56px; min-width: 56px; cursor: pointer; user-select: none; }
 td.meta .tokens { white-space: pre-line; text-align: right; color: #666; font-variant-numeric: tabular-nums; }
 td.meta .tokens.over { color: #c62828; font-weight: 700; }
 
-/* Qwen の欄（qwen 版だけ）: token の欄の半分の幅。ボタン（上から 🤖🔖🔄🎲）は横に並べず縦に積む。見本が足りない行・書いている行のボタンは押せない */
-th.qwen-head, td.qwen { width: 28px; min-width: 28px; padding: 4px 0; text-align: center; }
-.qwen-btn { display: block; width: 26px; margin: 0 auto; padding: 0; border: none; background: none; font-size: 15px; line-height: 1.6; }
-.qwen-btn + .qwen-btn { margin-top: 2px; }
-.qwen-btn:disabled { opacity: .3; }
+/* 下書きの欄（qwen版・muse版だけ）: token の欄の半分の幅。ボタン（上から 🤖🔖🔄🎲）は横に並べず縦に積む。見本が足りない行・書いている行のボタンは押せない */
+th.draft-head, td.draft { width: 28px; min-width: 28px; padding: 4px 0; text-align: center; }
+.draft-btn { display: block; width: 26px; margin: 0 auto; padding: 0; border: none; background: none; font-size: 15px; line-height: 1.6; }
+.draft-btn + .draft-btn { margin-top: 2px; }
+.draft-btn:disabled { opacity: .3; }
 
 /* --lend: サムネイルを広げたときに、picture より右の畳んでいない列と右端の列から借りる幅（JS が入れる。picture と畳んだ列は自分の幅が優先） */
 td.cell { min-width: calc(220px - var(--lend, 0px)); max-width: calc(380px - var(--lend, 0px)); cursor: text; }

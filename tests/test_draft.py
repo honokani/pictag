@@ -1,5 +1,5 @@
-"""Qwen（ComfyUI の TextGenerate）で空の欄を下書きする: 送る文面・答えの分け方・空の欄への入れ方・API
-（museに1回で頼む--museのAPIも。答えの分け方・入れ方はQwenと同じ）"""
+"""空の欄の下書き（draft.py）: 送る文面・答えの分け方・空の欄への入れ方・API（偽の ComfyUI（--qwen）と、偽の muse（--muse）で。
+答えの分け方・入れ方は、どちらに頼んでも同じ）"""
 import base64
 import random
 import re
@@ -7,14 +7,15 @@ import re
 import pytest
 
 import app as pictag
+from comfyui import words_prompt
+from draft import (CAUTION, EXAMPLE_COUNT, INSTRUCTIONS, REWRITE_INTRO, SAMPLE_COUNT, WORD_ROW_COUNT, characters_note,
+                   clear_drafts, drop_overlaps, fill_section, frequent_words, is_sparse, keep_word_marks, match_section,
+                   overlaps, parse_caption, pick_random_samples, pick_samples, pick_tiered_samples, reference_words,
+                   skeleton, system_prompt, tidy_sentences, tidy_view, user_prompt, view_groups, view_rule,
+                   written_skeleton)
 from helpers import FakeComfy, FakeMuse, make_images
 from muse import CONTENT_RULE
 from public_samples import SCENES
-from qwen import (CAUTION, EXAMPLE_COUNT, INSTRUCTIONS, REWRITE_INTRO, SAMPLE_COUNT, WORD_ROW_COUNT, characters_note, clear_drafts,
-                  comfy_graph, drop_overlaps, fill_section, frequent_words, is_sparse, keep_word_marks, match_section,
-                  overlaps, parse_caption, pick_random_samples, pick_samples, pick_tiered_samples, reference_words,
-                  skeleton, system_prompt, tidy_sentences, tidy_view, user_prompt, view_groups, view_rule, words_prompt,
-                  written_skeleton)
 
 PICTURE = ["place", "characters", "vibes", "view", "extra"]
 SUBJECT = ["looks", "clothes", "body"]
@@ -147,7 +148,7 @@ def test_user_prompt_tells_who_is_in_the_image_right_before_the_request():
 
 
 def test_user_prompt_for_one_request_puts_the_frequent_words_after_the_samples():
-    # museには1回で頼むので、よく使う語句（Qwenの2段目に渡すのと同じ一覧と断り）も、見本のあと・書いてあるものの前に置く
+    # museには1回で頼むので、よく使う語句（ComfyUIの2段目に渡すのと同じ一覧と断り）も、見本のあと・書いてあるものの前に置く
     words = [("girl", [("looks", ["smile", "standing"])]), ("action", [("", ["girl waves."])])]
     note = "The characters in this image: 1 girl. Use these words for them: girl, she, her."
     assert user_prompt(["girl:\n  - looks: sitting"], "girl:\n  - looks: smile", note, words) == (
@@ -230,75 +231,6 @@ def test_frequent_words_leaves_out_the_view_of_picture():
     assert frequent_words(captions) == [("picture", [("place", ["beach"])])]
 
 
-def test_words_prompt_gives_the_thinking_as_draft_notes_then_the_frequent_words_by_key_and_the_task():
-    # 2段目には、1段目の思考に下書きだという見出しを付け（温度を上げて考えたので、推測・くり返し・違うキーの語句が混じる）、
-    # ほかのキャプションでよく使う語句をキーごとに足し（キーの無い語句だけの段落は1行。表せなければ縛られずに書いてよい、と
-    # 添える）、最後に、下書きを画像と照らして、見えるものだけを属するキーに1回だけ書くよう頼む
-    words = [("picture", [("place", ["beach", "night"]), ("view", ["from side"])]),
-             ("action", [("", ["girl waves", "guy sits."])]),
-             ("girl", [("looks", ["smile"]), ("", ["girl is tall."])])]
-    assert words_prompt("The girl is on a beach.", words) == (
-        "Draft notes written while looking at this image (they may include guesses, repeated phrases and phrases "
-        "under the wrong key):\n\n"
-        "The girl is on a beach.\n\n---\n\n"
-        "Words often used in other captions of the same set:\n"
-        "picture:\n  place: beach, night\n  view: from side\n"
-        "action: girl waves, guy sits.\n"
-        "girl:\n  looks: smile\n  girl is tall.\n\n"
-        "Use these words when they fit the image. If they cannot express something in the image, "
-        "do not be bound by them and describe it in your own words.\n\n"
-        "Write the caption from the draft notes. Check each phrase against the image, keep only what you can see, "
-        "put it under the key it belongs to, and use it only once.")
-
-
-def test_words_prompt_without_words_is_the_draft_notes_and_the_task():
-    # 語句が無ければ、見出しを付けた思考と、頼む文だけ。思考が空なら（下書きが無いので）見出しも頼む文も付けず、語句だけ
-    assert words_prompt("The girl is on a beach.", []) == (
-        "Draft notes written while looking at this image (they may include guesses, repeated phrases and phrases "
-        "under the wrong key):\n\n"
-        "The girl is on a beach.\n\n---\n\n"
-        "Write the caption from the draft notes. Check each phrase against the image, keep only what you can see, "
-        "put it under the key it belongs to, and use it only once.")
-    words_only = words_prompt("", [("girl", [("looks", ["smile"])])])
-    assert words_only.startswith("Words often used") and "draft notes" not in words_only.lower()
-
-
-def test_comfy_graph_thinks_first_then_writes_the_caption_without_thinking():
-    # どちらの段も Qwen3.5 9B（moss_image）にテキストエンコーダーの LoRA を当て、同じ画像とシステムプロンプトを渡す。
-    # 1段目は思考オンで、思考（2つ目の出力）を受け取る。2段目は思考オフで、生成テキスト（1つ目の出力）を受け取る
-    first = comfy_graph("pictag/a.jpg", "ask", "system", thinking=True, seed=11)
-    second = comfy_graph("pictag/a.jpg", "thought and words", "system", thinking=False, seed=22)
-    for graph in (first, second):
-        assert graph["clip"] == {"class_type": "CLIPLoader", "inputs": {
-            "clip_name": "qwen3.5_9b_int8_convrot.safetensors", "type": "moss_image", "device": "default"}}
-        assert graph["lora"] == {"class_type": "LoadLoraTextEncoder", "inputs": {
-            "clip": ["clip", 0], "loras.0.lora_name": "te/qwen35-9b-expanding_rank4_fp32.safetensors",
-            "loras.0.strength": 1.0, "loras.0.enabled": True}}
-        assert graph["img"] == {"class_type": "LoadImage", "inputs": {"image": "pictag/a.jpg"}}
-        tg = graph["tg"]["inputs"]
-        assert (tg["clip"], tg["image"], tg["system_prompt"]) == (["lora", 0], ["img", 0], "system")
-        assert (tg["use_default_template"], tg["mtp"]) == (True, "auto")
-    assert (first["tg"]["inputs"]["prompt"], second["tg"]["inputs"]["prompt"]) == ("ask", "thought and words")
-    assert (first["tg"]["inputs"]["thinking"], first["tg"]["inputs"]["max_length"]) == (True, 1536)
-    assert (second["tg"]["inputs"]["thinking"], second["tg"]["inputs"]["max_length"]) == (False, 700)
-    assert first["show"] == {"class_type": "PreviewAny", "inputs": {"source": ["tg", 1]}}
-    assert second["show"] == {"class_type": "PreviewAny", "inputs": {"source": ["tg", 0]}}
-
-
-def test_comfy_graph_thinks_at_temperature_0_9_and_writes_at_0_6():
-    # 考える間（1段目）は温度を0.9に上げ、答え（2段目）は0.6で書く。温度のほかの値は ComfyUI の既定（画面で
-    # Sampling Mode を on にしたときと同じ）。DynamicCombo の中の値は「sampling_mode.値の名前」の平らなキーで渡す
-    def sampling(graph):
-        return {key: value for key, value in graph["tg"]["inputs"].items() if key.startswith("sampling_mode")}
-
-    defaults = {"sampling_mode.top_k": 64, "sampling_mode.top_p": 0.95, "sampling_mode.min_p": 0.05,
-                "sampling_mode.repetition_penalty": 1.05, "sampling_mode.presence_penalty": 0.0}
-    assert sampling(comfy_graph("pictag/a.jpg", "ask", "system", thinking=True, seed=11)) == {
-        "sampling_mode": "on", "sampling_mode.temperature": 0.9, **defaults, "sampling_mode.seed": 11}
-    assert sampling(comfy_graph("pictag/a.jpg", "thought", "system", thinking=False, seed=22)) == {
-        "sampling_mode": "on", "sampling_mode.temperature": 0.6, **defaults, "sampling_mode.seed": 22}
-
-
 def test_characters_note_names_the_characters_and_the_words_for_them():
     # 指す語は、名前（A, B を除く）と、女性（girl・woman）は she・her、男性（guy・man・boy）は he・his・him。else は行のキー
     words = reference_words([("girl A", "looks: smile"), ("girl B", "looks: smile"), ("guy", "looks: standing"),
@@ -329,7 +261,7 @@ def test_written_skeleton_is_empty_when_nothing_is_written():
     assert written_skeleton([("picture", PICTURE, "view:\n "), ("action", [], ""), ("girl", SUBJECT, "")]) == ""
 
 
-def test_qwen_picks_eight_examples_and_twenty_four_rows_for_words():
+def test_draft_picks_eight_examples_and_twenty_four_rows_for_words():
     # 見本は8行、よく使う語句を数える行は24行（合わせて32行を選ぶ。サンプル数の偏りを是正する）
     assert (EXAMPLE_COUNT, WORD_ROW_COUNT, SAMPLE_COUNT) == (8, 24, 32)
 
@@ -467,8 +399,8 @@ def test_fill_section_returns_what_it_put_in():
     assert added == {"keys": {"clothes": "red dress"}, "sentences": ["girl waves."]}  # 値のあった looks は入れていない
 
 
-def test_clear_drafts_removes_only_drafts_left_as_qwen_wrote_them():
-    # 前に Qwen が入れて、そのあと直していないキーと文だけを消す（直したもの・自分で書いたものは残す）
+def test_clear_drafts_removes_only_drafts_left_as_they_were_written():
+    # 前に下書きで入れて、そのあと直していないキーと文だけを消す（直したもの・自分で書いたものは残す）
     drafted = {"keys": {"looks": "standing", "clothes": "red dress"}, "sentences": ["girl waves."]}
     text = "looks: standing\nclothes: red dress, hat\nbody: long hair\ngirl waves."
     assert clear_drafts(text, drafted) == "clothes: red dress, hat\nbody: long hair"
@@ -582,10 +514,10 @@ def write_sample(api, name, looks):
 
 
 @pytest.fixture
-def qwen_api(api, comfy, tmp_path, monkeypatch):
+def comfyui_api(api, comfy, tmp_path, monkeypatch):
     """qwen 版で開いたプロジェクト proj: r00〜r17 の 18 枚（見本の数 + 2）。r00〜r15 が見本（girlのlooks: pose0〜15と、
     actionの3行）"""
-    monkeypatch.setitem(pictag.app.config, "QWEN_URL", comfy.url)
+    monkeypatch.setitem(pictag.app.config, "COMFYUI_URL", comfy.url)
     api.load(make_images(tmp_path / "imgs" / "proj", {f"r{i:02}.png": (100, 100) for i in range(SAMPLE_COUNT + 2)}))
     for i in range(SAMPLE_COUNT):
         write_sample(api, f"r{i:02}.png", f"pose{i}")
@@ -615,12 +547,12 @@ def word_numbers(comfy, fill=0):
     return [int(i) for i in re.findall(r"pose(\d+)", line.group(1))] if line else []
 
 
-def test_qwen_fill_sends_format_samples_and_image_then_fills_empty_keys(qwen_api, comfy, tool):
-    table = qwen_api.table()
-    assert table["qwen"] is True and table["drafter"] == "qwen"
-    row = qwen_api.row_index(ASK)
-    qwen_api.write(row, "looks: sitting")
-    res = qwen_api.qwen_fill(row)
+def test_draft_fill_sends_format_samples_and_image_then_fills_empty_keys(comfyui_api, comfy, tool):
+    table = comfyui_api.table()
+    assert table["can_draft"] is True and table["drafter"] == "comfyui"
+    row = comfyui_api.row_index(ASK)
+    comfyui_api.write(row, "looks: sitting")
+    res = comfyui_api.draft_fill(row)
     assert res["success"], res
     assert res["public"] == 0  # 上に32行あれば、公開の例は使わない
     texts = res["row"]["texts"]
@@ -629,7 +561,7 @@ def test_qwen_fill_sends_format_samples_and_image_then_fills_empty_keys(qwen_api
     assert texts["girl"] == "looks: sitting\nclothes: red dress"  # girl A → girl。値のあった looks は変えない
     assert res["filled"] == ["picture", "action", "girl"]
     assert res["row"]["edited_at"]  # Qwen の下書きも、その行の書き換えとして数える（📍）
-    assert res["row"]["qwen_hint"] == ANSWER  # 表に無い段落（stick figure）も、答えにはそのまま残る
+    assert res["row"]["draft_hint"] == ANSWER  # 表に無い段落（stick figure）も、答えにはそのまま残る
 
     first, second = stage(comfy), stage(comfy, step=2)
     assert f"girl:\n{LOOKS_LINE}\n{FACE_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}" in first["system_prompt"]  # face は girl だけ
@@ -649,20 +581,20 @@ def test_qwen_fill_sends_format_samples_and_image_then_fills_empty_keys(qwen_api
     assert (tool.data_work_target / "qwen" / f"{stem}.txt").read_text(encoding="utf-8") == ANSWER
 
 
-def test_qwen_fill_lists_the_words_of_each_key_in_the_template_order(qwen_api, comfy):
+def test_draft_fill_lists_the_words_of_each_key_in_the_template_order(comfyui_api, comfy):
     # 2段目の語句は、段落ごと・キーごとに多い順で 10 個まで。キーは書いた順ではなく、ひな形（確定タグのキー）の順
     for i in range(SAMPLE_COUNT):
-        qwen_api.write(qwen_api.row_index(f"r{i:02}.png"), f"body: hair{i}\nlooks: pose{i}")
-    assert qwen_api.qwen_fill(qwen_api.row_index(ASK))["success"]
+        comfyui_api.write(comfyui_api.row_index(f"r{i:02}.png"), f"body: hair{i}\nlooks: pose{i}")
+    assert comfyui_api.draft_fill(comfyui_api.row_index(ASK))["success"]
     poses = ", ".join(f"pose{i}" for i in range(23, 13, -1))  # 残りの24行のうち、近い10行
     hairs = ", ".join(f"hair{i}" for i in range(23, 13, -1))
     assert f"girl:\n  looks: {poses}\n  body: {hairs}\n" in stage(comfy, step=2)["prompt"]
 
 
-def test_qwen_fill_draws_a_new_seed_for_every_request(qwen_api, comfy):
+def test_draft_fill_draws_a_new_seed_for_every_request(comfyui_api, comfy):
     # シードは段ごと・押すたびに引き直す（同じ入力でも毎回違う下書きになる）。TextGenerate のシードは 0〜2**64-1
     for name in (ASK, SPARE):
-        assert qwen_api.qwen_fill(qwen_api.row_index(name))["success"]
+        assert comfyui_api.draft_fill(comfyui_api.row_index(name))["success"]
     seeds = [stage(comfy, fill, step)["sampling_mode.seed"] for fill in (0, 1) for step in (1, 2)]
     assert all(isinstance(seed, int) and 0 <= seed < 2 ** 64 for seed in seeds)
     assert len(set(seeds)) == 4
@@ -672,14 +604,14 @@ ANSWER_VIEW = ("picture:\n  - place: hilltop\n  - view: from side, from front, w
                "action:\n  - girl waves.")
 
 
-def test_qwen_fill_asks_one_view_from_each_group_and_keeps_one_of_each(qwen_api, comfy):
+def test_draft_fill_asks_one_view_from_each_group_and_keeps_one_of_each(comfyui_api, comfy):
     # picture の view は、ボタンと同じ組（POV はプロジェクトの人物の段落）から1つずつ選ばせ（どちらの段にも）、
     # 答えも組ごとに1つにして、どの組にも無い語句は捨てる（hint_by_qwen は答えのまま）
     comfy.answer = ANSWER_VIEW
-    res = qwen_api.qwen_fill(qwen_api.row_index(ASK))
+    res = comfyui_api.draft_fill(comfyui_api.row_index(ASK))
     assert res["success"], res
     assert res["row"]["texts"]["picture"] == "place: hilltop\nview: from side, third-person POV"
-    assert res["row"]["qwen_hint"] == ANSWER_VIEW
+    assert res["row"]["draft_hint"] == ANSWER_VIEW
     rule = view_rule(view_groups(["third-person POV", "girl POV", "guy POV"]))
     assert all(f"  - view: {rule}\n" in stage(comfy, step=step)["system_prompt"] for step in (1, 2))
 
@@ -688,41 +620,41 @@ ANSWER_EXTRA = ("picture:\n  - place: modern room, tiled floor\n  - extra: Tiled
                 "girl:\n  - looks: standing\n  - clothes: white socks")
 
 
-def test_qwen_fill_leaves_out_extra_phrases_found_elsewhere_in_the_caption(qwen_api, comfy):
+def test_draft_fill_leaves_out_extra_phrases_found_elsewhere_in_the_caption(comfyui_api, comfy):
     # 答えのpictureのextraには、place・人物の段落など、キャプションのほかの所と重なる語句を入れない（hint_by_qwenは答えのまま）
     comfy.answer = ANSWER_EXTRA
-    res = qwen_api.qwen_fill(qwen_api.row_index(ASK))
+    res = comfyui_api.draft_fill(comfyui_api.row_index(ASK))
     assert res["success"], res
     assert res["row"]["texts"]["picture"] == "place: modern room, tiled floor\nextra: large glass pane"
     assert res["row"]["texts"]["girl"] == "looks: standing\nclothes: white socks"
-    assert res["row"]["qwen_hint"] == ANSWER_EXTRA
+    assert res["row"]["draft_hint"] == ANSWER_EXTRA
 
 
 ANSWER_ACTION = "action:\n  - guy sits\n  - girl waves. girl smiles,"
 
 
-def test_qwen_fill_ends_and_orders_the_sentences_of_action(qwen_api, comfy):
+def test_draft_fill_ends_and_orders_the_sentences_of_action(comfyui_api, comfy):
     # 答えのactionの文は、1文ずつに分けて「.」で終え、昇順に並べて入れる（hint_by_qwenは答えのまま）
     comfy.answer = ANSWER_ACTION
-    res = qwen_api.qwen_fill(qwen_api.row_index(ASK))
+    res = comfyui_api.draft_fill(comfyui_api.row_index(ASK))
     assert res["success"], res
     assert res["row"]["texts"]["action"] == "girl smiles.\ngirl waves.\nguy sits."
-    assert res["row"]["qwen_hint"] == ANSWER_ACTION
+    assert res["row"]["draft_hint"] == ANSWER_ACTION
 
 
 ANSWER2 = ("picture:\n  - place: beach\n\naction:\n  - girl runs.\n\n"
            "girl:\n  - looks: sitting\n  - clothes: blue coat")
 
 
-def test_pressing_again_replaces_only_the_previous_draft(qwen_api, comfy):
+def test_pressing_again_replaces_only_the_previous_draft(comfyui_api, comfy):
     # 押し直したら、前に Qwen が入れてそのあと直していない欄だけを、新しい答えで置き換える（開き直しても覚えている）
-    row = qwen_api.row_index(ASK)
-    qwen_api.qwen_fill(row)  # picture: place・view、action、girl: looks・clothes
-    qwen_api.save()
-    qwen_api.open_project("proj")
-    qwen_api.write(row, "looks: standing\nclothes: red dress, hat")  # clothes だけ直す
+    row = comfyui_api.row_index(ASK)
+    comfyui_api.draft_fill(row)  # picture: place・view、action、girl: looks・clothes
+    comfyui_api.save()
+    comfyui_api.open_project("proj")
+    comfyui_api.write(row, "looks: standing\nclothes: red dress, hat")  # clothes だけ直す
     comfy.answer = ANSWER2
-    res = qwen_api.qwen_fill(row)
+    res = comfyui_api.draft_fill(row)
     assert res["success"], res
     texts = res["row"]["texts"]
     assert texts["girl"] == "looks: sitting\nclothes: red dress, hat"  # 直していない looks は置き換え、直した clothes は残す
@@ -730,15 +662,15 @@ def test_pressing_again_replaces_only_the_previous_draft(qwen_api, comfy):
     assert texts["picture"] == "place: beach"  # 新しい答えに無い view は、前の下書きごと消える
 
 
-def test_qwen_fill_sends_what_is_written_but_not_the_previous_draft(qwen_api, comfy):
+def test_draft_fill_sends_what_is_written_but_not_the_previous_draft(comfyui_api, comfy):
     # 何も書いていなければ今までの文面。書いてあれば、それを入れたひな形も送る（前に Qwen が入れて直していないものは送らない）
-    row = qwen_api.row_index(ASK)
-    qwen_api.qwen_fill(row)
+    row = comfyui_api.row_index(ASK)
+    comfyui_api.draft_fill(row)
     first = stage(comfy)["prompt"]
     assert "already written" not in first and "The characters in this image" not in first
-    qwen_api.write(row, "looks: standing\nclothes: red dress, hat")  # Qwen の looks はそのまま、clothes だけ直す
-    qwen_api.write(row, "view: guy POV", section="picture")  # Qwen の place・view を消して書く
-    qwen_api.qwen_fill(row)
+    comfyui_api.write(row, "looks: standing\nclothes: red dress, hat")  # Qwen の looks はそのまま、clothes だけ直す
+    comfyui_api.write(row, "view: guy POV", section="picture")  # Qwen の place・view を消して書く
+    comfyui_api.draft_fill(row)
     # 自分で書いた人物（girl）が分かるので、characters を入れ、空の人物の段落（guy）は送らず、誰がいるかを頼む文の直前に伝える
     assert ("already written. Keep what is written as it is, and fill in the empty parts by looking at the image:\n\n"
             "picture:\n  - place:\n  - characters: 1 girl\n  - vibes:\n  - view: guy POV\n  - extra:\n\n"
@@ -749,33 +681,33 @@ def test_qwen_fill_sends_what_is_written_but_not_the_previous_draft(qwen_api, co
     assert "already written" not in stage(comfy, 1, 2)["prompt"]  # 書いてあるものは1段目だけ
 
 
-@pytest.mark.parametrize("mode", pictag.QWEN_MODES)
-def test_every_qwen_button_sends_what_is_written(qwen_api, comfy, mode):
+@pytest.mark.parametrize("mode", pictag.DRAFT_MODES)
+def test_every_draft_button_sends_what_is_written(comfyui_api, comfy, mode):
     # 🤖・🔖・🔄・🎲 のどれでも送る（🔄 は頼み方が違う。次のテスト）
-    row = qwen_api.row_index(ASK)
-    qwen_api.write(row, "view: from side, guy POV", section="picture")
-    assert qwen_api.qwen_fill(row, mode=mode)["success"]
+    row = comfyui_api.row_index(ASK)
+    comfyui_api.write(row, "view: from side, guy POV", section="picture")
+    assert comfyui_api.draft_fill(row, mode=mode)["success"]
     assert "  - view: from side, guy POV\n" in stage(comfy)["prompt"]
 
 
-@pytest.mark.parametrize("mode", [mode for mode in pictag.QWEN_MODES if mode != "overwrite"])
-def test_qwen_buttons_but_overwrite_ask_to_keep_what_is_written(qwen_api, comfy, mode):
+@pytest.mark.parametrize("mode", [mode for mode in pictag.DRAFT_MODES if mode != "overwrite"])
+def test_draft_buttons_but_overwrite_ask_to_keep_what_is_written(comfyui_api, comfy, mode):
     # 🤖・🔖・🎲 は、書いてあるものはそのまま残して、空いている所を埋めるよう頼む
-    row = qwen_api.row_index(ASK)
-    qwen_api.write(row, "view: from side, guy POV", section="picture")
-    assert qwen_api.qwen_fill(row, mode=mode)["success"]
+    row = comfyui_api.row_index(ASK)
+    comfyui_api.write(row, "view: from side, guy POV", section="picture")
+    assert comfyui_api.draft_fill(row, mode=mode)["success"]
     prompt = stage(comfy)["prompt"]
     assert "Keep what is written as it is" in prompt and "rewrite the whole caption" not in prompt
 
 
-def test_overwrite_sends_what_is_written_as_a_reference(qwen_api, comfy):
+def test_overwrite_sends_what_is_written_as_a_reference(comfyui_api, comfy):
     # 🔄 も書いてあるものと誰がいるかの1文を送るが、「そのまま残して」とは頼まず、参考にして全部書き直すよう頼む
     # （答えで置き換えるので）。書いてある文も、答えに文があれば置き換わる。答えの文を直して押し直しても同じ頼み方
-    row = qwen_api.row_index(ASK)
-    qwen_api.write(row, "view: from side, guy POV", section="picture")
-    qwen_api.write(row, "looks: sitting")  # 人物の段落に書いてあるので、誰がいるかの1文を付ける
-    qwen_api.write(row, "girl reads a book.\ngirl is smiling.", section="action")
-    res = qwen_api.qwen_fill(row, mode="overwrite")
+    row = comfyui_api.row_index(ASK)
+    comfyui_api.write(row, "view: from side, guy POV", section="picture")
+    comfyui_api.write(row, "looks: sitting")  # 人物の段落に書いてあるので、誰がいるかの1文を付ける
+    comfyui_api.write(row, "girl reads a book.\ngirl is smiling.", section="action")
+    res = comfyui_api.draft_fill(row, mode="overwrite")
     assert res["success"], res
     prompt = stage(comfy)["prompt"]
     assert "Keep what is written as it is" not in prompt
@@ -786,30 +718,30 @@ def test_overwrite_sends_what_is_written_as_a_reference(qwen_api, comfy):
     assert prompt.endswith("\n\nThe characters in this image: 1 girl. Use these words for them: girl, she, her.\n\n"
                            "Write the caption for this image.")
     assert res["row"]["texts"]["action"] == "girl waves."  # 答えの文で置き換わる
-    qwen_api.write(row, "girl waves happily.", section="action")  # 答えの文を直してから、もう一度押す
-    assert qwen_api.qwen_fill(row, mode="overwrite")["success"]
+    comfyui_api.write(row, "girl waves happily.", section="action")  # 答えの文を直してから、もう一度押す
+    assert comfyui_api.draft_fill(row, mode="overwrite")["success"]
     again = stage(comfy, 1)["prompt"]
     assert "Keep what is written as it is" not in again and "rewrite the whole caption" in again
     assert "action:\n  - girl waves happily.\n\n" in again
 
 
-def test_qwen_sentence_example_follows_the_majority_verb_form(qwen_api, comfy):
+def test_draft_sentence_example_follows_the_majority_verb_form(comfyui_api, comfy):
     # ひな形の文の例は、action の文で多い方の動詞の形（文が無い・同じ数なら girl is running.）
-    qwen_api.qwen_fill(qwen_api.row_index(ASK))  # 文はまだ無い。答えで action に「girl waves.」（does の形）が入る
+    comfyui_api.draft_fill(comfyui_api.row_index(ASK))  # 文はまだ無い。答えで action に「girl waves.」（does の形）が入る
     assert "action:\n  - (e.g. girl is running.)" in stage(comfy)["system_prompt"]
-    qwen_api.qwen_fill(qwen_api.row_index(SPARE))
+    comfyui_api.draft_fill(comfyui_api.row_index(SPARE))
     assert "action:\n  - (e.g. girl runs.)" in stage(comfy, 1)["system_prompt"]
 
 
-def test_overwrite_replaces_filled_fields_and_keeps_word_mark_words(qwen_api):
+def test_overwrite_replaces_filled_fields_and_keeps_word_mark_words(comfyui_api):
     # 🔄: 答えにあるキーと文は、入力があっても置き換える（答えに無い body は残す。ボタンで選んだ view も答えで置き換わる）。
     # 上書きで外れる単語のマーク（①）の語句は足し直す
-    row = qwen_api.row_index(ASK)
-    qwen_api.write(row, "view: from behind", section="picture")
-    qwen_api.write(row, "girl spread arms", section="action")
-    qwen_api.write(row, "looks: sitting\nbody: long hair")
-    qwen_api.post("/set_auto_mark", {"index": 0, "mark": {"section": "action", "key": "", "phrase": "*spread arms*"}})
-    res = qwen_api.qwen_fill(row, mode="overwrite")
+    row = comfyui_api.row_index(ASK)
+    comfyui_api.write(row, "view: from behind", section="picture")
+    comfyui_api.write(row, "girl spread arms", section="action")
+    comfyui_api.write(row, "looks: sitting\nbody: long hair")
+    comfyui_api.post("/set_auto_mark", {"index": 0, "mark": {"section": "action", "key": "", "phrase": "*spread arms*"}})
+    res = comfyui_api.draft_fill(row, mode="overwrite")
     assert res["success"], res
     texts = res["row"]["texts"]
     assert texts["picture"] == "place: hilltop\nview: from side"
@@ -818,34 +750,34 @@ def test_overwrite_replaces_filled_fields_and_keeps_word_mark_words(qwen_api):
     assert res["filled"] == ["picture", "action", "girl"]
 
 
-def test_qwen_answer_stays_for_hint_by_qwen_after_reopening(qwen_api):
-    qwen_api.qwen_fill(qwen_api.row_index(ASK))
-    qwen_api.save()
-    qwen_api.open_project("proj")
-    asked = next(r for r in qwen_api.rows() if r["サムネイル"] == ASK)
-    assert asked["qwen_hint"] == ANSWER
+def test_draft_answer_stays_for_hint_by_qwen_after_reopening(comfyui_api):
+    comfyui_api.draft_fill(comfyui_api.row_index(ASK))
+    comfyui_api.save()
+    comfyui_api.open_project("proj")
+    asked = next(r for r in comfyui_api.rows() if r["サムネイル"] == ASK)
+    assert asked["draft_hint"] == ANSWER
 
 
-def test_qwen_fill_fills_up_with_public_samples_when_short(qwen_api, comfy):
+def test_draft_fill_fills_up_with_public_samples_when_short(comfyui_api, comfy):
     # 見本（8個）に足りなければ、足りない分を公開の例（映画の場面）から。公開の例は頼む文から遠い前の方。
     # 語句は、見本にしなかった残りの行からだけ（公開の例からは取らない。残りが無ければ、2段目は見出しを付けた思考と頼む文だけ）
-    res = qwen_api.qwen_fill(qwen_api.row_index("r02.png"))  # 上は2行
+    res = comfyui_api.draft_fill(comfyui_api.row_index("r02.png"))  # 上は2行
     assert res["success"] and res["public"] == 6, res
     samples = sample_captions(comfy)
     assert len(samples) == 8 and "third-person POV" in samples[0]
     assert sample_numbers(comfy) == [0, 1]
     assert stage(comfy, step=2)["prompt"] == words_prompt(comfy.thinking, [])  # 語句の一覧は付けない
-    res = qwen_api.qwen_fill(qwen_api.row_index("r10.png"))  # 上は10行
+    res = comfyui_api.draft_fill(comfyui_api.row_index("r10.png"))  # 上は10行
     assert res["success"] and res["public"] == 0, res
     assert (sample_numbers(comfy, 1), word_numbers(comfy, 1)) == ([2, 3, 4, 5, 6, 7, 8, 9], [1, 0])
 
 
-def test_qwen_fill_works_without_any_samples(api, comfy, tmp_path, monkeypatch):
+def test_draft_fill_works_without_any_samples(api, comfy, tmp_path, monkeypatch):
     # キャプションのある行が1つも無くても、公開の例（8個）を見本にして押せる（4つのボタンのどれでも）
-    monkeypatch.setitem(pictag.app.config, "QWEN_URL", comfy.url)
+    monkeypatch.setitem(pictag.app.config, "COMFYUI_URL", comfy.url)
     api.load(make_images(tmp_path / "imgs" / "proj", {"a.png": (100, 100)}))
-    for fill, mode in enumerate(pictag.QWEN_MODES):
-        res = api.qwen_fill(api.row_index("a.png"), mode=mode)
+    for fill, mode in enumerate(pictag.DRAFT_MODES):
+        res = api.draft_fill(api.row_index("a.png"), mode=mode)
         assert res["success"] and res["public"] == 8, res
         assert len(sample_captions(comfy, fill)) == 8
         assert stage(comfy, fill, 2)["prompt"] == words_prompt(comfy.thinking, [])  # 語句の一覧は付けない
@@ -853,66 +785,66 @@ def test_qwen_fill_works_without_any_samples(api, comfy, tmp_path, monkeypatch):
 
 def test_public_samples_follow_the_majority_verb_form(api, comfy, tmp_path, monkeypatch):
     # 公開の例の action の文（s を省いた現在形）は、プロジェクトで多い方の形に直して渡す（決まらなければ書いてあるまま）
-    monkeypatch.setitem(pictag.app.config, "QWEN_URL", comfy.url)
+    monkeypatch.setitem(pictag.app.config, "COMFYUI_URL", comfy.url)
     monkeypatch.setattr(pictag, "SCENES", {"titanic.png": SCENES["titanic.png"]})  # 見る場面だけにする
     api.load(make_images(tmp_path / "imgs" / "proj", {"a.png": (100, 100)}))
     row = api.row_index("a.png")
-    api.qwen_fill(row)  # action の文がまだ無い
+    api.draft_fill(row)  # action の文がまだ無い
     assert "girl spread arms, guy hold girl's waist from behind" in stage(comfy)["prompt"]
     api.write(row, "girl is sitting.\nguy is standing.", section="action")
-    api.qwen_fill(row)
+    api.draft_fill(row)
     assert "girl is spreading arms, guy is holding girl's waist from behind" in stage(comfy, 1)["prompt"]
     api.write(row, "girl sits.", section="action")
-    api.qwen_fill(row)
+    api.draft_fill(row)
     assert "girl spreads arms, guy holds girl's waist from behind" in stage(comfy, 2)["prompt"]
 
 
-def test_qwen_fill_takes_the_nearest_rows_with_enough_action(qwen_api, comfy):
+def test_draft_fill_takes_the_nearest_rows_with_enough_action(comfyui_api, comfy):
     # 🤖: 上にある行から近い順に選ぶとき、actionの行（空行を除く）が2行以下の行は飛ばす（情報が少ないので見本にしない）
     for i in (29, 30):
-        qwen_api.write(qwen_api.row_index(f"r{i:02}.png"), "arms up.\nhead tilted.", section="action")
-    res = qwen_api.qwen_fill(qwen_api.row_index(ASK))
+        comfyui_api.write(comfyui_api.row_index(f"r{i:02}.png"), "arms up.\nhead tilted.", section="action")
+    res = comfyui_api.draft_fill(comfyui_api.row_index(ASK))
     assert res["success"], res
     assert sample_numbers(comfy) == [22, 23, 24, 25, 26, 27, 28, 31]
 
 
-@pytest.mark.parametrize("mode", pictag.QWEN_MODES)
-def test_qwen_fill_never_takes_rows_with_two_action_lines_or_fewer(qwen_api, comfy, mode):
+@pytest.mark.parametrize("mode", pictag.DRAFT_MODES)
+def test_draft_fill_never_takes_rows_with_two_action_lines_or_fewer(comfyui_api, comfy, mode):
     # 4つのボタンのどれでも、actionが2行以下の行（空も）は、見本にも語句を数える行にもしない
     sparse = {3, 9, 15}
     for i in sparse:
-        qwen_api.write(qwen_api.row_index(f"r{i:02}.png"), "arms up." if i == 3 else "", section="action")
-    res = qwen_api.qwen_fill(qwen_api.row_index(ASK), mode=mode)
+        comfyui_api.write(comfyui_api.row_index(f"r{i:02}.png"), "arms up." if i == 3 else "", section="action")
+    res = comfyui_api.draft_fill(comfyui_api.row_index(ASK), mode=mode)
     assert res["success"], res
     used = sample_numbers(comfy) + word_numbers(comfy)  # 残りの29行のうち、見本8行と語句10行
     assert len(set(used)) == 18 and not sparse & set(used)
 
 
-def test_qwen_fill_random_takes_samples_from_the_whole_project(qwen_api, comfy, monkeypatch):
+def test_draft_fill_random_takes_samples_from_the_whole_project(comfyui_api, comfy, monkeypatch):
     # 🎲: その行と削除済みを除く、キャプションのある行からランダムに32個（下の行も）。そのうち8個が見本、残りから語句
-    row = qwen_api.row_index("r05.png")
-    res = qwen_api.qwen_fill(row, mode="random")  # ほかの行はr00〜r04・r06〜r31の31行だけ
+    row = comfyui_api.row_index("r05.png")
+    res = comfyui_api.draft_fill(row, mode="random")  # ほかの行はr00〜r04・r06〜r31の31行だけ
     assert res["success"] and res["public"] == 0, res
     used = sample_numbers(comfy) + word_numbers(comfy)  # 見本8個と、残り23行のうち10行の語句
     assert len(set(used)) == 18 and set(used) <= {*range(5), *range(6, 32)}
-    write_sample(qwen_api, SPARE, f"pose{SAMPLE_COUNT + 1}")
+    write_sample(comfyui_api, SPARE, f"pose{SAMPLE_COUNT + 1}")
     monkeypatch.setattr(random, "sample", lambda population, k: list(population)[:k])  # 選ぶ順を表の並びにする
-    res = qwen_api.qwen_fill(row, mode="random")
+    res = comfyui_api.draft_fill(row, mode="random")
     assert res["success"] and res["public"] == 0, res
     # ほかに32行なので全部選び、最後の8行が見本。その行（5）は入らない
     assert sample_numbers(comfy, 1) == [25, 26, 27, 28, 29, 30, 31, 33]
 
 
-def test_qwen_fill_mark_takes_rows_with_the_same_marks_first(qwen_api, comfy):
+def test_draft_fill_mark_takes_rows_with_the_same_marks_first(comfyui_api, comfy):
     # 🔖: 複数のマーク（★●▲■…）を共有する行 → 排他のマーク（A〜H）が同じ行 → ほかの行からランダム、の順に32個
     # （複数のマークを共有する行が頼む文の直前）。マークは番号（0 = A・★、1 = B）
-    write_sample(qwen_api, SPARE, f"pose{SAMPLE_COUNT + 1}")  # その行のほかに33行
-    index = {i: qwen_api.row_index(f"r{i:02}.png") for i in range(SAMPLE_COUNT)}
-    ask = qwen_api.row_index(ASK)
-    qwen_api.post("/set_mark", {"rows": [index[1], index[2], ask], "mark": 0})
-    qwen_api.post("/set_mark", {"rows": [index[4]], "mark": 1})
-    qwen_api.post("/set_marks", {"rows": [index[3], ask], "mark": 0, "on": True})
-    res = qwen_api.qwen_fill(ask, mode="mark")
+    write_sample(comfyui_api, SPARE, f"pose{SAMPLE_COUNT + 1}")  # その行のほかに33行
+    index = {i: comfyui_api.row_index(f"r{i:02}.png") for i in range(SAMPLE_COUNT)}
+    ask = comfyui_api.row_index(ASK)
+    comfyui_api.post("/set_mark", {"rows": [index[1], index[2], ask], "mark": 0})
+    comfyui_api.post("/set_mark", {"rows": [index[4]], "mark": 1})
+    comfyui_api.post("/set_marks", {"rows": [index[3], ask], "mark": 0, "on": True})
+    res = comfyui_api.draft_fill(ask, mode="mark")
     assert res["success"], res
     used = sample_numbers(comfy)
     assert used[-1] == 3 and sorted(used[-3:-1]) == [1, 2]  # 見本の8個: ★の行が最後、その前にAの行
@@ -920,17 +852,17 @@ def test_qwen_fill_mark_takes_rows_with_the_same_marks_first(qwen_api, comfy):
 
 
 @pytest.mark.parametrize("mode", ["mark", "overwrite"])  # 🔄 も 🔖 と同じ見本
-def test_qwen_fill_mark_orders_word_and_many_marks_before_the_one_mark(qwen_api, comfy, mode):
+def test_draft_fill_mark_orders_word_and_many_marks_before_the_one_mark(comfyui_api, comfy, mode):
     # 🔖: 単語のマーク（①〜⑯。設定した語句が入力にある）と複数のマーク（★●▲■…）の両方を共有する行 → 単語だけ・複数だけを
     # 共有する行を同じ数ずつ → 単語の残り → 複数の残り → 排他のマーク（A〜H）が同じ行 → ほかの行（先の段ほど頼む文の近く）
-    index = {i: qwen_api.row_index(f"r{i:02}.png") for i in range(SAMPLE_COUNT)}
-    ask = qwen_api.row_index(ASK)
-    qwen_api.write(ask, "looks: pose1x")
+    index = {i: comfyui_api.row_index(f"r{i:02}.png") for i in range(SAMPLE_COUNT)}
+    ask = comfyui_api.row_index(ASK)
+    comfyui_api.write(ask, "looks: pose1x")
     # ①は pose1・pose10〜19 の行と頼む行に付く
-    qwen_api.post("/set_auto_mark", {"index": 0, "mark": {"section": "girl", "key": "looks", "phrase": "pose1*"}})
-    qwen_api.post("/set_marks", {"rows": [*(index[i] for i in (2, 3, 4, 10, 11)), ask], "mark": 0, "on": True})  # ★
-    qwen_api.post("/set_mark", {"rows": [index[5], index[6], ask], "mark": 0})  # A
-    res = qwen_api.qwen_fill(ask, mode=mode)
+    comfyui_api.post("/set_auto_mark", {"index": 0, "mark": {"section": "girl", "key": "looks", "phrase": "pose1*"}})
+    comfyui_api.post("/set_marks", {"rows": [*(index[i] for i in (2, 3, 4, 10, 11)), ask], "mark": 0, "on": True})  # ★
+    comfyui_api.post("/set_mark", {"rows": [index[5], index[6], ask], "mark": 0})  # A
+    res = comfyui_api.draft_fill(ask, mode=mode)
     assert res["success"], res
     # ほかの行は32行なので全部選ぶ。遠い順に並べ直すと段が分かる（見本は近い8行。語句は残りの近い順に10行分まで。
     # いちばん遠い14行は入らない）
@@ -944,43 +876,43 @@ def test_qwen_fill_mark_orders_word_and_many_marks_before_the_one_mark(qwen_api,
     assert set(used[:2]) <= {0, 7, 8, 9, *range(20, 32)}  # ほかの行
 
 
-def test_qwen_fill_rejects_an_unknown_mode(qwen_api, comfy):
-    assert qwen_api.qwen_fill(qwen_api.row_index(ASK), mode="zzz")["success"] is False
+def test_draft_fill_rejects_an_unknown_mode(comfyui_api, comfy):
+    assert comfyui_api.draft_fill(comfyui_api.row_index(ASK), mode="zzz")["success"] is False
     assert comfy.prompts == []
 
 
-def test_qwen_fill_reports_when_comfyui_is_not_reachable(qwen_api, monkeypatch):
-    monkeypatch.setitem(pictag.app.config, "QWEN_URL", "http://127.0.0.1:9")  # 誰も待っていないポート
-    res = qwen_api.qwen_fill(qwen_api.row_index(ASK))
+def test_draft_fill_reports_when_comfyui_is_not_reachable(comfyui_api, monkeypatch):
+    monkeypatch.setitem(pictag.app.config, "COMFYUI_URL", "http://127.0.0.1:9")  # 誰も待っていないポート
+    res = comfyui_api.draft_fill(comfyui_api.row_index(ASK))
     assert res["success"] is False and "ComfyUI" in res["message"]
 
 
-def test_qwen_fill_reports_a_failed_run(qwen_api, comfy):
+def test_draft_fill_reports_a_failed_run(comfyui_api, comfy):
     comfy.status = "error"
-    res = qwen_api.qwen_fill(qwen_api.row_index(ASK))
+    res = comfyui_api.draft_fill(comfyui_api.row_index(ASK))
     assert res["success"] is False and "out of memory" in res["message"]
 
 
-def test_without_the_qwen_option_there_is_no_qwen(api, tmp_path):
+def test_without_the_qwen_option_there_is_no_drafting(api, tmp_path):
     api.load(make_images(tmp_path / "imgs" / "proj", {"a.png": (100, 100)}))
-    assert api.table()["qwen"] is False
-    assert api.qwen_fill(0)["success"] is False
+    assert api.table()["can_draft"] is False
+    assert api.draft_fill(0)["success"] is False
 
 
 # ---- API（選んだ行のキャプションを消す。⏹の右の🧹） ----
 
-def test_clear_rows_empties_every_section_and_keeps_the_marks_and_the_edited_time(qwen_api):
+def test_clear_rows_empties_every_section_and_keeps_the_marks_and_the_edited_time(comfyui_api):
     # 選んだ行の入力（キャプション）を、全部の段落で消す。マーク（排他・複数）と、書き換えた時刻（📍）は変えない。
     # 選んでいない行はそのまま
-    index = {r["サムネイル"]: r["index"] for r in qwen_api.rows()}
+    index = {r["サムネイル"]: r["index"] for r in comfyui_api.rows()}
     picked = [index["r03.png"], index["r05.png"]]
-    qwen_api.write(picked[0], "view: from side", section="picture")
-    qwen_api.post("/set_mark", {"rows": picked, "mark": 1})
-    qwen_api.post("/set_marks", {"rows": [picked[1]], "mark": 2, "on": True})
-    before = {r["index"]: r for r in qwen_api.rows()}
-    res = qwen_api.post("/clear_rows", {"rows": picked})
+    comfyui_api.write(picked[0], "view: from side", section="picture")
+    comfyui_api.post("/set_mark", {"rows": picked, "mark": 1})
+    comfyui_api.post("/set_marks", {"rows": [picked[1]], "mark": 2, "on": True})
+    before = {r["index"]: r for r in comfyui_api.rows()}
+    res = comfyui_api.post("/clear_rows", {"rows": picked})
     assert res["success"], res
-    after = {r["index"]: r for r in qwen_api.rows()}
+    after = {r["index"]: r for r in comfyui_api.rows()}
     for i in picked:
         assert before[i]["texts"]["girl"] and not any(after[i]["texts"].values())
         assert [after[i][k] for k in ("mark", "marks", "edited_at")] == [before[i][k] for k in ("mark", "marks", "edited_at")]
@@ -988,22 +920,22 @@ def test_clear_rows_empties_every_section_and_keeps_the_marks_and_the_edited_tim
     assert [r["texts"] for r in res["rows"]] == [after[i]["texts"] for i in picked]  # 消した行を返す
 
 
-def test_clear_rows_forgets_the_previous_draft_and_keeps_the_answer(qwen_api, comfy):
+def test_clear_rows_forgets_the_previous_draft_and_keeps_the_answer(comfyui_api, comfy):
     # 前にQwenが入れたもの（前の下書き）の記録も消す。残すと、あとで同じ語句を自分で書いたとき、前の下書きと見なして
     # 消してしまう。Qwenの答え（hint_by_qwen）は残す
-    row = qwen_api.row_index(ASK)
-    qwen_api.qwen_fill(row)  # girl: looks: standing, clothes: red dress
-    res = qwen_api.post("/clear_rows", {"rows": [row]})
-    assert res["rows"][0]["qwen_hint"] == ANSWER
-    qwen_api.write(row, "looks: standing")  # 前の下書きと同じ語句を、自分で書く
+    row = comfyui_api.row_index(ASK)
+    comfyui_api.draft_fill(row)  # girl: looks: standing, clothes: red dress
+    res = comfyui_api.post("/clear_rows", {"rows": [row]})
+    assert res["rows"][0]["draft_hint"] == ANSWER
+    comfyui_api.write(row, "looks: standing")  # 前の下書きと同じ語句を、自分で書く
     comfy.answer = ANSWER.replace("looks: standing", "looks: sitting")
-    texts = qwen_api.qwen_fill(row)["row"]["texts"]
+    texts = comfyui_api.draft_fill(row)["row"]["texts"]
     assert texts["girl"] == "looks: standing\nclothes: red dress"  # 自分で書いたものは残り、空のキーだけ入る
 
 
-def test_clear_rows_needs_rows_of_the_table(qwen_api):
+def test_clear_rows_needs_rows_of_the_table(comfyui_api):
     for rows in ([], [9999], None):
-        assert qwen_api.post("/clear_rows", {"rows": rows}) == {"success": False, "message": "行の指定が正しくありません"}
+        assert comfyui_api.post("/clear_rows", {"rows": rows}) == {"success": False, "message": "行の指定が正しくありません"}
 
 
 # ---- API（偽のmuseで。--muse） ----
@@ -1017,7 +949,7 @@ def muse():
 
 @pytest.fixture
 def muse_api(api, muse, tmp_path, monkeypatch):
-    """--museで開いたプロジェクトproj（行はqwen_apiと同じ）"""
+    """--museで開いたプロジェクトproj（行はcomfyui_apiと同じ）"""
     monkeypatch.setitem(pictag.app.config, "MUSE_URL", muse.url)
     api.load(make_images(tmp_path / "imgs" / "proj", {f"r{i:02}.png": (100, 100) for i in range(SAMPLE_COUNT + 2)}))
     for i in range(SAMPLE_COUNT):
@@ -1029,16 +961,16 @@ def test_muse_fill_asks_once_with_everything_and_fills_empty_keys(muse_api, muse
     # --museでは、同じボタンでmuseに頼む。Qwenのように2段に分けず、見本・よく使う語句・書いてあるもの・頼む文と画像を
     # 1回で送る（システムプロンプトはQwenと同じ）。答えの入れ方と置き場もQwenと同じ
     table = muse_api.table()
-    assert table["qwen"] is True and table["drafter"] == "muse"
+    assert table["can_draft"] is True and table["drafter"] == "muse"
     row = muse_api.row_index(ASK)
     muse_api.write(row, "looks: sitting")
-    res = muse_api.qwen_fill(row)
+    res = muse_api.draft_fill(row)
     assert res["success"], res
     texts = res["row"]["texts"]
     assert texts["picture"] == "place: hilltop\nview: from side"
     assert texts["action"] == "girl waves."
     assert texts["girl"] == "looks: sitting\nclothes: red dress"
-    assert res["row"]["qwen_hint"] == ANSWER
+    assert res["row"]["draft_hint"] == ANSWER
     [sent] = muse.requests  # 1回だけ頼む
     assert f"girl:\n{LOOKS_LINE}\n{FACE_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}" in sent["system"]
     image, text = sent["messages"][0]["content"]
@@ -1062,7 +994,7 @@ def test_muse_overwrite_sends_what_is_written_as_a_reference(muse_api, muse):
     row = muse_api.row_index(ASK)
     muse_api.write(row, "looks: sitting")
     muse_api.write(row, "girl reads a book.", section="action")
-    assert muse_api.qwen_fill(row, mode="overwrite")["success"]
+    assert muse_api.draft_fill(row, mode="overwrite")["success"]
     [sent] = muse.requests
     text = sent["messages"][0]["content"][1]["text"]
     assert "Keep what is written as it is" not in text
@@ -1074,21 +1006,21 @@ def test_muse_overwrite_sends_what_is_written_as_a_reference(muse_api, muse):
 
 def test_muse_fill_tells_to_start_muse_when_it_is_not_running(muse_api, monkeypatch):
     monkeypatch.setitem(pictag.app.config, "MUSE_URL", "http://127.0.0.1:9")  # 誰も待っていないポート
-    res = muse_api.qwen_fill(muse_api.row_index(ASK))
+    res = muse_api.draft_fill(muse_api.row_index(ASK))
     assert res["success"] is False and "muse start" in res["message"]
 
 
 def test_muse_fill_reports_a_rejected_request(muse_api, muse):
     muse.error = "image input is not supported"
-    res = muse_api.qwen_fill(muse_api.row_index(ASK))
+    res = muse_api.draft_fill(muse_api.row_index(ASK))
     assert res["success"] is False and "image input is not supported" in res["message"]
 
 
 @pytest.mark.parametrize("argv, expected", [
-    ([], {"QWEN_URL": None, "MUSE_URL": None}),
-    (["--qwen"], {"QWEN_URL": "http://127.0.0.1:8189", "MUSE_URL": None}),
-    (["--qwen", "--comfyui-url", "http://127.0.0.1:9000/"], {"QWEN_URL": "http://127.0.0.1:9000", "MUSE_URL": None}),
-    (["--muse"], {"QWEN_URL": None, "MUSE_URL": "http://127.0.0.1:8001"}),  # museのサーバー（museの設定のport）
+    ([], {"COMFYUI_URL": None, "MUSE_URL": None}),
+    (["--qwen"], {"COMFYUI_URL": "http://127.0.0.1:8189", "MUSE_URL": None}),
+    (["--qwen", "--comfyui-url", "http://127.0.0.1:9000/"], {"COMFYUI_URL": "http://127.0.0.1:9000", "MUSE_URL": None}),
+    (["--muse"], {"COMFYUI_URL": None, "MUSE_URL": "http://127.0.0.1:8001"}),  # museのサーバー（museの設定のport）
 ])
 def test_drafter_options(argv, expected):
     assert pictag.drafter_urls(argv) == expected

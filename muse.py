@@ -1,11 +1,11 @@
 """muse（ローカルで動かすMuse Glimmer。llama.cppのllama-server）で、空の欄を下書きする
 
-- 動いているサーバーに、Anthropic互換のAPI（/v1/messages）で1回だけ頼む（Qwenのように2段にしない）。
+- 動いているサーバーに、Anthropic互換のAPI（/v1/messages）で1回だけ頼む（ComfyUIのように2段にしない）。
   サーバーの起動・停止・モデルの入れ替えはしない（muse startで起動しておいたものに乗るだけ）
 - 頼む相手は、そのとき動いているモデル（/v1/modelsの名前）。思考の深さはhigh（AnthropicのAPIと同じoutput_config.effortで
   送り、llama-serverがreasoning_effortにしてチャットのテンプレートに渡す）。温度などはサーバーの既定
-- 送るもの: Qwenと同じシステムプロンプト（指示文とひな形）と、画像（長辺1024pxのJPEGをbase64で）と、頼む文
-  （qwen.user_promptに、よく使う語句と、頼む文の直前に中身は画像からだけ書くという1文（CONTENT_RULE）も入れたもの）
+- 送るもの: ComfyUIと同じシステムプロンプト（draft.system_prompt。指示文とひな形）と、画像（長辺1024pxのJPEGをbase64で）と、頼む文
+  （draft.user_promptに、よく使う語句と、頼む文の直前に中身は画像からだけ書くという1文（CONTENT_RULE）も入れたもの）
 """
 import base64
 import json
@@ -16,7 +16,7 @@ from contextlib import contextmanager
 DEFAULT_URL = 'http://127.0.0.1:8001'  # museのllama-server（museの設定のport）
 EFFORT = 'high'  # 思考の深さ（museを-pで使うときと同じ。museのREADMEのとおり、このモデルの書式はlow・medium・high・xhighだけ）
 MAX_TOKENS = 32000  # 長さの上限（思考も含めたトークン。思考が長くても切れないように大きくし、実際はTIMEOUTで止まる）
-TIMEOUT = 600  # 答えを待つ時間（秒。Qwenの2段の合計と同じ）
+TIMEOUT = 600  # 答えを待つ時間（秒。ComfyUIの2段の合計と同じ）
 MODELS_TIMEOUT = 10  # 動いているモデルを聞くときに待つ時間（秒）
 # 頼む文の直前に足す1文（muse版だけ）: 中身（姿勢・表情・視線・動き・物）は画像からだけ書き、見本からは言い回しだけを取る。
 # 指示文の「見本の語彙と細かさに合わせる」だけだと、同じ人物の見本が並んだとき、見えている物を落として見本の服の並びを写した

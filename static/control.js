@@ -22,14 +22,14 @@ const state = {
     sideView: 'hint',     // hint の列に出すもの（hint / preview / hint_by_qwen。出せないものなら先頭。プロジェクトごとにブラウザに覚える）
     thumbZoomed: false,   // サムネイルを 1.5 倍に広げているか（プロジェクトごとにブラウザに覚える）
     qwen: false,          // qwen版かmuse版で起動したか（下書きの列（🤖🔖🔄🎲）とhint_by_qwenを出す）
-    drafter: 'qwen',      // 下書きを頼む先（qwen / muse。--museならmuse。知らせの名前と、答えの列の名前を変える）
-    qwenSamples: 0,       // Qwen のために選ぶ行の数（サーバーの qwen.py の SAMPLE_COUNT。表を読んだときに入れる）
-    qwenExamples: 0,      // 選んだ行のうち、見本にする行の数（qwen.py の EXAMPLE_COUNT。残りの行からは、よく使う語句を渡す）
-    qwenPublic: 0,        // 見本が足りないときに補う、公開の例の数（サーバーの public_samples.SCENES）
-    qwenSparseLines: 0,   // actionの行（空行を除く）がこの数以下の行は見本にしない（qwen.pyのSPARSE_ACTION_LINES）
-    qwenBusy: new Map(),  // Qwen が書いている行の index → 押したボタン（near / mark / overwrite / random）
-    qwenRun: null,        // 選んだ行に1行ずつ頼んでいる間の {mode, cur, all, stop}（📍の右の🤖🔖🔄🎲。終わればnull）
-    qwenLastRun: null,    // 最後に終わったqwenRun（ボタンの下に(終了：今/全部)で、次に押すまで残す）
+    drafter: 'comfyui',   // 下書きを頼む先（comfyui / muse。--qwenならcomfyui、--museならmuse。知らせの名前と、答えの列の名前を変える）
+    draftSamples: 0,       // 下書きのために選ぶ行の数（サーバーの draft.py の SAMPLE_COUNT。表を読んだときに入れる）
+    draftExamples: 0,      // 選んだ行のうち、見本にする行の数（draft.py の EXAMPLE_COUNT。残りの行からは、よく使う語句を渡す）
+    draftPublic: 0,        // 見本が足りないときに補う、公開の例の数（サーバーの public_samples.SCENES）
+    draftSparseLines: 0,   // actionの行（空行を除く）がこの数以下の行は見本にしない（draft.pyのSPARSE_ACTION_LINES）
+    draftBusy: new Map(),  // 下書きを頼んでいる行の index → 押したボタン（near / mark / overwrite / random）
+    draftRun: null,        // 選んだ行に1行ずつ頼んでいる間の {mode, cur, all, stop}（📍の右の🤖🔖🔄🎲。終わればnull）
+    draftLastRun: null,    // 最後に終わったdraftRun（ボタンの下に(終了：今/全部)で、次に押すまで残す）
     thumbBase: null,      // 広げる前のサムネイルの大きさ（px。picture の欄の高さから測る）
     markChoices: {one: [], many: [], auto: []},  // マークの記号（番号の順。排他 A〜H、複数 ★●▲■◆♥♣♠、単語 ①〜⑯）。行のマークは番号で持つ
     autoMarks: [],                     // 単語のマークの設定（番号ごとに {section, key, phrase} か null。プロジェクトごと）
@@ -198,12 +198,12 @@ function fixDots(line) {
         .replace(/(^|,)\s*\.+(?=\S)/g, '$1 ');
 }
 
-// 行頭の空白とmdの箇条書きの「- 」を外す（parseLineと同じく、「-」の後ろに空白が無くても外す。qwen.pyのdrop_bulletと同じ）
+// 行頭の空白とmdの箇条書きの「- 」を外す（parseLineと同じく、「-」の後ろに空白が無くても外す。draft.pyのdrop_bulletと同じ）
 const dropBullet = line => line.replace(/^\s*-*\s*/, '');
 
 // actionの各行の、行頭の空白とmdの箇条書きの「- 」を外してから（キーのある行も。1行に続けた文の頭も）、キーの無い文を1文ずつに
 // 分け（. ! ?と空白の後ろ）、. ! ?で終わらない文に「.」を足し、昇順（大文字・小文字は問わない）に並べる。キーのある行は、
-// 書いた順のまま前に置く（qwen.pyのtidy_sentencesと同じ）
+// 書いた順のまま前に置く（draft.pyのtidy_sentencesと同じ）
 function orderSentences(lines) {
     const lower = s => s.toLowerCase();
     const sentences = lines.filter(line => !parseLine(line).key)
@@ -708,12 +708,12 @@ function headHtml() {
     return [
         thumbHeadHtml(),
         '<th title="キャプションのトークン数 / 上限">token</th>',
-        ...(state.qwen ? [`<th class="qwen-head" title="${state.drafter === 'muse' ? 'muse' : 'Qwen（ComfyUI）'}で、その行の空の欄を下書きする。` +
-            `選んだ ${state.qwenSamples} 行のうち ${state.qwenExamples} 行を見本に、残りの行からよく使う語句を渡す。上から ` +
-            `🤖: 上の ${state.qwenSamples} 行 / 🔖: 同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → ` +
+        ...(state.canDraft ? [`<th class="draft-head" title="${state.drafter === 'muse' ? 'muse' : 'Qwen（ComfyUI）'}で、その行の空の欄を下書きする。` +
+            `選んだ ${state.draftSamples} 行のうち ${state.draftExamples} 行を見本に、残りの行からよく使う語句を渡す。上から ` +
+            `🤖: 上の ${state.draftSamples} 行 / 🔖: 同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → ` +
             `単語① → 複数★ → 排他A）を先に、足りなければランダムに ` +
-            `${state.qwenSamples} 行 / 🔄: 🔖 と同じ行で、入力のある欄も上書き（外れる単語のマークの語句は残す） / ` +
-            `🎲: ほかの行からランダムに ${state.qwenSamples} 行（見本が足りなければ、公開の例（映画の場面）で補う）">🤖</th>`] : []),
+            `${state.draftSamples} 行 / 🔄: 🔖 と同じ行で、入力のある欄も上書き（外れる単語のマークの語句は残す） / ` +
+            `🎲: ほかの行からランダムに ${state.draftSamples} 行（見本が足りなければ、公開の例（映画の場面）で補う）">🤖</th>`] : []),
         '<th>マーク</th>',
         ...state.sections.map(sectionHeadHtml),
         sideHeadHtml(),
@@ -731,7 +731,7 @@ const sideLabel = view => (view === 'hint_by_qwen' ? answerLabel() : view);
 const sideTitle = view => (view === 'hint_by_qwen' ? `${drafterName()}が返した文面（読むだけ。🤖 で作る）` : SIDE_TITLES[view]);
 
 // hint の列に出せるもの: hint（あるとき）・preview・hint_by_qwen（qwen 版のとき）
-const sideViews = () => [...(state.hasHints ? ['hint'] : []), 'preview', ...(state.qwen ? ['hint_by_qwen'] : [])];
+const sideViews = () => [...(state.hasHints ? ['hint'] : []), 'preview', ...(state.canDraft ? ['hint_by_qwen'] : [])];
 // 今出しているもの（選んだものが出せなければ先頭: hint があれば hint、無ければ preview）
 const sideView = () => (sideViews().includes(state.sideView) ? state.sideView : sideViews()[0]);
 
@@ -814,12 +814,12 @@ function previewHtml(row) {
 }
 
 // hint_by_qwen の欄: Qwen が返した文面のまま（読むだけ。見た目と動きは preview と同じ）。答えの無い行は空
-function qwenHintHtml(row) {
-    if (!row.qwen_hint) return '<td class="hint preview"></td>';
-    return `<td class="hint preview"><textarea readonly rows="1" aria-label="${answerLabel()}">${escapeHtml(row.qwen_hint)}</textarea></td>`;
+function draftHintHtml(row) {
+    if (!row.draft_hint) return '<td class="hint preview"></td>';
+    return `<td class="hint preview"><textarea readonly rows="1" aria-label="${answerLabel()}">${escapeHtml(row.draft_hint)}</textarea></td>`;
 }
 
-const SIDE_HTML = {hint: hintHtml, preview: previewHtml, hint_by_qwen: qwenHintHtml};
+const SIDE_HTML = {hint: hintHtml, preview: previewHtml, hint_by_qwen: draftHintHtml};
 const sideHtml = row => SIDE_HTML[sideView()](row);
 
 // hint の高さを中身に合わせる（CSS の field-sizing が効かないブラウザ向け。先に全部読んでから書き、描き直しを1回にする）
@@ -1015,42 +1015,42 @@ function metaHtml(row) {
     return `<div class="tokens${over ? ' over' : ''}" title="${escapeHtml(row.caption || '（空）')}">${known ? row.tokens : '—'}\n/ ${state.tokenLimit}</div>`;
 }
 
-// 見本になる行か（削除済みでなく、キャプションがあり、actionの行が空行を除いてstate.qwenSparseLinesより多い。qwen.pyのis_sparse）
+// 見本になる行か（削除済みでなく、キャプションがあり、actionの行が空行を除いてstate.draftSparseLinesより多い。draft.pyのis_sparse）
 const isSample = row => !row.is_dead && Boolean(row.caption)
-    && (row.texts.action || '').split('\n').filter(line => line.trim()).length > state.qwenSparseLines;
+    && (row.texts.action || '').split('\n').filter(line => line.trim()).length > state.draftSparseLines;
 
-// 行より上にある見本の数（見本の数（state.qwenSamples）まで数えれば足りる）
+// 行より上にある見本の数（見本の数（state.draftSamples）まで数えれば足りる）
 function samplesAbove(index) {
     let count = 0;
     for (const row of state.rows) {
-        if (row.index === index || count >= state.qwenSamples) break;
+        if (row.index === index || count >= state.draftSamples) break;
         if (isSample(row)) count += 1;
     }
     return count;
 }
 
-// Qwen の欄（qwen 版だけ）: 上から 🤖 🔖 🔄 🎲。Qwen でその行の空の欄を下書きする（🔄 は入力のある欄も上書き）。
-// 🤖 は上の行、🔖・🔄 は同じマークの行を先に、🎲 はほかの行からランダムに、選ぶ行の数（state.qwenSamples）だけ選び、
-// そのうち state.qwenExamples 行を見本に、残りの行からよく使う語句を渡す。見本が足りなければ、足りない分は公開の例（映画の場面）で
+// 下書きの欄（qwen版・muse版だけ）: 上から 🤖 🔖 🔄 🎲。その行の空の欄を下書きする（🔄 は入力のある欄も上書き）。
+// 🤖 は上の行、🔖・🔄 は同じマークの行を先に、🎲 はほかの行からランダムに、選ぶ行の数（state.draftSamples）だけ選び、
+// そのうち state.draftExamples 行を見本に、残りの行からよく使う語句を渡す。見本が足りなければ、足りない分は公開の例（映画の場面）で
 // 補う（何行補うかは title）。書いている間は、押した方が ⏳ で、どれも押せない
-function qwenHtml(row) {
-    const busy = state.qwenBusy.get(row.index);
-    const n = state.qwenSamples;
-    const k = state.qwenExamples;
+function draftHtml(row) {
+    const busy = state.draftBusy.get(row.index);
+    const n = state.draftSamples;
+    const k = state.draftExamples;
     const elsewhere = state.rows.filter(isSample).length - (isSample(row) ? 1 : 0);
     const marked = `同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → 単語① → 複数★ → 排他A）を先に、` +
         `足りなければランダムに ${n} 行`;
     const button = (mode, mark, count, source, does = '空の欄を下書きする') => {
         const ready = !row.is_dead && !busy;
-        const added = Math.min(k - count, state.qwenPublic);
-        const short = count < k ? `。見本にできる行（actionが${state.qwenSparseLines + 1}行以上）が ${count} 行なので、` +
+        const added = Math.min(k - count, state.draftPublic);
+        const short = count < k ? `。見本にできる行（actionが${state.draftSparseLines + 1}行以上）が ${count} 行なので、` +
             `公開の例（映画の場面）を ${added} 行足す` : '';
         const title = busy === mode ? `${drafterName()}が書いています` : row.is_dead ? '元の画像がありません'
             : `${drafterName()}で、この行の${does}（${source}を選び、${k} 行を見本に、残りの行からよく使う語句を渡す${short}）`;
-        return `<button type="button" class="qwen-btn" data-mode="${mode}" title="${title}"${ready ? '' : ' disabled'}>` +
+        return `<button type="button" class="draft-btn" data-mode="${mode}" title="${title}"${ready ? '' : ' disabled'}>` +
             `${busy === mode ? '⏳' : mark}</button>`;
     };
-    return '<td class="qwen">' +
+    return '<td class="draft">' +
         button('near', '🤖', samplesAbove(row.index), `上の ${n} 行`) +
         button('mark', '🔖', elsewhere, marked) +
         button('overwrite', '🔄', elsewhere, marked,
@@ -1059,26 +1059,26 @@ function qwenHtml(row) {
         '</td>';
 }
 
-// Qwen の欄（🤖🔖🔄🎲）だけを描き直す（キャプションが変わると、下の行の見本の数も変わる）
-function paintQwenButtons() {
-    if (!state.qwen) return;
+// 下書きの欄（🤖🔖🔄🎲）だけを描き直す（キャプションが変わると、下の行の見本の数も変わる）
+function paintDraftButtons() {
+    if (!state.canDraft) return;
     const trs = new Map([...$('gridBody').rows].map(tr => [Number(tr.dataset.index), tr]));
     for (const row of state.rows) {
-        const td = trs.get(row.index)?.querySelector('td.qwen');
-        if (td) td.outerHTML = qwenHtml(row);
+        const td = trs.get(row.index)?.querySelector('td.draft');
+        if (td) td.outerHTML = draftHtml(row);
     }
 }
 
 // 🤖 / 🔖 / 🔄 / 🎲: Qwen（ComfyUI）かmuseに下書きさせ、その行の空の欄に入れる（🔄 は入力のある欄も上書き。数秒。
 // ComfyUI が初めて Qwen を読むときは数十秒）
-async function qwenFill(index, mode) {
+async function draftFill(index, mode) {
     commitEdit();
     const name = state.byIndex.get(index)['サムネイル'];
-    state.qwenBusy.set(index, mode);
-    paintQwenButtons();
+    state.draftBusy.set(index, mode);
+    paintDraftButtons();
     setStatus(`${name}を${drafterName()}が書いています…`);
     try {
-        const res = await postJson('/qwen_fill', {row_index: index, mode});
+        const res = await postJson('/draft_fill', {row_index: index, mode});
         if (!res.success) {
             setStatus(res.message, 'error');
             return false;
@@ -1094,37 +1094,37 @@ async function qwenFill(index, mode) {
             res.filled.length ? 'ok' : 'warn');
         return true;
     } finally {
-        state.qwenBusy.delete(index);
-        paintQwenButtons();
+        state.draftBusy.delete(index);
+        paintDraftButtons();
     }
 }
 
-const QWEN_MARKS = {near: '🤖', mark: '🔖', overwrite: '🔄', random: '🎲'};
-const QWEN_BATCH_WAYS = {near: '上の行から見本を選んで', mark: '同じマークの行から見本を選んで',
+const DRAFT_MARKS = {near: '🤖', mark: '🔖', overwrite: '🔄', random: '🎲'};
+const DRAFT_BATCH_WAYS = {near: '上の行から見本を選んで', mark: '同じマークの行から見本を選んで',
     overwrite: '同じマークの行から見本を選んで上書きで', random: 'ほかの行からランダムに見本を選んで'};
 
 // 📍の右の🤖🔖🔄🎲と⏹を描き直す: 🤖🔖🔄🎲は、行を選んでいて頼んでいないときだけ押せる（押した方は⏳）。⏹は頼んでいる間だけ。
 // ボタンの下に、頼んでいる間は(実行中：今/全部)、終われば(終了：今/全部)（次に押すまで残す）。その右に、今選んでいる行の
 // 頼む行（表示中で削除済みでない行）/選んだ行（選んでいないときは出さない）。頼んでいる間に行を選び直しても、進みは残る
-function paintQwenBatch() {
-    if (!state.qwen) return;
-    const run = state.qwenRun;
-    for (const button of $('qwenBatch').querySelectorAll('button[data-mode]')) {
+function paintDraftBatch() {
+    if (!state.canDraft) return;
+    const run = state.draftRun;
+    for (const button of $('draftBatch').querySelectorAll('button[data-mode]')) {
         const mode = button.dataset.mode;
         button.disabled = Boolean(run) || state.selected.size === 0;
-        button.textContent = run?.mode === mode ? '⏳' : QWEN_MARKS[mode];
-        button.title = `選んだ行（表示中）に、上から1行ずつ${QWEN_MARKS[mode]}と同じく、${QWEN_BATCH_WAYS[mode]}下書きする` +
+        button.textContent = run?.mode === mode ? '⏳' : DRAFT_MARKS[mode];
+        button.title = `選んだ行（表示中）に、上から1行ずつ${DRAFT_MARKS[mode]}と同じく、${DRAFT_BATCH_WAYS[mode]}下書きする` +
             '（1行ずつ入れてから次の行を頼むので、見本は行ごとに選び直す）';
     }
-    $('qwenStopButton').disabled = !run || run.stop;
-    $('qwenStopButton').title = run?.stop ? '今の行が終わったら止めます' : '止める（頼んでいる行が終わったところで）';
+    $('draftStopButton').disabled = !run || run.stop;
+    $('draftStopButton').title = run?.stop ? '今の行が終わったら止めます' : '止める（頼んでいる行が終わったところで）';
     $('clearRowsButton').disabled = Boolean(run) || state.selected.size === 0;
     $('clearRowsButton').title = '1秒長押しで、選んだ行（表示中）のキャプションを、全部の段落で消す（マークは残す）';
-    const shown = run || state.qwenLastRun;
+    const shown = run || state.draftLastRun;
     const progress = shown ? `(${run ? '実行中' : '終了'}：${shown.cur}/${shown.all})` : '';
     const chosen = state.selected.size ? `${batchIndexes().length}/${state.selected.size}` : '';
-    $('qwenProgress').textContent = [progress, chosen].filter(Boolean).join(' ');
-    $('qwenProgress').title = '(実行中：今/全部) は、まとめて頼んでいる行の進み（終わると(終了：今/全部)で、次に押すまで残す）。' +
+    $('draftProgress').textContent = [progress, chosen].filter(Boolean).join(' ');
+    $('draftProgress').title = '(実行中：今/全部) は、まとめて頼んでいる行の進み（終わると(終了：今/全部)で、次に押すまで残す）。' +
         '右は、今選んでいる行のうち、ボタンで頼む行（表示中で削除済みでない行）/選んだ行';
 }
 
@@ -1133,13 +1133,13 @@ const batchIndexes = () => visibleIndexes().filter(i => state.selected.has(i) &&
 
 // 📍の右の🤖🔖🔄🎲: 選んだ行（表示中。削除済みは除く）に、上から1行ずつ、行のボタンと同じ処理で頼む。1行ずつ答えを入れてから
 // 次の行を頼むので、次の行の見本は、入れた行も含めて選び直す。エラーならそこで止め、⏹なら頼んでいる行が終わったところで止める。
-// ボタンの下に進み（(実行中：今/全部)。終わると(終了：今/全部)で、次に押すまで残す。paintQwenBatch）
-async function qwenBatch(mode) {
+// ボタンの下に進み（(実行中：今/全部)。終わると(終了：今/全部)で、次に押すまで残す。paintDraftBatch）
+async function draftBatch(mode) {
     const indexes = batchIndexes();
-    if (!indexes.length || state.qwenRun) return;
+    if (!indexes.length || state.draftRun) return;
     const run = {mode, cur: 0, all: indexes.length, stop: false};
-    state.qwenRun = run;
-    paintQwenBatch();
+    state.draftRun = run;
+    paintDraftBatch();
     try {
         for (const index of indexes) {
             if (run.stop) {
@@ -1147,22 +1147,22 @@ async function qwenBatch(mode) {
                 return;
             }
             run.cur += 1;
-            paintQwenBatch();
-            if (!await qwenFill(index, mode)) return;  // エラー（帯に出ている）なら、そこで止める
+            paintDraftBatch();
+            if (!await draftFill(index, mode)) return;  // エラー（帯に出ている）なら、そこで止める
         }
         setStatus(`${drafterName()}: 選んだ${run.all}行を書き終えました`, 'ok');
     } finally {
-        state.qwenLastRun = run;
-        state.qwenRun = null;
-        paintQwenBatch();
+        state.draftLastRun = run;
+        state.draftRun = null;
+        paintDraftBatch();
     }
 }
 
 // ⏹: 頼んでいる行が終わったところで止める（頼んでいる最中の1行は取り消さない）
-function stopQwenBatch() {
-    if (!state.qwenRun) return;
-    state.qwenRun.stop = true;
-    paintQwenBatch();
+function stopDraftBatch() {
+    if (!state.draftRun) return;
+    state.draftRun.stop = true;
+    paintDraftBatch();
     setStatus(`${drafterName()}: 頼んでいる行が終わったら止めます`);
 }
 
@@ -1170,8 +1170,8 @@ function stopQwenBatch() {
 // 行を消して頼み直すため。Qwen・museが書いている間は消さない（答えが来たときに、消した行へ入れてしまうので）
 async function clearRows() {
     const rows = batchIndexes();
-    if (!rows.length || state.qwenRun) return;
-    if (state.qwenBusy.size) return setStatus(`${drafterName()}が書き終わってから消してください`, 'error');
+    if (!rows.length || state.draftRun) return;
+    if (state.draftBusy.size) return setStatus(`${drafterName()}が書き終わってから消してください`, 'error');
     commitEdit();
     await settled();
     const res = await postJson('/clear_rows', {rows});
@@ -1322,7 +1322,7 @@ function rowHtml(row) {
     const cells = state.sections.map(s => cellTd(s, row)).join('');
     return `<tr data-index="${row.index}" data-name="${escapeHtml(name)}" class="${classes}">` +
         `<td class="thumb"><img loading="lazy" src="/thumbnail/${encodeURIComponent(name)}" alt="" title="${escapeHtml(name)}"></td>` +
-        `<td class="meta">${metaHtml(row)}</td>${state.qwen ? qwenHtml(row) : ''}${marksHtml(row)}${cells}${sideHtml(row)}</tr>`;
+        `<td class="meta">${metaHtml(row)}</td>${state.canDraft ? draftHtml(row) : ''}${marksHtml(row)}${cells}${sideHtml(row)}</tr>`;
 }
 
 const rowElement = index => $('gridBody').querySelector(`tr[data-index="${index}"]`);
@@ -1371,19 +1371,19 @@ async function refreshTable() {
     state.byIndex = new Map(body.data.map(r => [r.index, r]));
     state.hasHints = body.data.some(r => r.hint);
     state.tokenLimit = body.token_limit;
-    state.qwenSamples = body.qwen_samples;
-    state.qwenExamples = body.qwen_examples;
-    state.qwenPublic = body.qwen_public;
-    state.qwenSparseLines = body.qwen_sparse_lines;
+    state.draftSamples = body.draft_samples;
+    state.draftExamples = body.draft_examples;
+    state.draftPublic = body.draft_public;
+    state.draftSparseLines = body.draft_sparse_lines;
     state.templates = body.templates;
     state.fixedSections = body.fixed_sections;
     state.autoKeys = body.auto_keys;
     state.othersSection = body.others_section;
     state.candidateGroups = body.candidate_groups;
-    state.qwen = body.qwen;
-    state.drafter = body.drafter || 'qwen';
-    $('qwenBatch').hidden = !state.qwen;  // 📍の右の、選んだ行に頼むボタンもqwen版だけ
-    paintQwenBatch();
+    state.canDraft = body.can_draft;
+    state.drafter = body.drafter || 'comfyui';
+    $('draftBatch').hidden = !state.canDraft;  // 📍の右の、選んだ行に頼むボタンもqwen版・muse版だけ
+    paintDraftBatch();
     state.viewChoices = body.view_choices;
     if (state.markChoices.one.length === 0) fillMarkFilters(body.mark_choices);
     state.markChoices = body.mark_choices;
@@ -1657,7 +1657,7 @@ async function sendText(row, section, text) {
         const picture = tr.querySelector('td.cell[data-section="picture"]');
         if (picture && !picture.classList.contains('folded')) repaintCell(picture, 'picture', row);
     }
-    paintQwenButtons();  // キャプションが空になった・空でなくなったら、下の行の見本の数が変わる
+    paintDraftButtons();  // キャプションが空になった・空でなくなったら、下の行の見本の数が変わる
     setDirty(true);
     refreshWords();
 }
@@ -1709,7 +1709,7 @@ async function copyAll(button) {
     setStatus(`${row['サムネイル']}の${section}をコピーしました`, 'ok');
 }
 
-// 貼る形に読む: 空でない行がすべて「キー: 語句」なら（頭の空白と「- 」は外して読む。Qwen の答えの形も）、
+// 貼る形に読む: 空でない行がすべて「キー: 語句」なら（頭の空白と「- 」は外して読む。下書きの答えの形も）、
 // 自動のキー（characters）を除いて「キー: 語句」に直した行。キーの無い行があるとき・空のときは null
 function formattedLines(text) {
     const parsed = text.split(/\r?\n/).filter(line => line.trim()).map(parseLine);
@@ -1785,7 +1785,7 @@ function updateSelectionInfo() {
     $('bulkForm').classList.toggle('idle', state.selected.size === 0);  // 行を選んでいる間だけ、一括入力と選択解除を出す
     $('deselectButton').hidden = state.selected.size === 0;
     $('deleteImagesButton').disabled = state.selected.size === 0;  // 画像削除は場所を取ったまま、押せなくする（帯がずれない）
-    paintQwenBatch();
+    paintDraftBatch();
 }
 
 // ---- 操作 ----
@@ -1938,10 +1938,10 @@ async function browseDirectory() {
     }
 }
 
-// 改名…: 今の名前を入れた窓を開く。Qwen が書いている間と、保存していない変更があるときは止める
+// 改名…: 今の名前を入れた窓を開く。下書きを頼んでいる間と、保存していない変更があるときは止める
 function openRenameDialog() {
     commitEdit();
-    if (state.qwenBusy.size) return setStatus(`${drafterName()}が書き終わってから改名してください`, 'error');
+    if (state.draftBusy.size) return setStatus(`${drafterName()}が書き終わってから改名してください`, 'error');
     if (state.dirty) return setStatus('保存してから改名してください', 'error');
     $('renameName').value = state.projectName;
     $('renameDialog').returnValue = '';
@@ -1988,10 +1988,10 @@ async function removeDead() {
 }
 
 // 画像削除（2段目の左端。1秒長押し）: 選んだ行の画像をごみ箱へ移し、その行を削除済みにする（入力は残る）。
-// 削除済みにした行は選択から外す。Qwen が書いている間は止める
+// 削除済みにした行は選択から外す。下書きを頼んでいる間は止める
 async function deleteImages() {
     if (!state.selected.size) return;
-    if (state.qwenBusy.size) return setStatus(`${drafterName()}が書き終わってから削除してください`, 'error');
+    if (state.draftBusy.size) return setStatus(`${drafterName()}が書き終わってから削除してください`, 'error');
     commitEdit();
     await settled();
     const res = await postJson('/delete_images', {names: [...state.selected].map(i => state.byIndex.get(i)['サムネイル'])});
@@ -2455,11 +2455,11 @@ function wire() {
     $('saveButton').addEventListener('click', guarded(save));
     $('removeDeadButton').addEventListener('click', guarded(removeDead));
     $('resumeButton').addEventListener('click', resume);
-    $('qwenBatch').addEventListener('click', event => {
+    $('draftBatch').addEventListener('click', event => {
         const button = event.target.closest('button[data-mode]');
-        if (button) guarded(qwenBatch)(button.dataset.mode);
+        if (button) guarded(draftBatch)(button.dataset.mode);
     });
-    $('qwenStopButton').addEventListener('click', stopQwenBatch);
+    $('draftStopButton').addEventListener('click', stopDraftBatch);
     $('verbApply').addEventListener('click', guarded(applyVerbForms));
     $('verbLists').addEventListener('click', event => {
         const choice = event.target.closest('.verb-choice button');
@@ -2595,9 +2595,9 @@ function wire() {
             guarded(putWordMark)(wordMark);
             return;
         }
-        const qwenButton = event.target.closest('.qwen-btn');
-        if (qwenButton) {
-            guarded(qwenFill)(Number(qwenButton.closest('tr').dataset.index), qwenButton.dataset.mode);
+        const draftButton = event.target.closest('.draft-btn');
+        if (draftButton) {
+            guarded(draftFill)(Number(draftButton.closest('tr').dataset.index), draftButton.dataset.mode);
             return;
         }
         if (event.target.closest('.clips')) {  // copy all・paste if formatted の行は、ボタンの外を押しても欄を開かない
