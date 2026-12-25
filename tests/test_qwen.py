@@ -10,7 +10,7 @@ import app as pictag
 from helpers import FakeComfy, FakeMuse, make_images
 from muse import CONTENT_RULE
 from public_samples import SCENES
-from qwen import (CAUTION, EXAMPLE_COUNT, INSTRUCTIONS, SAMPLE_COUNT, WORD_ROW_COUNT, characters_note, clear_drafts,
+from qwen import (CAUTION, EXAMPLE_COUNT, INSTRUCTIONS, REWRITE_INTRO, SAMPLE_COUNT, WORD_ROW_COUNT, characters_note, clear_drafts,
                   comfy_graph, drop_overlaps, fill_section, frequent_words, is_sparse, keep_word_marks, match_section,
                   overlaps, parse_caption, pick_random_samples, pick_samples, pick_tiered_samples, reference_words,
                   skeleton, system_prompt, tidy_sentences, tidy_view, user_prompt, view_groups, view_rule, words_prompt,
@@ -170,6 +170,17 @@ def test_user_prompt_puts_the_rule_right_before_the_request():
         "girl:\n  - looks: sitting\n\n---\n\n"
         f"{note}\n\n"
         "Write only what you can see.\n\n"
+        "Write the caption for this image.")
+
+
+def test_user_prompt_can_ask_to_rewrite_using_what_is_written_as_a_reference():
+    # 🔄 では、書いてあるものを送るが「そのまま残して」とは頼まず、参考にして全部書き直すよう頼む（答えで置き換えるので）
+    assert user_prompt(["girl:\n  - looks: sitting"], "girl:\n  - looks: smile", intro=REWRITE_INTRO) == (
+        "Example captions of other images in the same set:\n\n"
+        "girl:\n  - looks: sitting\n\n---\n\n"
+        "Part of the caption for this image is already written. Use what is written as a reference, "
+        "and rewrite the whole caption by looking at the image:\n\n"
+        "girl:\n  - looks: smile\n\n"
         "Write the caption for this image.")
 
 
@@ -735,18 +746,28 @@ def test_qwen_fill_sends_what_is_written_but_not_the_previous_draft(qwen_api, co
     assert "already written" not in stage(comfy, 1, 2)["prompt"]  # 書いてあるものは1段目だけ
 
 
-@pytest.mark.parametrize("mode", [mode for mode in pictag.QWEN_MODES if mode != "overwrite"])
-def test_qwen_buttons_but_overwrite_send_what_is_written(qwen_api, comfy, mode):
-    # 🤖・🔖・🎲 は書いてあるものを送る（🔄 は送らない。次のテスト）
+@pytest.mark.parametrize("mode", pictag.QWEN_MODES)
+def test_every_qwen_button_sends_what_is_written(qwen_api, comfy, mode):
+    # 🤖・🔖・🔄・🎲 のどれでも送る（🔄 は頼み方が違う。次のテスト）
     row = qwen_api.row_index(ASK)
     qwen_api.write(row, "view: from side, guy POV", section="picture")
     assert qwen_api.qwen_fill(row, mode=mode)["success"]
     assert "  - view: from side, guy POV\n" in stage(comfy)["prompt"]
 
 
-def test_overwrite_sends_who_is_there_but_nothing_written(qwen_api, comfy):
-    # 🔄 は答えで置き換えるので、書いてあるものは送らない（「そのまま残せ」と頼まない）。誰がいるかの1文は送る。
-    # 書いてある文も、答えに文があれば置き換わる。答えの文を直してから押し直しても、同じく送らない
+@pytest.mark.parametrize("mode", [mode for mode in pictag.QWEN_MODES if mode != "overwrite"])
+def test_qwen_buttons_but_overwrite_ask_to_keep_what_is_written(qwen_api, comfy, mode):
+    # 🤖・🔖・🎲 は、書いてあるものはそのまま残して、空いている所を埋めるよう頼む
+    row = qwen_api.row_index(ASK)
+    qwen_api.write(row, "view: from side, guy POV", section="picture")
+    assert qwen_api.qwen_fill(row, mode=mode)["success"]
+    prompt = stage(comfy)["prompt"]
+    assert "Keep what is written as it is" in prompt and "rewrite the whole caption" not in prompt
+
+
+def test_overwrite_sends_what_is_written_as_a_reference(qwen_api, comfy):
+    # 🔄 も書いてあるものと誰がいるかの1文を送るが、「そのまま残して」とは頼まず、参考にして全部書き直すよう頼む
+    # （答えで置き換えるので）。書いてある文も、答えに文があれば置き換わる。答えの文を直して押し直しても同じ頼み方
     row = qwen_api.row_index(ASK)
     qwen_api.write(row, "view: from side, guy POV", section="picture")
     qwen_api.write(row, "looks: sitting")  # 人物の段落に書いてあるので、誰がいるかの1文を付ける
@@ -754,14 +775,19 @@ def test_overwrite_sends_who_is_there_but_nothing_written(qwen_api, comfy):
     res = qwen_api.qwen_fill(row, mode="overwrite")
     assert res["success"], res
     prompt = stage(comfy)["prompt"]
-    assert "already written" not in prompt
-    # 見本のすぐあとに、誰がいるかの1文と頼む文
-    assert prompt.endswith("\n\n---\n\nThe characters in this image: 1 girl. Use these words for them: girl, she, her.\n\n"
+    assert "Keep what is written as it is" not in prompt
+    assert ("already written. Use what is written as a reference, and rewrite the whole caption by looking at the image:"
+            "\n\npicture:\n") in prompt
+    assert "  - view: from side, guy POV\n" in prompt
+    assert "action:\n  - girl reads a book.\n  - girl is smiling.\n\n" in prompt
+    assert prompt.endswith("\n\nThe characters in this image: 1 girl. Use these words for them: girl, she, her.\n\n"
                            "Write the caption for this image.")
     assert res["row"]["texts"]["action"] == "girl waves."  # 答えの文で置き換わる
     qwen_api.write(row, "girl waves happily.", section="action")  # 答えの文を直してから、もう一度押す
     assert qwen_api.qwen_fill(row, mode="overwrite")["success"]
-    assert "already written" not in stage(comfy, 1)["prompt"]
+    again = stage(comfy, 1)["prompt"]
+    assert "Keep what is written as it is" not in again and "rewrite the whole caption" in again
+    assert "action:\n  - girl waves happily.\n\n" in again
 
 
 def test_qwen_sentence_example_follows_the_majority_verb_form(qwen_api, comfy):
@@ -1028,19 +1054,19 @@ def test_muse_fill_asks_once_with_everything_and_fills_empty_keys(muse_api, muse
     assert (tool.data_work_target / "qwen" / f"{stem}.txt").read_text(encoding="utf-8") == ANSWER
 
 
-def test_muse_overwrite_sends_who_is_there_but_nothing_written(muse_api, muse):
-    # museでも、🔄 は書いてあるものを送らない（よく使う語句と、誰がいるかの1文と、中身は画像からだけ書く1文は送る）
+def test_muse_overwrite_sends_what_is_written_as_a_reference(muse_api, muse):
+    # museでも、🔄 は書いてあるものを送るが、「そのまま残して」とは頼まず、参考にして全部書き直すよう頼む
     row = muse_api.row_index(ASK)
     muse_api.write(row, "looks: sitting")
     muse_api.write(row, "girl reads a book.", section="action")
     assert muse_api.qwen_fill(row, mode="overwrite")["success"]
     [sent] = muse.requests
     text = sent["messages"][0]["content"][1]["text"]
-    assert "already written" not in text
-    assert "Words often used in other captions of the same set:\n" in text
-    assert text.endswith("Use these words for them: girl, she, her.\n\nWrite only what you can see in this image. "
-                         "Take wording from the examples, but never content: posture, expression, gaze, actions and "
-                         "objects must come from this image.\n\nWrite the caption for this image.")
+    assert "Keep what is written as it is" not in text
+    assert ("already written. Use what is written as a reference, and rewrite the whole caption by looking at the image:"
+            "\n\npicture:\n") in text
+    assert "action:\n  - girl reads a book.\n\n" in text
+    assert text.index("Words often used") < text.index("rewrite the whole caption")  # 語句のあとに、書いてあるもの
 
 
 def test_muse_fill_tells_to_start_muse_when_it_is_not_running(muse_api, monkeypatch):

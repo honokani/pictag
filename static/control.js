@@ -1051,7 +1051,7 @@ function qwenHtml(row) {
         button('near', '🤖', samplesAbove(row.index), `上の ${n} 行`) +
         button('mark', '🔖', elsewhere, marked) +
         button('overwrite', '🔄', elsewhere, marked,
-            '欄を上書きする。書いてあるものは送らず、答えにあるキーと文は入力があっても置き換え、外れる単語のマークの語句は残す') +
+            '欄を上書きする。答えにあるキーと文は入力があっても置き換え、外れる単語のマークの語句は残す') +
         button('random', '🎲', elsewhere, `ほかの行からランダムに ${n} 行`) +
         '</td>';
 }
