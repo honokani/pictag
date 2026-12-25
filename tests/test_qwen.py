@@ -735,13 +735,33 @@ def test_qwen_fill_sends_what_is_written_but_not_the_previous_draft(qwen_api, co
     assert "already written" not in stage(comfy, 1, 2)["prompt"]  # 書いてあるものは1段目だけ
 
 
-@pytest.mark.parametrize("mode", pictag.QWEN_MODES)
-def test_every_qwen_button_sends_what_is_written(qwen_api, comfy, mode):
-    # 🤖・🔖・🔄・🎲 のどれでも送る（🔄 は、書いた値も答えで置き換わる）
+@pytest.mark.parametrize("mode", [mode for mode in pictag.QWEN_MODES if mode != "overwrite"])
+def test_qwen_buttons_but_overwrite_send_what_is_written(qwen_api, comfy, mode):
+    # 🤖・🔖・🎲 は書いてあるものを送る（🔄 は送らない。次のテスト）
     row = qwen_api.row_index(ASK)
     qwen_api.write(row, "view: from side, guy POV", section="picture")
     assert qwen_api.qwen_fill(row, mode=mode)["success"]
     assert "  - view: from side, guy POV\n" in stage(comfy)["prompt"]
+
+
+def test_overwrite_sends_who_is_there_but_nothing_written(qwen_api, comfy):
+    # 🔄 は答えで置き換えるので、書いてあるものは送らない（「そのまま残せ」と頼まない）。誰がいるかの1文は送る。
+    # 書いてある文も、答えに文があれば置き換わる。答えの文を直してから押し直しても、同じく送らない
+    row = qwen_api.row_index(ASK)
+    qwen_api.write(row, "view: from side, guy POV", section="picture")
+    qwen_api.write(row, "looks: sitting")  # 人物の段落に書いてあるので、誰がいるかの1文を付ける
+    qwen_api.write(row, "girl reads a book.\ngirl is smiling.", section="action")
+    res = qwen_api.qwen_fill(row, mode="overwrite")
+    assert res["success"], res
+    prompt = stage(comfy)["prompt"]
+    assert "already written" not in prompt
+    # 見本のすぐあとに、誰がいるかの1文と頼む文
+    assert prompt.endswith("\n\n---\n\nThe characters in this image: 1 girl. Use these words for them: girl, she, her.\n\n"
+                           "Write the caption for this image.")
+    assert res["row"]["texts"]["action"] == "girl waves."  # 答えの文で置き換わる
+    qwen_api.write(row, "girl waves happily.", section="action")  # 答えの文を直してから、もう一度押す
+    assert qwen_api.qwen_fill(row, mode="overwrite")["success"]
+    assert "already written" not in stage(comfy, 1)["prompt"]
 
 
 def test_qwen_sentence_example_follows_the_majority_verb_form(qwen_api, comfy):
@@ -1006,6 +1026,21 @@ def test_muse_fill_asks_once_with_everything_and_fills_empty_keys(muse_api, muse
     assert "Draft notes" not in text["text"]  # Qwenの2段目の頼み方は使わない
     stem = ASK.removesuffix(".png")
     assert (tool.data_work_target / "qwen" / f"{stem}.txt").read_text(encoding="utf-8") == ANSWER
+
+
+def test_muse_overwrite_sends_who_is_there_but_nothing_written(muse_api, muse):
+    # museでも、🔄 は書いてあるものを送らない（よく使う語句と、誰がいるかの1文と、中身は画像からだけ書く1文は送る）
+    row = muse_api.row_index(ASK)
+    muse_api.write(row, "looks: sitting")
+    muse_api.write(row, "girl reads a book.", section="action")
+    assert muse_api.qwen_fill(row, mode="overwrite")["success"]
+    [sent] = muse.requests
+    text = sent["messages"][0]["content"][1]["text"]
+    assert "already written" not in text
+    assert "Words often used in other captions of the same set:\n" in text
+    assert text.endswith("Use these words for them: girl, she, her.\n\nWrite only what you can see in this image. "
+                         "Take wording from the examples, but never content: posture, expression, gaze, actions and "
+                         "objects must come from this image.\n\nWrite the caption for this image.")
 
 
 def test_muse_fill_tells_to_start_muse_when_it_is_not_running(muse_api, monkeypatch):
