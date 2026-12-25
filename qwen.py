@@ -77,6 +77,9 @@ DRAFT_TASK = ('Write the caption from the draft notes. Check each phrase against
 # その行に書いてあるもの（written_skeleton）を送るときの頼み方
 WRITTEN_INTRO = ("Part of the caption for this image is already written. Keep what is written as it is, and fill in the empty "
                  "parts by looking at the image:")
+# 🔄（答えで置き換える）で書いてあるものを送るときの頼み方（そのまま残してとは頼まず、参考にして全部書き直させる）
+REWRITE_INTRO = ("Part of the caption for this image is already written. Use what is written as a reference, and rewrite the "
+                 "whole caption by looking at the image:")
 # 人物が分かるとき（その行に書いてあるとき）に頼む文の直前で伝える、誰がいるかと、その人物を指す語（縛らずに、事実と使う語を伝える）
 CHARACTERS_NOTE = 'The characters in this image: {characters}. Use these words for them: {words}.'
 # キーの無い段落に添える、書くものと書き方の例（elseは人物でない主役だけを、主役ごとにキーで書く。ほかは短い文）。
@@ -198,12 +201,13 @@ def words_block(words):
     return ('\n'.join([WORDS_INTRO, *(listed(*section) for section in words)]) + f'\n\n{WORDS_NOTE}') if words else ''
 
 
-def user_prompt(samples, written='', note='', words=(), rule=''):
+def user_prompt(samples, written='', note='', words=(), rule='', intro=WRITTEN_INTRO):
     """見本と頼む文。書いてあるもの（written_skeleton）と、誰がいるか（characters_note）があれば、頼む文の前に置く。
+    書いてあるものの前には intro（既定は、そのまま残して空いている所を埋めるよう頼む WRITTEN_INTRO。🔄 では REWRITE_INTRO）を置く。
     よく使う語句（frequent_words）を渡せば、見本のあと（書いてあるものの前）に置く（museには1回で頼むので。Qwenは2段目に渡す）。
     rule（museでは、中身は画像からだけ書くという1文。muse.CONTENT_RULE）を渡せば、頼む文の直前に置く"""
     words_part = f'{words_block(words)}\n\n' if words else ''
-    written_part = f'{WRITTEN_INTRO}\n\n{written}\n\n' if written else ''
+    written_part = f'{intro}\n\n{written}\n\n' if written else ''
     note_part = f'{note}\n\n' if note else ''
     rule_part = f'{rule}\n\n' if rule else ''
     return ('Example captions of other images in the same set:\n\n' + '\n\n---\n\n'.join(samples)
