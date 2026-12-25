@@ -1,5 +1,5 @@
 """拡張子だけ違う画像（a.jpg と a.png）: 読み込むとき、名前順で先の1つのほかの名前に拡張子を足す
-（キャプション・hint・Qwen の答えは拡張子を除いた名前なので、重ならないように）"""
+（キャプション・hint・下書きの答えは拡張子を除いた名前なので、重ならないように）"""
 from pathlib import Path
 
 import pytest
@@ -27,23 +27,23 @@ def test_separated_names(alive, taken, renamed):
 
 
 def test_loading_renames_images_that_differ_only_in_extension(api, tool, client, base_dir, imgs):
-    # a.png に入力・サムネイル・hint・Qwen の答えがあるところへ a.jpg が増えた → 名前順で先の a.jpg を残し、a.png を a_png.png に
+    # a.png に入力・サムネイル・hint・下書きの答えがあるところへ a.jpg が増えた → 名前順で先の a.jpg を残し、a.png を a_png.png に
     api.load(imgs)
     api.write(api.row_index("a.png"), "t")
     api.save()
     client.get("/thumbnail/a.png")
     (imgs / "a.txt").write_text("hint of a", encoding="utf-8")
-    qwen = base_dir / "data_work" / "proj" / "qwen"
-    qwen.mkdir()
-    (qwen / "a.txt").write_text("answer", encoding="utf-8")
+    drafts = base_dir / "data_work" / "proj" / "qwen"
+    drafts.mkdir()
+    (drafts / "a.txt").write_text("answer", encoding="utf-8")
     make_images(imgs, {"a.jpg": (100, 100)})
 
     res = api.load(imgs)
     assert res["renamed"] == [["a.png", "a_png.png"]] and res["rename_failed"] == []
     assert sorted(p.name for p in imgs.iterdir()) == ["a.jpg", "a.txt", "a_png.png", "a_png.txt", "b.png"]
     assert tool.hints == {"a.jpg": "hint of a", "a_png.png": "hint of a"}  # hint は新しい名前にも写す
-    assert sorted(p.name for p in qwen.iterdir()) == ["a.txt"]  # Qwen の答えはどちらの画像のものか分からないので写さない
-    assert "a_png.png" not in tool.qwen_hints
+    assert sorted(p.name for p in drafts.iterdir()) == ["a.txt"]  # 下書きの答えはどちらの画像のものか分からないので写さない
+    assert "a_png.png" not in tool.draft_hints
     work = base_dir / "data_work" / "proj"
     assert (work / "t_a_png.png").is_file() and not (work / "t_a.png").exists()
     captions = base_dir / "data_out" / "proj" / "captions"  # すぐ保存する

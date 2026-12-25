@@ -952,7 +952,7 @@ def test_leaving_action_puts_sentences_in_ascending_order(page, imgs):
 
 
 def test_leaving_action_drops_the_leading_spaces_and_bullets_before_ordering(page, imgs):
-    # actionの各行（キーのある行も）は、行頭の空白とmdの箇条書きの「- 」を外してから並べる（Qwenの答えの形を貼っても、
+    # actionの各行（キーのある行も）は、行頭の空白とmdの箇条書きの「- 」を外してから並べる（下書きの答えの形を貼っても、
     # 頭に寄らずに並ぶ）。「-」の後ろに空白が無くても外す（行を読むときと同じ）
     load_dir(page, imgs)
     editor = open_editor(page, "a.png", section="action")

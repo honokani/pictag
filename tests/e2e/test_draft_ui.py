@@ -1,4 +1,4 @@
-"""qwen 版の画面（Playwright）: 🤖 の列と、右端の列の hint_by_qwen（ComfyUI は偽物）"""
+"""下書きの画面（Playwright）: 🤖 の列と、右端の列の hint_by_qwen（ComfyUI と muse は偽物）"""
 import random
 import re
 from itertools import pairwise
@@ -6,8 +6,8 @@ from itertools import pairwise
 import pytest
 
 import app as pictag
+from draft import SAMPLE_COUNT
 from helpers import Api, FakeComfy, FakeMuse, make_images, word_tokenizer
-from qwen import SAMPLE_COUNT
 from tokens import TokenCounter
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -56,9 +56,9 @@ def project(tool, tmp_path):
 
 
 @pytest.fixture
-def qwen_mode(comfy, monkeypatch):
+def comfyui_mode(comfy, monkeypatch):
     """--qwen で起動したことにする（宛先は偽の ComfyUI）"""
-    monkeypatch.setitem(pictag.app.config, "QWEN_URL", comfy.url)
+    monkeypatch.setitem(pictag.app.config, "COMFYUI_URL", comfy.url)
 
 
 @pytest.fixture
@@ -86,23 +86,23 @@ def row(page, name):
 
 def robot(page, name):
     """🤖: 上の32行から見本に"""
-    return row(page, name).locator('.qwen-btn[data-mode="near"]')
+    return row(page, name).locator('.draft-btn[data-mode="near"]')
 
 
 def marker(page, name):
     """🔖: 同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → 単語① → 複数★ → 排他A）を先に、
     足りなければランダムに、合わせて32行から見本に"""
-    return row(page, name).locator('.qwen-btn[data-mode="mark"]')
+    return row(page, name).locator('.draft-btn[data-mode="mark"]')
 
 
 def rewriter(page, name):
     """🔄: 🔖 と同じ見本で、入力のある欄も上書き"""
-    return row(page, name).locator('.qwen-btn[data-mode="overwrite"]')
+    return row(page, name).locator('.draft-btn[data-mode="overwrite"]')
 
 
 def dice(page, name):
     """🎲: ほかの行からランダムに32行を選んで見本に"""
-    return row(page, name).locator('.qwen-btn[data-mode="random"]')
+    return row(page, name).locator('.draft-btn[data-mode="random"]')
 
 
 MODES = ["near", "mark", "overwrite", "random"]  # 🤖・🔖・🔄・🎲
@@ -110,7 +110,7 @@ MODES = ["near", "mark", "overwrite", "random"]  # 🤖・🔖・🔄・🎲
 
 def head_button(page, mode):
     """ツールバー2段目の、選んだ行に上から1行ずつ頼むボタン（📍の右）"""
-    return page.locator(f'#qwenBatch button[data-mode="{mode}"]')
+    return page.locator(f'#draftBatch button[data-mode="{mode}"]')
 
 
 def select(page, *names):
@@ -119,7 +119,7 @@ def select(page, *names):
         row(page, name).locator("td.meta").click(modifiers=["Control"] if n else [])
 
 
-def test_qwen_column_sits_between_token_and_marks_at_half_the_token_width(page, project, qwen_mode):
+def test_draft_column_sits_between_token_and_marks_at_half_the_token_width(page, project, comfyui_mode):
     # 列は token の半分の幅のまま。🤖・🔖・🔄・🎲 は横に並べず、上から縦に積む
     open_project(page)
     head = page.locator("#gridHead th")
@@ -132,14 +132,14 @@ def test_qwen_column_sits_between_token_and_marks_at_half_the_token_width(page, 
     expect(dice(page, ASK)).to_have_text("🎲")
     width = "el => el.getBoundingClientRect().width"
     meta = row(page, ASK).locator("td.meta").evaluate(width)
-    assert abs(row(page, ASK).locator("td.qwen").evaluate(width) - meta / 2) <= 1
+    assert abs(row(page, ASK).locator("td.draft").evaluate(width) - meta / 2) <= 1
     boxes = [button(page, ASK).bounding_box() for button in (robot, marker, rewriter, dice)]
     for upper, lower in pairwise(boxes):
         assert lower["y"] >= upper["y"] + upper["height"] - 0.5  # 🤖 の下に 🔖、その下に 🔄、その下に 🎲
     expect(dice(page, LAST)).to_be_enabled()  # ほかのキャプションのある行は31行
 
 
-def test_buttons_fill_up_with_public_samples_when_short(page, project, qwen_mode):
+def test_buttons_fill_up_with_public_samples_when_short(page, project, comfyui_mode):
     # 選んだ32行のうち8行を見本に、残りの行からよく使う語句を渡す。見本（8行）が足りなくても押せる。
     # 足りない分は公開の例（映画の場面）で補う（title と、押したあとの知らせに出す）
     open_project(page)
@@ -154,7 +154,7 @@ def test_buttons_fill_up_with_public_samples_when_short(page, project, qwen_mode
     expect(page.locator("#status")).to_contain_text("見本のうち 7 行は公開の例")
 
 
-def test_buttons_count_only_rows_with_enough_action(page, project, qwen_mode):
+def test_buttons_count_only_rows_with_enough_action(page, project, comfyui_mode):
     # actionの行（空行を除く）が2行以下の行は見本にしないので、titleの数にも入れない（上の3行のうち1行が2行だけ）
     project.write(project.row_index("r01.png"), "arms up.\nhead tilted.", section="action")
     project.save()
@@ -164,7 +164,7 @@ def test_buttons_count_only_rows_with_enough_action(page, project, qwen_mode):
     expect(robot(page, "r09.png")).not_to_have_attribute("title", re.compile("公開の例"))  # 上に見本にできる行が8行
 
 
-def test_dice_fills_with_samples_from_the_whole_project(page, project, qwen_mode, comfy, monkeypatch):
+def test_dice_fills_with_samples_from_the_whole_project(page, project, comfyui_mode, comfy, monkeypatch):
     write_sample(project, SPARE, f"pose{SAMPLE_COUNT + 1}")
     project.save()
     monkeypatch.setattr(random, "sample", lambda population, k: list(population)[:k])  # 選ぶ順を表の並びにする
@@ -176,7 +176,7 @@ def test_dice_fills_with_samples_from_the_whole_project(page, project, qwen_mode
     assert f"looks: pose{SAMPLE_COUNT + 1}" in comfy.prompts[0]["prompt"]["tg"]["inputs"]["prompt"]  # 下の行も選び、見本に入る
 
 
-def test_robot_fills_empty_keys_and_hint_by_qwen_shows_the_answer(page, project, qwen_mode):
+def test_robot_fills_empty_keys_and_hint_by_qwen_shows_the_answer(page, project, comfyui_mode):
     open_project(page)
     robot(page, ASK).click()
     girl = row(page, ASK).locator('td.cell[data-section="girl"] .ln:not(.empty)')
@@ -196,7 +196,7 @@ def test_robot_fills_empty_keys_and_hint_by_qwen_shows_the_answer(page, project,
 def test_muse_uses_the_same_buttons_and_names_the_answer_hint_by_muse(page, project, muse_mode, muse):
     # --museでは、同じ🤖🔖🔄🎲がmuseに頼む。見出し・ボタン・知らせはmuseと書き、答えの列の名前はhint_by_muse
     open_project(page)
-    expect(page.locator("#gridHead th.qwen-head")).to_have_attribute("title", re.compile("^museで、その行の空の欄を下書きする"))
+    expect(page.locator("#gridHead th.draft-head")).to_have_attribute("title", re.compile("^museで、その行の空の欄を下書きする"))
     expect(robot(page, ASK)).to_have_attribute("title", re.compile("^museで、この行の"))
     robot(page, ASK).click()
     girl = row(page, ASK).locator('td.cell[data-section="girl"] .ln:not(.empty)')
@@ -210,7 +210,7 @@ def test_muse_uses_the_same_buttons_and_names_the_answer_hint_by_muse(page, proj
     assert len(muse.requests) == 1
 
 
-def test_rewriter_overwrites_fields_that_have_input(page, project, qwen_mode):
+def test_rewriter_overwrites_fields_that_have_input(page, project, comfyui_mode):
     # 🔄 は入力のある欄も Qwen の答えで置き換える（🤖・🔖・🎲 は空の欄だけ）
     project.write(project.row_index(ASK), "looks: sitting")
     project.write(project.row_index(ASK), "girl sits.", section="action")
@@ -228,15 +228,15 @@ def test_rewriter_overwrites_fields_that_have_input(page, project, qwen_mode):
 def test_without_the_qwen_option_there_is_no_robot(page, project):
     open_project(page)
     expect(page.locator("#gridHead th", has_text="🤖")).to_have_count(0)
-    expect(page.locator("td.qwen")).to_have_count(0)
+    expect(page.locator("td.draft")).to_have_count(0)
     expect(page.locator("#gridHead .side-view")).to_have_count(0)  # 右端の列は preview の文字だけ（今と同じ）
-    expect(page.locator("#qwenBatch")).to_be_hidden()  # 📍の右の、選んだ行に頼むボタンも無い
+    expect(page.locator("#draftBatch")).to_be_hidden()  # 📍の右の、選んだ行に頼むボタンも無い
 
 
-def test_rename_waits_until_qwen_has_written(page, project, qwen_mode):
+def test_rename_waits_until_the_draft_is_written(page, project, comfyui_mode):
     # Qwen が書いている間は改名しない（答えを data_work/<名前>/qwen/ に書くため）
     held = []
-    page.route("**/qwen_fill", lambda route: held.append(route))  # 答えが返るまでを止めておく
+    page.route("**/draft_fill", lambda route: held.append(route))  # 答えが返るまでを止めておく
     open_project(page)
     robot(page, ASK).click()
     expect(page.locator("#status")).to_have_text(f"{ASK}をQwenが書いています…")
@@ -252,10 +252,10 @@ ANSWER3 = ("picture:\n  - place: hilltop\n\naction:\n  - girl waves.\n  - girl s
            "girl:\n  - looks: standing")
 
 
-def test_head_buttons_sit_right_of_the_pin_with_stop_and_clear_at_the_right_end(page, project, qwen_mode):
+def test_head_buttons_sit_right_of_the_pin_with_stop_and_clear_at_the_right_end(page, project, comfyui_mode):
     # 📍の右に🤖・🔖・🔄・🎲を横に並べ、その右に⏹、右端に🧹。行を選んでいないときは押せない（⏹は頼んでいる間だけ押せる）
     open_project(page)
-    buttons = page.locator("#qwenBatch button")
+    buttons = page.locator("#draftBatch button")
     expect(buttons).to_have_text(["🤖", "🔖", "🔄", "🎲", "⏹", "🧹"])
     pin = page.locator("#resumeButton").bounding_box()
     boxes = [buttons.nth(i).bounding_box() for i in range(6)]
@@ -266,11 +266,11 @@ def test_head_buttons_sit_right_of_the_pin_with_stop_and_clear_at_the_right_end(
     select(page, ASK)
     for mode in MODES:
         expect(head_button(page, mode)).to_be_enabled()
-    expect(page.locator("#qwenStopButton")).to_be_disabled()
+    expect(page.locator("#draftStopButton")).to_be_disabled()
     expect(page.locator("#clearRowsButton")).to_be_enabled()
 
 
-def test_head_buttons_fill_the_selected_rows_one_by_one_from_the_top(page, project, qwen_mode, comfy):
+def test_head_buttons_fill_the_selected_rows_one_by_one_from_the_top(page, project, comfyui_mode, comfy):
     # 選んだ行に上から1行ずつ、行のボタンと同じ処理で頼む。1行ごとに見本を選び直すので、2行目の見本には、
     # 1行目に入れた行（actionが3行になった）も入る。ボタンの下に進み（終わると(終了：今/全部)）と、今選んでいる行（頼む行/選んだ行）
     comfy.answer = ANSWER3
@@ -278,7 +278,7 @@ def test_head_buttons_fill_the_selected_rows_one_by_one_from_the_top(page, proje
     select(page, SPARE, ASK)  # 選んだ順ではなく、表の上から
     head_button(page, "near").click()
     expect(page.locator("#status")).to_have_text("Qwen: 選んだ2行を書き終えました")
-    expect(page.locator("#qwenProgress")).to_have_text("(終了：2/2) 2/2")
+    expect(page.locator("#draftProgress")).to_have_text("(終了：2/2) 2/2")
     expect(row(page, SPARE).locator('td.cell[data-section="action"] .ln')).to_have_text(
         ["girl sits.", "girl smiles.", "girl waves."])
     names = [re.search(rb'filename="proj_(r\d+)\.jpg"', body).group(1).decode() for body in comfy.uploads]
@@ -287,44 +287,44 @@ def test_head_buttons_fill_the_selected_rows_one_by_one_from_the_top(page, proje
     assert "place: hilltop" not in first and "place: hilltop" in second
 
 
-def test_stop_ends_after_the_current_row_and_an_error_stops_too(page, project, qwen_mode, comfy):
+def test_stop_ends_after_the_current_row_and_an_error_stops_too(page, project, comfyui_mode, comfy):
     # ⏹: 頼んでいる行が終わったところで止める（その行は入り、次の行からは頼まない）。進みは止めた所のまま
     held = []
-    page.route("**/qwen_fill", lambda route: held.append(route))  # 答えが返るまでを止めておく
+    page.route("**/draft_fill", lambda route: held.append(route))  # 答えが返るまでを止めておく
     open_project(page)
     select(page, "r03.png", "r05.png", ASK)
     head_button(page, "random").click()
-    expect(page.locator("#qwenProgress")).to_have_text("(実行中：1/3) 3/3")
+    expect(page.locator("#draftProgress")).to_have_text("(実行中：1/3) 3/3")
     for mode in MODES:
         expect(head_button(page, mode)).to_be_disabled()  # 頼んでいる間は⏹だけ押せる
     expect(page.locator("#clearRowsButton")).to_be_disabled()
-    page.locator("#qwenStopButton").click()
+    page.locator("#draftStopButton").click()
     held[0].continue_()
     expect(page.locator("#status")).to_have_text("Qwen: 3行のうち1行で止めました")
-    expect(page.locator("#qwenProgress")).to_have_text("(終了：1/3) 3/3")
+    expect(page.locator("#draftProgress")).to_have_text("(終了：1/3) 3/3")
     assert len(held) == 1
-    page.unroute("**/qwen_fill")
+    page.unroute("**/draft_fill")
 
     # エラーが出たら、そこで止める（帯にエラー。進みはその行のまま）
     comfy.status = "error"
     head_button(page, "mark").click()
     expect(page.locator("#status")).to_contain_text("out of memory")
-    expect(page.locator("#qwenProgress")).to_have_text("(終了：1/3) 3/3")
+    expect(page.locator("#draftProgress")).to_have_text("(終了：1/3) 3/3")
     expect(head_button(page, "mark")).to_be_enabled()  # 終わった
     assert len(comfy.uploads) == 2  # 止めた1行と、エラーの1行
 
 
-def test_progress_stays_beside_the_rows_selected_while_running(page, project, qwen_mode, trash):
+def test_progress_stays_beside_the_rows_selected_while_running(page, project, comfyui_mode, trash):
     # ボタンの下: 頼んでいる間は(実行中：今/全部)、終わると(終了：今/全部)で、次に押すまで残す。その右に、今選んでいる行の
     # 頼む行（表示中で削除済みでない行）/選んだ行（選んでいないときは出さない）。頼んでいる間に行を選び直したり、
     # マークを付けたりしても、進みは消えない
     project.post("/delete_images", {"names": ["r07.png"]})  # 削除済みの行
     project.save()
     held = []
-    page.route("**/qwen_fill", lambda route: route.continue_() if held else held.append(route))  # 1行目の答えだけ止めておく
+    page.route("**/draft_fill", lambda route: route.continue_() if held else held.append(route))  # 1行目の答えだけ止めておく
     open_project(page)
     page.check("#showDead")
-    progress = page.locator("#qwenProgress")
+    progress = page.locator("#draftProgress")
     expect(progress).to_have_text("")
     select(page, "r03.png", "r05.png")
     expect(progress).to_have_text("2/2")
@@ -362,7 +362,7 @@ def girl_lines(page, name):
     return row(page, name).locator('td.cell[data-section="girl"] .ln:not(.empty)')
 
 
-def test_clear_button_clears_the_selected_rows_on_a_long_press_and_keeps_the_marks(page, project, qwen_mode, trash):
+def test_clear_button_clears_the_selected_rows_on_a_long_press_and_keeps_the_marks(page, project, comfyui_mode, trash):
     # ⏹の右の🧹: 1秒長押しで、選んだ行（表示中。削除済みは除く）のキャプションを、全部の段落で消す。マークは残す。
     # 短く押すと説明だけ
     index = {r["サムネイル"]: r["index"] for r in project.rows()}
@@ -385,10 +385,10 @@ def test_clear_button_clears_the_selected_rows_on_a_long_press_and_keeps_the_mar
     expect(row(page, "r03.png").locator('td.marks .mark-btn.on[data-kind="one"][data-mark="0"]')).to_have_count(1)
 
 
-def test_clear_button_waits_until_qwen_has_written(page, project, qwen_mode):
+def test_clear_button_waits_until_the_draft_is_written(page, project, comfyui_mode):
     # Qwen・museが書いている間は消さない（答えが来たときに、消した行へ入れてしまうので）
     held = []
-    page.route("**/qwen_fill", lambda route: held.append(route))  # 答えが返るまでを止めておく
+    page.route("**/draft_fill", lambda route: held.append(route))  # 答えが返るまでを止めておく
     open_project(page)
     robot(page, ASK).click()
     expect(page.locator("#status")).to_have_text(f"{ASK}をQwenが書いています…")

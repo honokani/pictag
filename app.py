@@ -16,14 +16,15 @@ import pandas as pd
 from PIL import Image
 
 from caption_format import parse_line, phrases_of, render_caption, with_line
+import comfyui
+from draft import (ACTION, EXAMPLE_COUNT, REWRITE_INTRO, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES, SPARSE_ACTION_LINES,
+                   VIEW, WORD_SECTIONS, WRITTEN_INTRO, characters_note, clear_drafts, drop_overlaps, fill_section,
+                   frequent_words, is_sparse, jpeg_of, keep_word_marks, match_section, parse_caption,
+                   pick_random_samples, pick_samples, pick_tiered_samples, reference_words, system_prompt,
+                   tidy_sentences, tidy_view, user_prompt, view_groups, written_skeleton)
 from groups import blocked_by, clean_groups, drop_orphan_groups, group_of, label
 import muse
 from public_samples import SCENES
-from qwen import (ACTION, DEFAULT_URL, EXAMPLE_COUNT, REWRITE_INTRO, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES,
-                  SPARSE_ACTION_LINES, VIEW, WORD_SECTIONS, WRITTEN_INTRO, characters_note, clear_drafts, drop_overlaps, fill_section,
-                  frequent_words, generate, is_sparse, jpeg_of, keep_word_marks, match_section, parse_caption,
-                  pick_random_samples, pick_samples, pick_tiered_samples, reference_words, system_prompt,
-                  tidy_sentences, tidy_view, user_prompt, view_groups, written_skeleton)
 from subjects import (CAMERA_EMOJI, CAMERA_GROUPS, CANDIDATE_GROUPS, OTHERS, TARGETED, base_name, characters_of, display_names,
                       insert_position, name_for_new, pov_choices, pov_names, template_keys)
 from marks import (AUTO, AUTO_COUNT, MANY, ONE, auto_marks_from_file, auto_marks_of, check_number, check_one, many_from_file,
@@ -54,10 +55,10 @@ SDXL_DUMP = 'df_isflaged.dump'  # SDXL 版の表。これだけがあるフォ�
 CAPTION_EXT = '.caption'  # 書き出すキャプションの拡張子（captions/<画像名>.caption）
 HINT_EXT = '.txt'  # 画像フォルダの、画像と同じ名前のこの拡張子のファイルは hint（読むだけ）
 IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.bmp', '.gif', '.webp'}  # 画像フォルダで、画像として読むファイルの拡張子
-QWEN_DIR = 'qwen'  # data_work/<フォルダ名>/ の下の、Qwen の答えの置き場（<画像名>.txt。右端の列の hint_by_qwen で見る）
+DRAFT_DIR = 'qwen'  # data_work/<フォルダ名>/ の下の、下書きの答え（Qwen・muse）の置き場（<画像名>.txt。右端の列の hint_by_qwen で見る。フォルダの名前は、今までの答えを読めるように qwen のまま）
 # 押したボタン（見本の選び方）: 🤖 は上の行から近い順、🔖 は同じマークの行を先に、🎲 はほかの行からランダム。
 # 🔄 は 🔖 と同じ見本で、入力のある欄も上書きする
-QWEN_MODES = ('near', 'mark', 'overwrite', 'random')
+DRAFT_MODES = ('near', 'mark', 'overwrite', 'random')
 FIXED_SECTIONS = ['picture', 'action']  # 固定の段落: どのプロジェクトにも必ずあり、外せない・改名できない
 DEFAULT_SECTIONS = [*FIXED_SECTIONS, 'girl', 'guy']  # 新規プロジェクトの段落（dog などは必要なときに足す。空の段落は出力しない）
 TOKENIZER_FILE = Path('tokenizer') / 'qwen3vl_tokenizer.json'  # data_work/ 配下
@@ -175,7 +176,7 @@ def carried_row(name, is_dead, row, sections):
             **{s: to_text(row.get(s, '')) for s in sections}}
 
 def separated_names(alive, taken):
-    """拡張子だけ違う画像（大文字小文字の違いも同じと見る。キャプション・hint・Qwen の答えは拡張子を除いた名前なので重なる）を
+    """拡張子だけ違う画像（大文字小文字の違いも同じと見る。キャプション・hint・下書きの答えは拡張子を除いた名前なので重なる）を
     分ける新しい名前: 名前順で先の1つはそのまま、ほかは名前に拡張子を足す（a.png → a_png.png。その名前も使っていれば a_png_2.png …）。
     taken: 画像のほかに使っている名前（表の行・サムネイル）。{元の名前: 新しい名前}"""
     used = {Path(n).stem.casefold() for n in [*alive, *taken]}
@@ -266,7 +267,7 @@ class CaptionTool:
         self.auto_marks = [None] * AUTO_COUNT  # 単語のマークの設定（番号ごとに {section, key, phrase} か None。プロジェクトごと）
         self.saved_cache = {}  # 他プロジェクトの表: パス → (mtime, 段落, 語句の使用回数, 単語の使用回数)
         self.hints = {}  # 画像名 → hint（画像フォルダの同じ名前の .txt）
-        self.qwen_hints = {}  # 画像名 → Qwen の答え（data_work/<フォルダ名>/qwen/ の同じ名前の .txt）
+        self.draft_hints = {}  # 画像名 → 下書きの答え（Qwen・muse。data_work/<フォルダ名>/qwen/ の同じ名前の .txt）
         self.renamed_images = {}  # 直近の読み込みで名前を変えた画像（拡張子だけ違う画像）: 元の名前 → 新しい名前
         self.rename_failed = []  # 直近の読み込みで名前を変えられなかった画像（'画像名: 理由'）
         self.shared = read_shared(self.data_work_dir / SHARED_FILE)
@@ -391,9 +392,9 @@ class CaptionTool:
         # 画像ファイル存在チェックと dead/alive 状態管理
         self.manage_dead_alive_status()
 
-        # hint（読むだけ。保存やキャプションには使わない）と、前に Qwen が書いた答え
+        # hint（読むだけ。保存やキャプションには使わない）と、前に下書きで返った答え
         self.hints = read_hints(self.image_dir, self.df['サムネイル'].tolist())
-        self.qwen_hints = read_hints(self.data_work_target / QWEN_DIR, self.df['サムネイル'].tolist())
+        self.draft_hints = read_hints(self.data_work_target / DRAFT_DIR, self.df['サムネイル'].tolist())
 
         # 名前を変えた画像は、すぐ表とキャプションに残す（残さないと、次に読み込んだとき元の名前の行が削除済みになる）
         if self.renamed_images:
@@ -784,7 +785,7 @@ class CaptionTool:
 
     def separate_same_stems(self, alive, taken):
         """拡張子だけ違う画像の名前を変える（separated_names）: 画像とサムネイルの名前を変え、hint（画像と同じ名前の .txt）は
-        新しい名前にも写す。Qwen の答えと下書きは、どちらの画像のものか分からないので写さない。改名できなかった画像はそのまま。
+        新しい名前にも写す。下書きの答えと、欄に入れた下書きの記録は、どちらの画像のものか分からないので写さない。改名できなかった画像はそのまま。
         ({元の名前: 新しい名前}, ['画像名: 理由'])"""
         renamed, failed = {}, []
         for old, new in separated_names(alive, taken).items():
@@ -1061,8 +1062,8 @@ class CaptionTool:
             for section in sections:
                 self.df.at[row, section] = ''
             name = self.df.at[row, 'サムネイル']
-            if self.qwen_drafts_file(name).is_file():
-                self.save_qwen_drafts(name, {})
+            if self.drafts_file(name).is_file():
+                self.save_drafts(name, {})
         logger.info(f"Cleared the captions of {len(set(rows))} rows")
         return True
 
@@ -1190,7 +1191,7 @@ class CaptionTool:
         """行の ①〜⑯ を押す: 単語のマーク（番号 index）の語句（word_mark_phrase）を、その段落のそのキーに足す（キーなしは文の行）
 
         入れる段落は、その段落（A, B を除いた名前）のうち、その行で入力のあるものが1つならそれ、ほかは表で先のもの
-        （Qwen の答えの当て方と同じ）。付いている行と、排他制限の kind の別の語句がある行には入れない。
+        （下書きの答えの当て方と同じ）。付いている行と、排他制限の kind の別の語句がある行には入れない。
         1行だけに入れたときは、その行の書き換えとして時刻を付ける。(入れた語句, 入れなかった行の数) を返す（失敗は False）
         """
         self.last_error = ''
@@ -1242,12 +1243,12 @@ class CaptionTool:
         return render_caption([(names[s], texts[s]) for s in sections])
 
     def row_view(self, index, record, sections):
-        """画面に渡す1行（入力・characters・キャプション・トークン数・hint・Qwen の答え）"""
+        """画面に渡す1行（入力・characters・キャプション・トークン数・hint・下書きの答え）"""
         texts, characters, names = self.row_texts(record, sections)
         caption = render_caption([(names[s], texts[s]) for s in sections])
         return {'index': int(index), 'サムネイル': record['サムネイル'], 'is_dead': to_flag(record['is_dead']),
                 'texts': {s: to_text(record[s]) for s in sections}, 'characters': characters,
-                'hint': self.hints.get(record['サムネイル'], ''), 'qwen_hint': self.qwen_hints.get(record['サムネイル'], ''),
+                'hint': self.hints.get(record['サムネイル'], ''), 'draft_hint': self.draft_hints.get(record['サムネイル'], ''),
                 'mark': one_number(to_text(record['mark'])), 'marks': many_numbers(to_text(record['marks'])),
                 'edited_at': to_text(record['edited_at']), 'caption': caption, 'tokens': token_counter.count(caption)}
 
@@ -1255,15 +1256,15 @@ class CaptionTool:
         sections = section_names(self.df)
         return [self.row_view(i, self.df.loc[i].to_dict(), sections) for i in dict.fromkeys(indexes)]
 
-    def save_qwen_hint(self, image_name, text):
-        """Qwen の答えを data_work/<フォルダ名>/qwen/<画像名>.txt に残す（同じ画像は上書き）"""
-        folder = self.data_work_target / QWEN_DIR
+    def save_draft_hint(self, image_name, text):
+        """下書きの答え（Qwen・muse）を data_work/<フォルダ名>/qwen/<画像名>.txt に残す（同じ画像は上書き）"""
+        folder = self.data_work_target / DRAFT_DIR
         folder.mkdir(exist_ok=True)
         (folder / f"{Path(image_name).stem}{HINT_EXT}").write_text(text, encoding='utf-8', newline='\n')
-        self.qwen_hints[image_name] = text
+        self.draft_hints[image_name] = text
 
-    def qwen_fill(self, row_index, url, mode='near', drafter='qwen'):
-        """Qwen（drafter が qwen。ComfyUI に2段で）か muse（drafter が muse。1回で）に下書きさせ、その行の空の欄
+    def draft_fill(self, row_index, url, mode='near', drafter='comfyui'):
+        """ComfyUI（drafter が comfyui。--qwen。2段で）か muse（drafter が muse。--muse。1回で）に下書きさせ、その行の空の欄
         （値の無いキーと、文の無い段落）に入れる
 
         空でないキャプションの行を SAMPLE_COUNT（32）行選ぶ（削除済みの行と、actionの行が空行を除いて2行以下の行は除く）。
@@ -1279,7 +1280,7 @@ class CaptionTool:
         ランダムに補う（公開の例からは語句を数えない）。(画面に渡す1行, 入れた段落, 補った公開の例の数) を返す。
         行・画像の問題は ValueError、ComfyUI・museの問題は OSError（繋がらない・時間切れ）か RuntimeError（実行の失敗）
         """
-        if mode not in QWEN_MODES:
+        if mode not in DRAFT_MODES:
             raise ValueError(f'見本の選び方が正しくありません: {mode}')
         if not self.is_row(row_index):
             raise ValueError('行がありません')
@@ -1333,11 +1334,11 @@ class CaptionTool:
         frequent = frequent_words(rest, {s: template_keys(s, self.shared['templates'], FIXED_SECTIONS) for s in WORD_SECTIONS})
         if drafter == 'muse':  # museには1回で頼む（よく使う語句も見本のあとに入れ、頼む文の直前に中身は画像からだけ書く1文を足す）
             answer = muse.generate(url, image, user_prompt(examples, written, note, frequent, muse.CONTENT_RULE, intro), system)
-        else:  # Qwenは2段（1段目に見本と頼む文、2段目に1段目の思考とよく使う語句）
-            answer = generate(url, image, f"{self.dir_name}_{Path(name).stem}.jpg", user_prompt(examples, written, note, intro=intro),
+        else:  # ComfyUIには2段で頼む（1段目に見本と頼む文、2段目に1段目の思考とよく使う語句）
+            answer = comfyui.generate(url, image, f"{self.dir_name}_{Path(name).stem}.jpg", user_prompt(examples, written, note, intro=intro),
                               system, frequent)
-        self.save_qwen_hint(name, answer)
-        # 押し直したときは、前に Qwen が入れて、そのあと直していないもの（前の下書き）を消してから入れる
+        self.save_draft_hint(name, answer)
+        # 押し直したときは、前に下書きで入れて、そのあと直していないもの（前の下書き）を消してから入れる
         before = {s: to_text(self.df.at[row_index, s]) for s in sections}
         texts = self.own_texts(row_index, sections, name)
         present = [s for s in sections if phrases_of(texts[s])]  # 答えの guy: は、この行で入力のある guy（1つなら）に当てる
@@ -1361,13 +1362,13 @@ class CaptionTool:
             if texts[section] != before[section]:
                 self.update_text(row_index, section, texts[section])
         added = {s: d for s, d in added.items() if d['keys'] or d['sentences']}
-        self.save_qwen_drafts(name, added)
-        logger.info(f"Qwen filled {name}: {sorted(added)}")
+        self.save_drafts(name, added)
+        logger.info(f"{drafter} filled {name}: {sorted(added)}")
         return self.row_views([row_index])[0], [s for s in sections if s in added], len(public)
 
     def own_texts(self, row_index, sections, image_name):
-        """その行の入力から、前に Qwen が入れて、そのあと直していないもの（前の下書き）を消したもの {段落: 入力}"""
-        drafts = self.read_qwen_drafts(image_name)
+        """その行の入力から、前に下書きで入れて、そのあと直していないもの（前の下書き）を消したもの {段落: 入力}"""
+        drafts = self.read_drafts(image_name)
         return {s: clear_drafts(to_text(self.df.at[row_index, s]), drafts.get(s, {})) for s in sections}
 
     def written_and_note(self, own, sections, keys):
@@ -1396,19 +1397,19 @@ class CaptionTool:
         scenes = random.sample(list(SCENES.values()), max(0, min(count, len(SCENES))))
         return [self.caption_of(scene_in_form(scene, target), list(scene)) for scene in scenes]
 
-    def qwen_drafts_file(self, image_name):
-        """Qwen が欄に入れたもの（前の下書き）の置き場: data_work/<フォルダ名>/qwen/<画像名>.json"""
-        return self.data_work_target / QWEN_DIR / f"{Path(image_name).stem}.json"
+    def drafts_file(self, image_name):
+        """下書きで欄に入れたもの（前の下書き）の置き場: data_work/<フォルダ名>/qwen/<画像名>.json"""
+        return self.data_work_target / DRAFT_DIR / f"{Path(image_name).stem}.json"
 
-    def read_qwen_drafts(self, image_name):
+    def read_drafts(self, image_name):
         """前の下書き {段落: {'keys': {キー: 値}, 'sentences': [文]}}（無い・壊れているときは空）"""
         try:
-            return json.loads(self.qwen_drafts_file(image_name).read_text(encoding='utf-8'))
+            return json.loads(self.drafts_file(image_name).read_text(encoding='utf-8'))
         except (OSError, ValueError):
             return {}
 
-    def save_qwen_drafts(self, image_name, drafts):
-        path = self.qwen_drafts_file(image_name)
+    def save_drafts(self, image_name, drafts):
+        path = self.drafts_file(image_name)
         path.parent.mkdir(exist_ok=True)
         path.write_text(json.dumps(drafts, ensure_ascii=False, indent=1), encoding='utf-8', newline='\n')
 
@@ -1564,8 +1565,8 @@ def get_table_data():
               'view_choices': {'camera': CAMERA_GROUPS, 'camera_emoji': CAMERA_EMOJI, 'targeted': TARGETED,
                                'pov': pov_choices(pov_names(caption_tool.subjects()))},
               'mark_choices': {'one': ONE, 'many': MANY, 'auto': AUTO}, 'auto_marks': caption_tool.auto_marks,
-              'qwen': bool(drafter_url), 'drafter': drafter, 'qwen_samples': SAMPLE_COUNT, 'qwen_examples': EXAMPLE_COUNT,
-              'qwen_public': len(SCENES), 'qwen_sparse_lines': SPARSE_ACTION_LINES}
+              'can_draft': bool(drafter_url), 'drafter': drafter, 'draft_samples': SAMPLE_COUNT, 'draft_examples': EXAMPLE_COUNT,
+              'draft_public': len(SCENES), 'draft_sparse_lines': SPARSE_ACTION_LINES}
     if 'サムネイル' not in df.columns:
         return jsonify({'sections': [], 'data': [], **common})
 
@@ -1722,16 +1723,16 @@ def freeze_dictionary():
         return jsonify({'success': False, 'message': str(e)})
 
 def drafter_of(config):
-    """下書きを頼む先 (名前, 宛先): --museなら ('muse', museのサーバー)、--qwenなら ('qwen', ComfyUI)、
+    """下書きを頼む先 (名前, 宛先): --museなら ('muse', museのサーバー)、--qwenなら ('comfyui', ComfyUI)、
     どちらも無ければ (None, None)"""
     if config.get('MUSE_URL'):
         return 'muse', config['MUSE_URL']
-    if config.get('QWEN_URL'):
-        return 'qwen', config['QWEN_URL']
+    if config.get('COMFYUI_URL'):
+        return 'comfyui', config['COMFYUI_URL']
     return None, None
 
-@app.route('/qwen_fill', methods=['POST'])
-def qwen_fill():
+@app.route('/draft_fill', methods=['POST'])
+def draft_fill():
     """🤖 / 🔖 / 🔄 / 🎲: Qwen（--qwen）か muse（--muse）に下書きさせ、その行の空の欄に入れる（🔄 は入力のある欄も上書き）
     （{row_index, mode: near（既定）/ mark / overwrite / random}。qwen版・muse版のときだけ）
 
@@ -1743,7 +1744,7 @@ def qwen_fill():
     data = request.get_json() or {}
     server = 'muse' if drafter == 'muse' else 'ComfyUI'
     try:
-        row, filled, public = caption_tool.qwen_fill(data.get('row_index'), url, data.get('mode', 'near'), drafter)
+        row, filled, public = caption_tool.draft_fill(data.get('row_index'), url, data.get('mode', 'near'), drafter)
     except (ValueError, RuntimeError) as e:  # 行・画像の問題と、ComfyUI・museでの実行の失敗
         return jsonify({'success': False, 'message': str(e)})
     except TimeoutError as e:
@@ -1920,16 +1921,16 @@ def server_options(env):
     return {'host': env.get('PICTAG_HOST', '127.0.0.1'), 'port': 5000, 'debug': True}
 
 def drafter_urls(argv):
-    """起動の引数から、下書きを頼む先 {'QWEN_URL': ComfyUIの宛先, 'MUSE_URL': museの宛先}（付けていない方は None）。
+    """起動の引数から、下書きを頼む先 {'COMFYUI_URL': ComfyUIの宛先, 'MUSE_URL': museの宛先}（付けていない方は None）。
     --qwenと--museはどちらか1つ。ComfyUIの宛先は--comfyui-url（既定は127.0.0.1:8189）、museは127.0.0.1:8001"""
     parser = argparse.ArgumentParser(description='pictag（Krea 2 の LoRA 学習用キャプション）')
     drafters = parser.add_mutually_exclusive_group()
     drafters.add_argument('--qwen', action='store_true', help='Qwen（ComfyUI の TextGenerate）で空の欄を下書きする 🤖 を使う')
     drafters.add_argument('--muse', action='store_true',
                           help=f'muse（{muse.DEFAULT_URL}で動いているllama-server）で空の欄を下書きする🤖を使う')
-    parser.add_argument('--comfyui-url', default=DEFAULT_URL, help=f'ComfyUI の宛先（既定は {DEFAULT_URL}）')
+    parser.add_argument('--comfyui-url', default=comfyui.DEFAULT_URL, help=f'ComfyUI の宛先（既定は {comfyui.DEFAULT_URL}）')
     args = parser.parse_args(argv)
-    return {'QWEN_URL': args.comfyui_url.rstrip('/') if args.qwen else None,
+    return {'COMFYUI_URL': args.comfyui_url.rstrip('/') if args.qwen else None,
             'MUSE_URL': muse.DEFAULT_URL if args.muse else None}
 
 if __name__ == '__main__':

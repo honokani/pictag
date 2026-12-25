@@ -139,7 +139,7 @@ def test_paste_if_formatted_replaces_the_input_with_the_key_lines(page, project)
     assert stored(project, "b.png") == "looks: standing, smile\nbody: long hair\npose: arms up"
 
 
-def test_paste_if_formatted_reads_the_qwen_form_and_leaves_out_characters(page, project):
+def test_paste_if_formatted_reads_the_draft_form_and_leaves_out_characters(page, project):
     # 頭の空白と「- 」は外して読む。段落の名前だけの行（girl:）と、自動のキー（characters）は入れない
     open_project(page)
     set_clipboard(page, "girl:\n  - looks: standing\n  - face: blue eyes")
