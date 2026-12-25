@@ -92,6 +92,11 @@ def auto_mark_of(value):
     return {f: value[f] for f in AUTO_FIELDS} if ok else None
 
 
+def renamed_mark_key(auto_marks, src, dst):
+    """単語のマークの設定のキー src を dst にする（どの段落も）"""
+    return [{**m, 'key': dst} if m is not None and m['key'] == src else m for m in auto_marks]
+
+
 def auto_marks_from_file(value):
     """保存データの単語のマークの設定（16 個。無い・足りない番号は設定なし。8 個だったときのものも読める）"""
     items = value if isinstance(value, list) else []
