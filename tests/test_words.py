@@ -2,7 +2,7 @@
 import pytest
 
 from words import (add_phrase, check_section_name, count_sentence_words, count_words, empty_shared, freeze,
-                   phrase_entries, remove_phrase, set_choice)
+                   merge_key, phrase_entries, remove_phrase, set_choice)
 
 
 def test_count_words_counts_each_section_key_and_phrase():
@@ -124,3 +124,27 @@ SHOTS = ["close-up", "portrait", "medium shot", "long shot"]
 ])
 def test_set_choice_treats_close_up_with_a_target_as_close_up(text, phrase, on, expected):
     assert set_choice(text, "view", phrase, SHOTS, on, targeted=["close-up"]) == expected
+
+
+# ---- 前のキーをまとめる（起動時に face を head へ） ----
+
+GIRL_KEYS = ["looks", "head", "clothes", "body"]
+
+
+@pytest.mark.parametrize("text, keys, expected", [
+    # face の行を、確定タグの並びの head の位置へ（ほかの行はそのまま）
+    ("looks: standing, smile\nface: eyes closed, open mouth\nclothes: long dress\nbody: long hair", GIRL_KEYS,
+     "looks: standing, smile\nhead: eyes closed, open mouth\nclothes: long dress\nbody: long hair"),
+    # head の行があれば、その後ろへ（もうある語句は重ねない）
+    ("looks: smile\nhead: red/long hair\nface: eyes closed, red/long hair", GIRL_KEYS, "looks: smile\nhead: red/long hair, eyes closed"),
+    # face の行がいくつあっても1つの head の行に。語句の無い face の行も消す
+    ("face: eyes closed\nlooks: smile\nface:\n  - face: open mouth", GIRL_KEYS, "looks: smile\nhead: eyes closed, open mouth"),
+    ("looks: smile\nface:", GIRL_KEYS, "looks: smile"),
+    # 確定タグに head の無い段落（guy など）も head へ（head の行があればそこ、無ければ末尾）
+    ("looks: standing\nface: smile\nbody: short hair", ["looks", "clothes", "body"], "looks: standing\nbody: short hair\nhead: smile"),
+    ("head: smile\nlooks: standing\nface: grin", ["looks", "clothes", "body"], "head: smile, grin\nlooks: standing"),
+    # face が無ければ変えない
+    ("looks: smile\nbody: long hair", GIRL_KEYS, "looks: smile\nbody: long hair"),
+])
+def test_merge_key_moves_every_phrase_of_the_old_key_into_the_new_one(text, keys, expected):
+    assert merge_key(text, "face", "head", keys) == expected

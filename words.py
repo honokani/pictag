@@ -20,6 +20,7 @@ RESERVED_SECTIONS = {'サムネイル', 'is_dead', 'mark', 'marks', 'edited_at'}
 DEFAULT_TEMPLATES = {'picture': ['place', 'characters', 'vibes', 'view', 'extra'], 'subject': ['looks', 'clothes', 'body'],
                      'girl': ['looks', 'head', 'clothes', 'body']}
 AUTO_KEYS = ['characters']  # 自動で作るキー（入力欄には出さない）
+RENAMED_KEY = ('face', 'head')  # 前のキー → 今のキー（girl の face を head にした）。起動時に、どの段落の前のキーも今のキーへまとめる
 
 WORD = re.compile(r'[^\s,.;:!?"()\[\]]+')  # 単語（girl's のアポストロフィは残す）
 
@@ -154,6 +155,19 @@ def rename_registered(shared, key, old, new):
     phrases = [{**p, 'phrase': rename(p['phrase'])} if p['key'] == key else p for p in shared['phrases']]
     groups = [{**g, 'phrases': [rename(p) for p in g['phrases']]} if g['key'] == key else g for g in shared['groups']]
     return {**shared, 'phrases': list({phrase_id(p): p for p in phrases}.values()), 'groups': normalize_groups(groups)}
+
+
+def rename_shared_key(shared, src, dst):
+    """共用辞書のキー src を dst にする（どの段落も）: 確定タグの並び（dst もあれば src を外す）、「src: 語句」（重なれば1つに）、
+    kind（同じキーで同じ印の kind は1つに）"""
+    def renamed(keys):
+        return list(dict.fromkeys(dst if k == src else k for k in keys))
+
+    phrases = [{**p, 'key': dst} if p['key'] == src else p for p in shared['phrases']]
+    groups = [{**g, 'key': dst} if g['key'] == src else g for g in shared['groups']]
+    return {**shared, 'templates': {name: renamed(keys) for name, keys in shared['templates'].items()},
+            'phrases': list({phrase_id(p): p for p in phrases}.values()),
+            'groups': normalize_groups(groups) if groups != shared['groups'] else shared['groups']}
 
 
 def move_registered(shared, belongs, src, dst, phrases):
@@ -333,6 +347,17 @@ def move_phrases(text, src, dst, phrases, keys):
     at = next((i for i, line in enumerate(rest) if parse_line(line)[0] == dst), len(rest))
     others = [line for line in rest if parse_line(line)[0] != dst]
     return '\n'.join([*others[:at], f'{dst}: {value}', *others[at:]])
+
+
+def merge_key(text, src, dst, keys):
+    """入力の src の行の語句を全部 dst の行へまとめる（置き方は move_phrases と同じ。語句の無い src の行も消す。src の行が無ければ
+    変えない）"""
+    lines = text.splitlines()
+    if not any(parse_line(line)[0] == src for line in lines):
+        return text
+    phrases = [p for line in lines for key, ps in [parse_line(line)] if key == src for p in ps]
+    moved = move_phrases(text, src, dst, phrases, keys)
+    return '\n'.join(line for line in moved.splitlines() if parse_line(line)[0] != src)
 
 
 def check_section_name(name):
