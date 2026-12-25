@@ -37,7 +37,7 @@ INSTRUCTIONS = ("You write training captions for an image generation model. Desc
                 "and how they interact). "
                 "Expressions, appearance and clothing belong to each character's section, never to action. "
                 "Within a character's section, looks is only for temporary states such as expression; "
-                "face, clothes and body are only for permanent features. "
+                "head, clothes and body are only for permanent features. "
                 "Match the vocabulary and level of detail of the example captions. Leave out sections and keys that do not "
                 "apply. Output only the caption.")
 # 指示文のあとに置く断り（何行かは、もう正しく書けているかもしれない）
@@ -65,13 +65,15 @@ EXTRA = ('picture', 'extra')
 KEY_NOTES = {EXTRA: ('(other notable things that place does not name, such as speech bubbles, text or objects; '
                      'nothing about the characters)')}
 # 人物の段落（pictureのほかで確定タグのある段落）のキーに添える、書くもの: looksは一時的なもの（表情）、
-# face・clothes・bodyは普遍的なもの（smileはlooks、hair tieはclothes、dark skinはbody）。looksにdark skinのような
+# head・clothes・bodyは普遍的なもの（smileはlooks、hair tieはclothes、dark skinはbody）。headはgirlだけで、顔と髪
+# （long hairなど。head tiltはaction、hatはclothes）を書く。headの無い段落（guyなど）では、髪はbodyに書く。looksにdark skinのような
 # 普遍的なものが入るので、キーごとに書く（指示文にも書く）。視線（guy is looking at viewer.）は姿勢と同じくactionの文に
 # 書くので、looksにもactionへと添える（looksに視線を書くと頼んでいたときは、何度頼んでもlooksに入った）
 CHARACTER_KEY_NOTES = {'looks': '(temporary states only, such as expression; gaze such as looking at viewer goes to action)',
-                       'face': '(permanent features of the face only; a smile goes to looks)',
+                       'head': ('(permanent features of the face and hair only, such as eye color and long hair; '
+                                'a smile goes to looks, a head tilt to action and a hat to clothes)'),
                        'clothes': '(what the character always wears, including accessories such as a hair tie)',
-                       'body': '(permanent features of the body, such as dark skin)'}
+                       'body': '(permanent features of the body, such as dark skin; also hair when the section has no head key)'}
 # 文の例は、プロジェクトの action の文で多い方の動詞の形に合わせる（形が分からない・同じ数なら進行形）
 SENTENCE_EXAMPLES = {PROGRESSIVE: '(e.g. girl is running.)', PRESENT: '(e.g. girl runs.)'}
 SENTENCE_EXAMPLE = SENTENCE_EXAMPLES[PROGRESSIVE]

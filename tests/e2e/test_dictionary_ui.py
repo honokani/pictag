@@ -192,6 +192,33 @@ def test_register_selected_rows_and_unregister_with_a_long_press(page, movies):
     expect(dict_row(page, "looks", "standing").locator(".num")).to_have_text("4（0）")  # 使っているので一覧に残る
 
 
+def test_reset_the_shared_dictionary_with_a_long_press(page, movies, tool, base_dir):
+    # 辞書を初期化（帯の右端。1秒長押し）: 共用辞書を既定に戻す（入力はそのまま。前の共用辞書は shared.json.bak）。girl の並びが
+    # face だったころの共用辞書も、既定の並び（head）に戻り、表の空の欄にも出る
+    assert movies.post("/register_entries", {"phrases": [{"key": "looks", "phrase": "standing"}], "words": []})["success"]
+    tool.shared = {**tool.shared, "templates": {**tool.shared["templates"], "girl": ["looks", "face", "clothes", "body"]}}
+    tool.save_shared()
+    open_movies(page)
+    expect(cell(page, "titanic.png").locator(".ln.empty")).to_have_text(["face:", "body:"])
+    show_dictionary(page)
+    page.fill("#dictFilter", "stand")
+    expect(dict_row(page, "looks", "standing").locator(".shared-mark")).to_be_visible()
+
+    reset = page.locator("#dictInitButton")
+    expect(reset).to_have_text("辞書を初期化")
+    reset.click()  # 短く押しただけでは消えない
+    expect(page.locator("#status")).to_have_text("1秒長押しすると、共用辞書を初期化します（入力はそのまま）")
+    expect(dict_row(page, "looks", "standing").locator(".shared-mark")).to_be_visible()
+    hold(page, reset)
+    expect(page.locator("#status")).to_have_text(
+        "共用辞書を初期化しました（入力はそのまま。前の共用辞書は shared.json.bak に控えました）")
+    expect(dict_row(page, "looks", "standing").locator(".shared-mark")).to_have_count(0)
+    expect(dict_row(page, "looks", "standing")).to_have_count(1)  # 使っているので一覧に残る
+    assert (base_dir / "data_work" / "shared.json.bak").exists()
+    show_images(page)
+    expect(cell(page, "titanic.png").locator(".ln.empty")).to_have_text(["body:"])
+
+
 def test_add_a_new_phrase_by_hand(page, movies):
     open_movies(page)
     show_dictionary(page)
@@ -321,15 +348,13 @@ def test_group_hides_mates_from_suggestions_and_marks_conflicts(page, movies):
     expect(page.locator("#gridBody .ln.conflict")).to_have_count(1)
 
 
-def test_face_rows_come_right_after_looks_rows(page, movies):
-    # 確定タグのキーの並び（picture → 人物）。girl だけにある face は、girl の組の並びどおり looks の次
-    movies.write(movies.row_index("titanic.png"), "looks: standing\nface: eyes closed, smile\nclothes: long dress, cardigan")
-    movies.save()
+def test_head_rows_come_right_after_looks_rows(page, movies):
+    # 確定タグのキーの並び（picture → 人物）。girl だけにある head は、girl の組の並びどおり looks の次
     open_movies(page)
     show_dictionary(page)
-    expect(dict_row(page, "face", "smile")).to_have_count(1)
+    expect(dict_row(page, "head", "red/long hair")).to_have_count(1)
     keys = page.locator("#dictBody tr").evaluate_all("rows => [...new Set(rows.map(r => r.dataset.key))]")
-    assert keys.index("face") == keys.index("looks") + 1 and keys.index("clothes") == keys.index("face") + 1
+    assert keys.index("head") == keys.index("looks") + 1 and keys.index("clothes") == keys.index("head") + 1
 
 
 def test_naming_a_kind_with_a_suffix_takes_in_phrases_that_end_with_it(page, movies):
@@ -889,11 +914,11 @@ def test_move_phrases_of_a_section_to_another_key(page, movies):
     phrase.press_sequentially("smi")
     expect(page.locator("#suggestions:visible li.active")).to_contain_text("smile")
     phrase.press("Enter")
-    page.select_option("#moveTo", "body")
+    page.select_option("#moveTo", "head")
     page.click("#moveForm button")
-    expect(page.locator("#status")).to_have_text("girl の looks の smile を body に移しました（開いているプロジェクトの 2 行。保存はまだです）")
+    expect(page.locator("#status")).to_have_text("girl の looks の smile を head に移しました（開いているプロジェクトの 2 行。保存はまだです）")
     expect(line_of(page, "roman_holiday.png", "looks")).to_have_text("looks: sitting")
-    expect(line_of(page, "roman_holiday.png", "body")).to_have_text("body: black/short hair, smile")
+    expect(line_of(page, "roman_holiday.png", "head")).to_have_text("head: black/short hair, smile")
     expect(line_of(page, "titanic.png", "looks")).to_have_text("looks: standing, eyes closed")
     expect(line_of(page, "roman_holiday.png", "looks", "guy")).to_have_text("looks: sitting")  # ほかの段落は変えない
     expect(page.locator("#saveButton")).to_have_text("保存 *")
@@ -910,11 +935,11 @@ def test_move_phrases_also_rewrites_other_projects_and_says_so(page, movies, tmp
     page.select_option("#moveSection", "girl")
     page.select_option("#moveFrom", "looks")
     page.locator("#movePhrase").fill("eyes closed")
-    page.select_option("#moveTo", "face")
+    page.select_option("#moveTo", "head")
     page.click("#moveForm button")
-    expect(page.locator("#status")).to_have_text("girl の looks の eyes closed を face に移しました"
+    expect(page.locator("#status")).to_have_text("girl の looks の eyes closed を head に移しました"
                                                  "（開いているプロジェクトの 1 行。保存はまだです。ほかの 1 プロジェクトの 1 行は書き換えて保存しました）")
-    expect(line_of(page, "titanic.png", "face")).to_have_text("face: eyes closed")
+    expect(line_of(page, "titanic.png", "head")).to_have_text("head: red/long hair, eyes closed")
 
 
 def test_replace_phrases_of_a_section_when_moving_to_the_same_key(page, movies):

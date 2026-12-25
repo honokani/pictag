@@ -117,7 +117,7 @@ def test_rename_a_phrase_that_is_only_used_in_the_project(api, tmp_path):
     load_scenes(api, movies(tmp_path), ["titanic.png"])
     res = api.post("/rename_entry", {"key": "clothes", "old": "cardigan", "new": "shawl", "in_project": True})
     assert res["success"] and res["changed"] == 1, res
-    assert girl_texts(api)["titanic.png"] == "looks: standing, eyes closed, smile\nclothes: long dress, shawl\nbody: red/long hair"
+    assert girl_texts(api)["titanic.png"] == "looks: standing, eyes closed, smile\nhead: red/long hair\nclothes: long dress, shawl"
     assert entry(api, "clothes", "shawl") == {"girl": (1, False)}
 
 
@@ -179,7 +179,7 @@ def test_move_phrases_also_rewrites_other_saved_projects_and_keeps_their_previou
 
     res = api.post("/move_phrases", {"section": "girl", "from_key": "looks", "to_key": "face", "phrases": ["eyes closed"]})
     assert res["success"] and (res["changed"], res["other_rows"], res["other_projects"]) == (1, 1, 1), res
-    moved = "looks: standing, smile\nface: eyes closed\nclothes: long dress, cardigan\nbody: red/long hair"
+    moved = "looks: standing, smile\nhead: red/long hair\nclothes: long dress, cardigan\nface: eyes closed"
     assert girl_texts(api)["titanic.png"] == moved
     assert saved_girl(base_dir, "first", "titanic.png") == moved
     assert "  - face: eyes closed\n" in (out / "first" / "captions" / "titanic.caption").read_text(encoding="utf-8")
@@ -196,7 +196,8 @@ def test_move_phrases_works_when_only_another_project_has_them(api, tmp_path, ba
     load_scenes(api, tmp_path / "imgs" / "open", ["roman_holiday.png"])
     res = api.post("/move_phrases", {"section": "girl", "from_key": "looks", "to_key": "face", "phrases": ["eyes closed"]})
     assert res["success"] and (res["changed"], res["other_rows"], res["other_projects"]) == (0, 1, 1), res
-    assert saved_girl(base_dir, "first", "titanic.png").startswith("looks: standing, smile\nface: eyes closed\n")
+    assert saved_girl(base_dir, "first", "titanic.png") == (
+        "looks: standing, smile\nhead: red/long hair\nclothes: long dress, cardigan\nface: eyes closed")
 
 
 # ---- キーの中で置き換える（キーを移すで、移す先が移す元と同じキー） ----
@@ -344,14 +345,14 @@ def test_group_with_a_suffix_takes_in_phrases_that_end_with_it(api, tmp_path):
 def test_a_kind_can_have_one_phrase_and_need_not_be_exclusive(api, tmp_path):
     # kind は語句1つでも付与できる。排他制限でない kind の仲間がある行にも、一括入力で足す。あとから排他制限にもできる
     rows = load_scenes(api, movies(tmp_path), COUPLES)
-    res = api.post("/group_phrases", {"key": "body", "phrases": ["red/long hair"], "name": "hair", "affix": "suffix", "exclusive": False})
+    res = api.post("/group_phrases", {"key": "head", "phrases": ["red/long hair"], "name": "hair", "affix": "suffix", "exclusive": False})
     assert res["success"], res
-    res = api.bulk_add(list(rows.values()), "body: wavy hair")
+    res = api.bulk_add(list(rows.values()), "head: wavy hair")
     assert res["success"] and res["skipped"] == 0, res
-    res = api.post("/name_group", {"key": "body", "phrase": "wavy hair", "name": "hair", "affix": "suffix", "exclusive": True})
+    res = api.post("/name_group", {"key": "head", "phrase": "wavy hair", "name": "hair", "affix": "suffix", "exclusive": True})
     assert res["success"], res
-    assert api.dictionary()["groups"] == [{"key": "body", "phrases": ["red/long hair"], "name": "hair", "affix": "suffix"}]
-    res = api.post("/group_phrases", {"key": "body", "phrases": ["red/long hair"], "exclusive": "yes"})
+    assert api.dictionary()["groups"] == [{"key": "head", "phrases": ["red/long hair"], "name": "hair", "affix": "suffix"}]
+    res = api.post("/group_phrases", {"key": "head", "phrases": ["red/long hair"], "exclusive": "yes"})
     assert not res["success"] and res["message"], res
 
 
@@ -411,7 +412,7 @@ def test_delete_group_removes_a_kind_by_its_key_and_label_and_keeps_its_phrases(
     # kind を消す（キー・名前・前後の決まりで決める）。語句は辞書と入力にそのまま。無い kind なら断る
     load_scenes(api, movies(tmp_path), COUPLES)
     assert api.post("/group_phrases", {"key": "looks", "phrases": ["standing", "sitting"], "name": "posture", "affix": ""})["success"]
-    assert api.post("/group_phrases", {"key": "body", "phrases": ["red/long hair"], "name": "hiar", "affix": "suffix"})["success"]
+    assert api.post("/group_phrases", {"key": "head", "phrases": ["red/long hair"], "name": "hiar", "affix": "suffix"})["success"]
     res = api.post("/delete_group", {"key": "looks", "name": "posture", "affix": ""})
     assert res["success"], res
     assert [g["name"] for g in api.dictionary()["groups"]] == ["hiar"]
@@ -427,7 +428,7 @@ def test_orphan_kinds_are_removed_at_startup(api, base_dir, tmp_path):
     api.save()
     path = base_dir / "data_work" / "shared.json"
     kept = [{"key": "looks", "phrases": ["standing"], "name": "posture"},  # 保存済みのプロジェクトで使っている
-            {"key": "body", "phrases": [], "name": " hair", "affix": "suffix"},  # 決まりに合う語句（red/long hair など）を使っている
+            {"key": "body", "phrases": [], "name": " hair", "affix": "suffix"},  # 決まりに合う語句（blonde/short hair など）を使っている
             {"key": "place", "phrases": ["ship deck"], "name": "ship"}]  # 共用辞書に入っている
     orphans = [{"key": "body", "phrases": [], "name": "hiar", "affix": "suffix"},  # 決まりに合う語句が無い
                {"key": "looks", "phrases": ["kneeling"], "name": "pose"}]  # どこにも無い語句だけ
@@ -440,14 +441,51 @@ def test_orphan_kinds_are_removed_at_startup(api, base_dir, tmp_path):
 
 
 def test_shared_file_without_the_girl_template_gets_it_and_keeps_its_own(base_dir):
-    # girl の組（face）ができる前の共用辞書: ファイルに無い組は既定から補い、ファイルにある組はそのまま
+    # girl の組ができる前の共用辞書: ファイルに無い組は既定から補い、ファイルにある組はそのまま
     (base_dir / "data_work").mkdir()
     (base_dir / "data_work" / "shared.json").write_text(json.dumps(
         {"templates": {"picture": ["place", "view"], "subject": ["looks", "clothes", "body"]}, "phrases": [], "words": []}),
         encoding="utf-8")
     fresh = pictag.CaptionTool(base_dir=base_dir)
     assert fresh.shared["templates"] == {"picture": ["place", "view"], "subject": ["looks", "clothes", "body"],
-                                         "girl": ["looks", "face", "clothes", "body"]}
+                                         "girl": ["looks", "head", "clothes", "body"]}
+
+
+# ---- 初期化（辞書画面の「辞書を初期化」） ----
+
+DEFAULTS = {"picture": ["place", "characters", "vibes", "view", "extra"], "subject": ["looks", "clothes", "body"],
+            "girl": ["looks", "head", "clothes", "body"]}
+
+
+def test_reset_shared_returns_it_to_the_defaults_and_keeps_the_old_one_as_bak(api, tool, tmp_path, base_dir):
+    # 共用辞書（登録した語句・単語・kind・確定タグの並び）を既定に戻し、前の共用辞書は shared.json.bak に控える。入力はそのまま
+    # なので、使っている語句は辞書に残る（共用辞書には無い）。girl の並びが face だったころの共用辞書も、既定の並び（head）に戻る
+    load_scenes(api, movies(tmp_path), COUPLES)
+    assert api.post("/register_entries", {"phrases": [{"key": "looks", "phrase": "standing"}], "words": ["girl"]})["success"]
+    assert api.post("/group_phrases", {"key": "looks", "phrases": ["standing", "sitting"], "name": "posture", "affix": ""})["success"]
+    tool.shared = {**tool.shared, "templates": {**tool.shared["templates"], "girl": ["looks", "face", "clothes", "body"]}}
+    tool.save_shared()
+    old, texts = (base_dir / "data_work" / "shared.json").read_bytes(), girl_texts(api)
+    res = api.post("/reset_shared", {})
+    assert res["success"], res
+    assert res["message"] == "共用辞書を初期化しました（入力はそのまま。前の共用辞書は shared.json.bak に控えました）"
+    assert shared_of(base_dir) == {"templates": DEFAULTS, "phrases": [], "words": [], "groups": []}
+    assert (base_dir / "data_work" / "shared.json.bak").read_bytes() == old
+    assert res["dictionary"]["templates"] == DEFAULTS and res["dictionary"]["groups"] == []
+    assert entry(api, "looks", "standing") == {"girl": (2, False), "guy": (2, False)}
+    assert girl_texts(api) == texts
+
+
+def test_reset_shared_without_a_shared_file_keeps_the_older_bak(api, base_dir):
+    # 共用辞書のファイルがまだ無ければ控えない（前からある控えは、そのまま）。プロジェクトを開く前でもできる
+    work = base_dir / "data_work"
+    work.mkdir(exist_ok=True)
+    (work / "shared.json.bak").write_text("older", encoding="utf-8")
+    res = api.post("/reset_shared", {})
+    assert res["success"], res
+    assert res["message"] == "共用辞書を初期化しました（入力はそのまま）"
+    assert (work / "shared.json.bak").read_text(encoding="utf-8") == "older"
+    assert shared_of(base_dir) == {"templates": DEFAULTS, "phrases": [], "words": [], "groups": []}
 
 
 # ---- 場面がそのままキャプションになる ----
@@ -464,8 +502,8 @@ TITANIC_CAPTION = "\n".join([
     "",
     "girl:",
     "  - looks: standing, eyes closed, smile",
+    "  - head: red/long hair",
     "  - clothes: long dress, cardigan",
-    "  - body: red/long hair",
     "",
     "guy:",
     "  - looks: standing",

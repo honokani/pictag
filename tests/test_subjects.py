@@ -10,7 +10,7 @@ def test_base_name(section, expected):
     assert base_name(section) == expected
 
 
-TEMPLATES = {"picture": ["place", "view"], "subject": ["looks", "clothes", "body"], "girl": ["looks", "face", "clothes", "body"]}
+TEMPLATES = {"picture": ["place", "view"], "subject": ["looks", "clothes", "body"], "girl": ["looks", "head", "clothes", "body"]}
 
 
 @pytest.mark.parametrize("section, expected", [
