@@ -462,6 +462,24 @@ class CaptionTool:
         self.data_work_dir.mkdir(parents=True, exist_ok=True)
         write_json(self.data_work_dir / SHARED_FILE, self.shared)
 
+    def reset_shared(self):
+        """辞書を初期化: 共用辞書（登録した語句・単語・kind・確定タグの並び）を既定に戻す（入力はそのまま）。前の共用辞書は
+        shared.json.bak に控える（ファイルが無ければ控えず、前からある控えもそのまま）。控えたかを返す（失敗は None）"""
+        self.last_error = ''
+        path, fresh = self.data_work_dir / SHARED_FILE, empty_shared()
+        try:
+            backed_up = path.exists()
+            if backed_up:
+                shutil.copy2(path, path.with_name(f'{SHARED_FILE}.bak'))
+            self.data_work_dir.mkdir(parents=True, exist_ok=True)
+            write_json(path, fresh)
+        except OSError as e:
+            self.fail(f'共用辞書を初期化できません: {e}')
+            return None
+        self.shared = fresh
+        logger.info(f"Reset shared dictionary (backup: {backed_up})")
+        return backed_up
+
     def update_shared(self, change):
         """共用辞書を change で作り直して保存する（検証の ValueError は失敗理由を残して False）"""
         self.last_error = ''
@@ -1635,6 +1653,13 @@ def unregister_entries():
     data = request.get_json() or {}
     success = caption_tool.unregister_entries(data.get('phrases', []), data.get('words', []))
     return dictionary_result(success, '共用辞書から消しました')
+
+@app.route('/reset_shared', methods=['POST'])
+def reset_shared():
+    """辞書を初期化（辞書画面の帯の右端。1秒長押し）: 共用辞書を既定に戻す（入力はそのまま。前の共用辞書は shared.json.bak）"""
+    backed_up = caption_tool.reset_shared()
+    kept = '。前の共用辞書は shared.json.bak に控えました' if backed_up else ''
+    return dictionary_result(backed_up is not None, f'共用辞書を初期化しました（入力はそのまま{kept}）')
 
 @app.route('/rename_entry', methods=['POST'])
 def rename_entry():

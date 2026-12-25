@@ -10,21 +10,21 @@ SCENES = {
     "titanic.png": {
         "picture": "place: ship bow, open ocean, sunset\nvibes: romantic, windy\nview: from side, third-person POV",
         "action": "girl spread arms, guy hold girl's waist from behind",
-        "girl": "looks: standing, eyes closed, smile\nclothes: long dress, cardigan\nbody: red/long hair",
+        "girl": "looks: standing, eyes closed, smile\nhead: red/long hair\nclothes: long dress, cardigan",
         "guy": "looks: standing\nclothes: white shirt, suspenders\nbody: blonde/short hair",
     },
     # ローマの休日: スクーターでローマの街を走る
     "roman_holiday.png": {
         "picture": "place: Rome street, old stone buildings, sunny day\nvibes: carefree, cheerful\nview: from front, third-person POV",
         "action": "girl ride scooter, guy sit behind girl",
-        "girl": "looks: sitting, smile\nclothes: white blouse, long skirt, neckerchief\nbody: black/short hair",
+        "girl": "looks: sitting, smile\nhead: black/short hair\nclothes: white blouse, long skirt, neckerchief",
         "guy": "looks: sitting\nclothes: suit, tie\nbody: black/short hair",
     },
     # ラ・ラ・ランド: 夕暮れの丘でダンス（tap dance は、進行形に直すと are tapping dance になるので dance）
     "lalaland.png": {
         "picture": "place: hilltop, city lights, dusk\nvibes: romantic, dreamy\nview: from side, third-person POV",
         "action": "girl and guy dance, guy hold girl's hand",
-        "girl": "looks: standing, dancing\nclothes: yellow dress\nbody: brown/long hair",
+        "girl": "looks: standing, dancing\nhead: brown/long hair\nclothes: yellow dress",
         "guy": "looks: standing, dancing\nclothes: white shirt, tie, dark pants\nbody: black/short hair",
     },
     # 雨に唄えば: 雨の街灯にぶら下がる
@@ -37,13 +37,13 @@ SCENES = {
     "tiffany.png": {
         "picture": "place: city street, jewelry store window, early morning\nvibes: elegant, quiet\nview: from behind, third-person POV",
         "action": "girl look at shop window, girl eat pastry",
-        "girl": "looks: standing\nclothes: black dress, pearl necklace, sunglasses, long gloves\nbody: updo hair",
+        "girl": "looks: standing\nhead: updo hair\nclothes: black dress, pearl necklace, sunglasses, long gloves",
     },
     # 魔女の宅急便: ほうきで海辺の町の空を飛ぶ
     "kiki.png": {
         "picture": "place: sky above seaside town, red roofs\nvibes: adventurous, breezy\nview: from side, third-person POV",
         "action": "girl fly on broom, cat ride broom behind girl",
-        "girl": "looks: sitting, holding broom\nclothes: dark blue dress, red hair ribbon\nbody: brown/short hair",
+        "girl": "looks: sitting, holding broom\nhead: brown/short hair\nclothes: dark blue dress, red hair ribbon",
         "cat": "looks: sitting\nbody: black fur, big eyes",
     },
     # わんわん物語: 裏路地で1本のスパゲッティを食べる
@@ -57,8 +57,8 @@ SCENES = {
     "shining.png": {
         "picture": "place: hotel hallway, patterned carpet\nvibes: eerie, symmetrical\nview: from front, third-person POV",
         "action": "girl A and girl B stand side by side",
-        "girl A": "looks: standing, staring\nclothes: light blue dress, white socks\nbody: brown/short hair",
-        "girl B": "looks: standing, staring\nclothes: light blue dress, white socks\nbody: brown/short hair",
+        "girl A": "looks: standing, staring\nhead: brown/short hair\nclothes: light blue dress, white socks",
+        "girl B": "looks: standing, staring\nhead: brown/short hair\nclothes: light blue dress, white socks",
     },
     # E.T.: 満月を横切る自転車
     "et_moon.png": {
@@ -71,7 +71,7 @@ SCENES = {
     "totoro.png": {
         "picture": "place: rural bus stop, night, rain\nvibes: quiet, mysterious\nview: from front, third-person POV",
         "action": "girl hold umbrella, creature stand next to girl",
-        "girl": "looks: standing\nclothes: skirt, rain boots\nbody: short hair",
+        "girl": "looks: standing\nhead: short hair\nclothes: skirt, rain boots",
         "creature": "looks: standing\nbody: gray fur, round belly, big ears",
     },
 }

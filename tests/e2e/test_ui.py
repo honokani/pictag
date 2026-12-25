@@ -126,7 +126,7 @@ def test_load_shows_rows_sections_and_template_keys(page, imgs):
 
     # 確定タグのキーは空の欄にも薄く出る（action は確定タグなし）
     expect(cell(page, "a.png", "picture").locator(".ln.empty")).to_have_text(["place:", "characters:", "vibes:", "view:", "extra:"])
-    expect(cell(page, "a.png").locator(".ln.empty")).to_have_text(["looks:", "face:", "clothes:", "body:"])  # face は girl だけ
+    expect(cell(page, "a.png").locator(".ln.empty")).to_have_text(["looks:", "head:", "clothes:", "body:"])  # head は girl だけ
     expect(cell(page, "a.png", "guy").locator(".ln.empty")).to_have_text(["looks:", "clothes:", "body:"])
     expect(cell(page, "a.png", "action").locator(".ln")).to_have_count(0)
 
@@ -142,7 +142,7 @@ def test_editor_puts_each_template_key_in_its_own_field_under_its_name(page, img
     load_dir(page, imgs)
     write(page, "a.png", "body: long hair\ngirl is smiling")
     open_editor(page, "a.png")
-    expect(cell(page, "a.png").locator(".field-key")).to_have_text(["looks:", "face:", "clothes:", "body:", "その他:"])
+    expect(cell(page, "a.png").locator(".field-key")).to_have_text(["looks:", "head:", "clothes:", "body:", "その他:"])
     expect(field(page, "a.png", "body")).to_have_value("long hair")  # キーの後ろの値だけ
     expect(field(page, "a.png", "")).to_have_value("girl is smiling")  # キーの無い文などは「その他」
     expect(field(page, "a.png", "looks")).to_be_focused()  # 最初の値の無いキー
@@ -151,7 +151,7 @@ def test_editor_puts_each_template_key_in_its_own_field_under_its_name(page, img
     field(page, "a.png", "looks").evaluate("el => el.blur()")
     text = "looks: standing\nbody: long hair\ngirl is smiling"
     expect(filled(page, "a.png")).to_have_text(text.split("\n"))
-    expect(cell(page, "a.png").locator(".ln.empty")).to_have_text(["face:", "clothes:"])
+    expect(cell(page, "a.png").locator(".ln.empty")).to_have_text(["head:", "clothes:"])
     expect(tokens_of(page, "a.png")).to_have_text(f"{count(caption_of(text))} / 507")
     # 値の無いキーは保存しない
     assert tool.df.set_index("サムネイル").loc["a.png", "girl"] == text
@@ -196,7 +196,7 @@ def test_cell_shows_values_under_their_key_like_the_editor(page, imgs):
     expect(looks.locator(".val")).to_have_text("standing")
     key, value = looks.locator(".key").bounding_box(), looks.locator(".val").bounding_box()
     assert value["y"] >= key["y"] + key["height"] - 0.5  # 値はキーの名前の次の行
-    expect(cell(page, "a.png").locator(".ln.empty")).to_have_text(["face:", "clothes:"])
+    expect(cell(page, "a.png").locator(".ln.empty")).to_have_text(["head:", "clothes:"])
     expect(cell(page, "a.png").locator(".ln.empty .val")).to_have_count(0)
     expect(cell(page, "a.png").locator(".others")).to_have_text("その他:")
 
@@ -439,23 +439,23 @@ def test_a_click_right_after_a_word_chosen_by_double_click_adds_the_candidate_af
     # 語（smile）をダブルクリックすると語が選ばれて全部の候補が出て、選ぶと置き換える。そのあと語のすぐ右をクリックすると、選んだ範囲は
     # 外れてカーソルは語のすぐ右。ここで候補を選ぶと、置き換えずに後ろに足す（smile, wink）
     load_dir(page, imgs)
-    write(page, "b.png", "face: wink")
+    write(page, "b.png", "head: wink")
     wait_for_phrase(page, "wink")
     open_editor(page, "a.png")
-    face = field(page, "a.png", "face")
-    face.fill("smile")
-    face.dblclick(position={"x": 12, "y": 10})
+    head = field(page, "a.png", "head")
+    head.fill("smile")
+    head.dblclick(position={"x": 12, "y": 10})
     expect(page.locator("#suggestions:visible li", has_text="wink")).to_be_visible()
-    assert face.evaluate("el => [el.selectionStart, el.selectionEnd]") == [0, 5]
-    end_x = face.evaluate("""el => { const s = getComputedStyle(el), c = document.createElement('canvas').getContext('2d');
+    assert head.evaluate("el => [el.selectionStart, el.selectionEnd]") == [0, 5]
+    end_x = head.evaluate("""el => { const s = getComputedStyle(el), c = document.createElement('canvas').getContext('2d');
         c.font = s.font; return parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth) + c.measureText(el.value).width; }""")
-    face.click(position={"x": end_x + 1, "y": 10})  # 選んだ範囲は、クリックの後で外れる
+    head.click(position={"x": end_x + 1, "y": 10})  # 選んだ範囲は、クリックの後で外れる
     page.wait_for_function("() => state.suggest && state.suggest.ctx.queryStart === 5")  # 外れた後のカーソルの位置で出し直す
-    assert face.evaluate("el => [el.selectionStart, el.selectionEnd]") == [5, 5]
+    assert head.evaluate("el => [el.selectionStart, el.selectionEnd]") == [5, 5]
     page.locator("#suggestions:visible li", has_text="wink").click()
-    assert face.input_value() == "smile, wink, "
+    assert head.input_value() == "smile, wink, "
     page.evaluate("document.activeElement.blur()")
-    expect(filled(page, "a.png")).to_have_text(["face: smile, wink"])
+    expect(filled(page, "a.png")).to_have_text(["head: smile, wink"])
 
 
 def test_choosing_a_candidate_replaces_the_selected_text(page, imgs):
@@ -913,7 +913,7 @@ def test_leaving_the_editor_merges_a_repeated_key(page, imgs):
     editor.fill("looks: looks :\nclothes:clothes: clothes : skirt\nbody: body: long hair")
     editor.evaluate("el => el.blur()")
     expect(filled(page, "a.png")).to_have_text(["clothes: skirt", "body: long hair"])
-    expect(cell(page, "a.png").locator(".ln.empty")).to_have_text(["looks:", "face:"])
+    expect(cell(page, "a.png").locator(".ln.empty")).to_have_text(["looks:", "head:"])
 
 
 def test_leaving_action_ends_sentences_with_periods(page, imgs):
@@ -1009,7 +1009,7 @@ def test_editor_shows_space_and_newline_marks_that_are_not_text(page, imgs):
     write(page, "a.png", "body: long hair")
     editor = open_editor(page, "a.png")
     marks = cell(page, "a.png").locator(".ws-marks")
-    expect(marks).to_have_count(5)  # 欄ごとに重ねる（girl は looks・face・clothes・body・その他）
+    expect(marks).to_have_count(5)  # 欄ごとに重ねる（girl は looks・head・clothes・body・その他）
     expect(marks.locator(".sp")).to_have_count(1)  # 開いたときから出す
     editor.fill("girl  is\nsmiling")
     expect(marks.locator(".sp")).to_have_count(3)
@@ -1370,14 +1370,14 @@ def test_leaving_the_editor_puts_lines_after_a_bare_key_on_its_line(page, imgs):
         ["mirror: face reflects on mirror. ball reflects on mirror.", "lamp: bright", "curtain: red, long"])
 
 
-def test_girl_a_and_b_have_face_after_looks_and_guy_does_not(page, imgs):
-    # face（顔の細部）は girl だけ（A, B の付いた girl も）。ほかの段落は looks / clothes / body
+def test_girl_a_and_b_have_head_after_looks_and_guy_does_not(page, imgs):
+    # head（顔と髪）は girl だけ（A, B の付いた girl も）。ほかの段落は looks / clothes / body
     load_dir(page, imgs)
     page.fill("#sectionName", "girl")
     page.click("#sectionForm button")
     expect(page.locator("#gridHead .section-name")).to_have_count(5)
     for section in ["girl A", "girl B"]:
-        expect(cell(page, "a.png", section).locator(".ln.empty")).to_have_text(["looks:", "face:", "clothes:", "body:"])
+        expect(cell(page, "a.png", section).locator(".ln.empty")).to_have_text(["looks:", "head:", "clothes:", "body:"])
     expect(cell(page, "a.png", "guy").locator(".ln.empty")).to_have_text(["looks:", "clothes:", "body:"])
 
 
@@ -1698,7 +1698,7 @@ def test_bulk_keys_follow_the_section(page, imgs):
     page.select_option("#bulkSection", "picture")
     assert option_values(page, "#bulkKey") == ["place", "vibes", "view", "extra", ""]
     page.select_option("#bulkSection", "girl")
-    assert option_values(page, "#bulkKey") == ["looks", "face", "clothes", "body", ""]
+    assert option_values(page, "#bulkKey") == ["looks", "head", "clothes", "body", ""]
     page.select_option("#bulkSection", "guy")
     assert option_values(page, "#bulkKey") == ["looks", "clothes", "body", ""]
     page.select_option("#bulkSection", "action")
