@@ -324,8 +324,9 @@ function jumpToImage(index) {
     showRowBelowHead(index, 0);
 }
 
-// kind の仲間の語句: 一覧の語句と、前後の決まりに合う辞書の語句（同じキー）
-const kindMembers = g => [...new Set([...g.phrases, ...state.phrases.filter(p => p.key === g.key && followsRule(g, p.phrase)).map(p => p.phrase)])];
+// kind の仲間の語句: 一覧の語句と、前後の決まりに合う辞書の語句（同じキー。ほかの kind の一覧に入れた語句は除く）
+const kindMembers = g => [...new Set([...g.phrases,
+    ...state.phrases.filter(p => p.key === g.key && followsRule(g, p.phrase) && inGroup(g, p.key, p.phrase)).map(p => p.phrase)])];
 
 // 右下: 全部の kind の表（キー・名称（印）・排他制限・改名と消す・タグ（仲間の語句））。行を押すとその kind の印で、タグを押すと
 // そのタグで、左上を検索する。消すは1秒長押し。kind が無いときだけ説明を出す
@@ -389,8 +390,12 @@ async function groupSelected() {
     if (!rows.length) return setStatus('kind を付与する語句を選んでください', 'error');
     if (rows.some(r => r.kind !== 'phrase' || !r.key)) return setStatus('kind を付与できるのは、キーのある語句だけです', 'error');
     if (new Set(rows.map(r => r.key)).size > 1) return setStatus('kind を付与する語句は、同じキーのものを選んでください', 'error');
-    // 今ある kind に足すときは聞かない（その kind のまま）。新しく付与するときは窓で名前・前後の決まり・排他制限を聞く（やめたら付与しない）
-    const naming = rows.some(r => groupIndex(r.key, r.text) >= 0) ? {} : await askGroupName();
+    // 今ある kind に足すときは聞かない（その kind のまま）。新しく付与するときは窓で名前・前後の決まり・排他制限を聞く（やめたら付与しない）。
+    // 前後の決まりで入っているだけの語句（一覧に入れていても、その kind の決まりに合う語句）は、まだ付与していないものとして窓を出す
+    // （名前を付けると、その kind の一覧に移り、決まりの kind の仲間でなくなる。今ある kind に足すなら、名前の候補から選ぶ）。
+    // 付与した語句（サーバーの assigned と同じ）と一緒に選んだときは、窓を出さずにその kind に足す（ほかの語句もその kind に移る）
+    const assigned = r => { const g = groupOf(r.key, r.text); return Boolean(g) && g.phrases.includes(r.text) && !followsRule(g, r.text); };
+    const naming = rows.some(assigned) ? {} : await askGroupName();
     if (!naming) return setStatus('kind の付与をやめました', 'ok');
     if ('name' in naming && !named(naming)) return setStatus('kind の名前を入れてください', 'error');  // 新しい kind には名前が要る
     await changeDictionary('/group_phrases', {key: rows[0].key, phrases: rows.map(r => r.text), ...naming},
