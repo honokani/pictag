@@ -1,6 +1,6 @@
 """テスト用の入力: 映画の有名なシーン（pictag の入力の形。書き出すと Krea 2 のキャプションになる）
 
-SCENES: {画像名: {段落: 入力}}（本体の public_samples.py。qwen 版で見本が足りないときにも使う）
+SCENES: {画像名: {段落: 入力}}（本体の public_samples.py。下書きで見本が足りないときにも使う）
 """
 from collections import Counter
 
