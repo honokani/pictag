@@ -22,8 +22,8 @@ SUBJECT = ["looks", "clothes", "body"]
 EXTRA_LINE = ("  - extra: (other notable things that place does not name, such as speech bubbles, text or objects; "
               "nothing about the characters)")
 ELSE_LINE = "  - (only main characters that are not people, such as an animal or a monster; e.g. dog: brown fur, sitting)"
-# ひな形の人物の段落のキーに添える、書くもの（looksは一時的なもの、face・clothes・bodyは普遍的なもの）
-LOOKS_LINE = "  - looks: (temporary states only, such as expression and gaze)"
+# ひな形の人物の段落のキーに添える、書くもの（looksは一時的なもの（視線はactionへ）、face・clothes・bodyは普遍的なもの）
+LOOKS_LINE = "  - looks: (temporary states only, such as expression; gaze such as looking at viewer goes to action)"
 FACE_LINE = "  - face: (permanent features of the face only; a smile goes to looks)"
 CLOTHES_LINE = "  - clothes: (what the character always wears, including accessories such as a hair tie)"
 BODY_LINE = "  - body: (permanent features of the body, such as dark skin)"
@@ -63,8 +63,9 @@ def test_skeleton_tells_what_goes_in_extra_and_else():
 
 
 def test_skeleton_tells_temporary_looks_and_permanent_face_clothes_body():
-    # 人物の段落（girl・girl A・guy…）のキーに書くものを添える: looksは一時的なもの（表情・視線）、face・clothes・bodyは
-    # 普遍的なもの（smileはlooks、hair tieはclothes、dark skinはbody）。人物でない段落（picture）のキーには添えない
+    # 人物の段落（girl・girl A・guy…）のキーに書くものを添える: looksは一時的なもの（表情。looking at viewerのような視線は
+    # actionへ）、face・clothes・bodyは普遍的なもの（smileはlooks、hair tieはclothes、dark skinはbody）。人物でない段落
+    # （picture）のキーには添えない
     assert skeleton([("girl A", ["looks", "face", "clothes", "body"]), ("guy", SUBJECT), ("picture", ["place"])]) == (
         f"girl A:\n{LOOKS_LINE}\n{FACE_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}\n\n"
         f"guy:\n{LOOKS_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}\n\n"
@@ -99,17 +100,19 @@ def test_system_prompt_is_instructions_caution_and_skeleton():
 
 
 def test_system_prompt_sends_actions_to_action_and_states_to_each_character():
-    # 行動（していること・姿勢（girl is standing.）・関わり）だけを action へ、状態（表情・視線・見た目・服）は人物の段落へ、と指示する
+    # 行動（していること・姿勢（girl is standing.）・視線（guy is looking at viewer.）・関わり）だけを action へ、
+    # 状態（表情・見た目・服）は人物の段落へ、と指示する（視線を人物の段落へと書くと、looksに入ってactionに入らない）
     prompt = system_prompt([("action", []), ("girl", SUBJECT)])
-    assert "Put only actions in action (what the characters are doing, including their posture, and how they interact)" in prompt
-    assert "Expressions, gaze, appearance and clothing belong to each character's section, never to action" in prompt
+    assert ("Put only actions in action (what the characters are doing, including their posture and gaze, "
+            "and how they interact)") in prompt
+    assert "Expressions, appearance and clothing belong to each character's section, never to action" in prompt
 
 
 def test_system_prompt_puts_temporary_states_in_looks_and_permanent_features_elsewhere():
-    # 人物の段落の中では、looksは一時的なもの（表情・視線）だけ、face・clothes・bodyは普遍的なものだけ、と指示する
-    # （looksにdark skinのような普遍的なものが入らないように）
+    # 人物の段落の中では、looksは一時的なもの（表情）だけ、face・clothes・bodyは普遍的なものだけ、と指示する
+    # （looksにdark skinのような普遍的なものが入らないように。視線はactionへ）
     prompt = system_prompt([("girl", SUBJECT)])
-    assert ("Within a character's section, looks is only for temporary states such as expression and gaze; "
+    assert ("Within a character's section, looks is only for temporary states such as expression; "
             "face, clothes and body are only for permanent features.") in prompt
 
 
