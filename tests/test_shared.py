@@ -526,3 +526,69 @@ def test_scenes_with_lettered_subjects(api, tool, tmp_path):
     assert "  - characters: 2 dogs (dog A, dog B)\n" in tramp
     assert "  - characters: 2 girls (girl A, girl B)\n" in shining
     assert "\n\ngirl B:\n  - looks: standing, staring\n" in shining
+
+
+# ---- 起動時: 前のキー face を head へまとめる（0.6.9 で girl の face を head にした。どの段落も） ----
+
+GIRL_WITH_FACE = "looks: standing, smile\nface: eyes closed, open mouth\nclothes: long dress, cardigan\nbody: red/long hair"
+GIRL_WITH_HEAD = "looks: standing, smile\nhead: eyes closed, open mouth\nclothes: long dress, cardigan\nbody: red/long hair"
+
+
+def saved_table(base_dir, project):
+    return json.loads((base_dir / "data_out" / project / "table.json").read_text(encoding="utf-8"))
+
+
+def test_merge_renamed_key_moves_face_into_head_in_every_saved_project_and_in_shared(api, tool, tmp_path, base_dir):
+    # 保存済みの全プロジェクトの、どの段落（girl・girl B・guy も）の face: の語句も head: へ（表・キャプション・単語のマークの設定。
+    # 前の表は table.json.bak に控える）。face の無いプロジェクトは書かない。共用辞書の確定タグの並び・語句・kind の face も head に
+    tool.shared = {**tool.shared, "templates": {**tool.shared["templates"], "girl": ["looks", "face", "clothes", "body"],
+                                                "dog": ["looks", "face", "body"]},
+                   "phrases": [{"section": "girl", "key": "face", "phrase": "eyes closed"},
+                               {"section": "guy", "key": "face", "phrase": "smile"}],
+                   "groups": [{"key": "face", "phrases": ["eyes closed", "open mouth"]}]}
+    tool.save_shared()
+    rows = load_scenes(api, tmp_path / "imgs" / "first", ["titanic.png"])
+    api.write(rows["titanic.png"], GIRL_WITH_FACE)
+    api.write(rows["titanic.png"], "looks: standing\nface: smile", section="guy")
+    api.post("/set_auto_mark", {"index": 0, "mark": {"section": "girl", "key": "face", "phrase": "eyes closed"}})
+    api.post("/set_auto_mark", {"index": 1, "mark": {"section": "guy", "key": "face", "phrase": "smile"}})
+    api.save()
+    rows = load_scenes(api, tmp_path / "imgs" / "twins", ["shining.png"])
+    api.write(rows["shining.png"], "looks: standing, staring\nface: open mouth", section="girl B")
+    api.save()
+    load_scenes(api, tmp_path / "imgs" / "plain", ["roman_holiday.png"])
+    api.save()
+    out = base_dir / "data_out"
+    before = (out / "first" / "table.json").read_text(encoding="utf-8")
+    plain = (out / "plain" / "table.json").stat().st_mtime_ns
+
+    assert pictag.CaptionTool(base_dir=base_dir).merge_renamed_key() == 2  # 起動し直したとき
+    first = saved_table(base_dir, "first")
+    assert first["rows"][0]["texts"]["girl"] == GIRL_WITH_HEAD
+    assert first["rows"][0]["texts"]["guy"] == "looks: standing\nhead: smile"
+    assert saved_table(base_dir, "twins")["rows"][0]["texts"]["girl B"] == "looks: standing, staring\nhead: open mouth"
+    caption = (out / "first" / "captions" / "titanic.caption").read_text(encoding="utf-8")
+    assert "  - head: eyes closed, open mouth\n" in caption and "\n\nguy:\n  - looks: standing\n  - head: smile" in caption
+    assert "face:" not in caption
+    assert first["auto_marks"][:2] == [{"section": "girl", "key": "head", "phrase": "eyes closed"},
+                                       {"section": "guy", "key": "head", "phrase": "smile"}]
+    assert (out / "first" / "table.json.bak").read_text(encoding="utf-8") == before
+    assert (out / "plain" / "table.json").stat().st_mtime_ns == plain and not (out / "plain" / "table.json.bak").exists()
+    shared = shared_of(base_dir)
+    assert (shared["templates"]["girl"], shared["templates"]["dog"]) == (["looks", "head", "clothes", "body"], ["looks", "head", "body"])
+    assert shared["phrases"] == [{"section": "girl", "key": "head", "phrase": "eyes closed"},
+                                 {"section": "guy", "key": "head", "phrase": "smile"}]
+    assert [(g["key"], g["phrases"]) for g in shared["groups"]] == [("head", ["eyes closed", "open mouth"])]
+
+
+def test_merge_renamed_key_writes_nothing_when_no_face_is_left(api, tmp_path, base_dir):
+    # 2回目の起動からは書かない（表も前の表の控えも共用辞書も）
+    rows = load_scenes(api, tmp_path / "imgs" / "first", ["titanic.png"])
+    api.write(rows["titanic.png"], GIRL_WITH_FACE)
+    api.save()
+    assert pictag.CaptionTool(base_dir=base_dir).merge_renamed_key() == 1
+    out = base_dir / "data_out" / "first"
+    files = [p for p in [out / "table.json", out / "table.json.bak", base_dir / "data_work" / "shared.json"] if p.exists()]
+    stamps = {p: p.stat().st_mtime_ns for p in files}
+    assert pictag.CaptionTool(base_dir=base_dir).merge_renamed_key() == 0
+    assert {p: p.stat().st_mtime_ns for p in files} == stamps

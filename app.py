@@ -28,13 +28,14 @@ from public_samples import SCENES
 from subjects import (CAMERA_EMOJI, CAMERA_GROUPS, CANDIDATE_GROUPS, OTHERS, TARGETED, base_name, characters_of, display_names,
                       insert_position, name_for_new, pov_choices, pov_names, template_keys)
 from marks import (AUTO, AUTO_COUNT, MANY, ONE, auto_marks_from_file, auto_marks_of, check_number, check_one, many_from_file,
-                   many_numbers, many_text, marks_to_file, matches_pattern, one_from_file, one_number, one_text, toggle_many)
+                   many_numbers, many_text, marks_to_file, matches_pattern, one_from_file, one_number, one_text, renamed_mark_key,
+                   toggle_many)
 from tokens import TOKEN_LIMIT, TokenCounter
 from verbs import PRESENT, PROGRESSIVE, convert, count_forms, majority, survey
-from words import (AUTO_KEYS, add_phrase, check_group_traits, check_key, check_phrase, check_section_name, count_sentence_words,
-                   count_words, delete_group, empty_shared, freeze, group_phrases, move_phrases, move_registered, name_group, phrase_entries,
-                   register_phrases,
-                   register_words, remove_phrase, rename_phrase, rename_registered, replace_phrases, replace_registered,
+from words import (AUTO_KEYS, RENAMED_KEY, add_phrase, check_group_traits, check_key, check_phrase, check_section_name,
+                   count_sentence_words, count_words, delete_group, empty_shared, freeze, group_phrases, merge_key, move_phrases,
+                   move_registered, name_group, phrase_entries, register_phrases,
+                   register_words, remove_phrase, rename_phrase, rename_registered, rename_shared_key, replace_phrases, replace_registered,
                    replace_registered_sentences, replace_sentences, set_choice, ungroup_phrases, unregister_phrases, unregister_words,
                    without_period, word_entries)
 
@@ -605,9 +606,41 @@ class CaptionTool:
         logger.info(f"Moved phrases: {base}: {src} -> {dst} {phrases} (rows: {changed}, other projects: {len(others)}, {other_rows} rows)")
         return {'changed': changed, 'other_rows': other_rows, 'other_projects': len(others)}
 
-    def rewrite_saved(self, path, table, rows):
-        """保存済みの他プロジェクトの表を書き直す（前の表は table.json.bak に控える）。rows（真の行）のキャプションも書き直す"""
-        auto_marks = read_auto_marks(path)
+    def merge_renamed_key(self):
+        """起動時: 前のキー face を今のキー head へまとめる（RENAMED_KEY。どの段落も）。共用辞書（確定タグの並び・語句・kind）と、
+        保存済みの全プロジェクトの表・キャプション・単語のマークの設定（前の表は table.json.bak に控える）。face の無いものは書かない。
+        書き直したプロジェクトの数を返す（書けなかったプロジェクトは飛ばす）"""
+        src, dst = RENAMED_KEY
+        shared = rename_shared_key(self.shared, src, dst)
+        if shared != self.shared:
+            self.shared = shared
+            try:
+                self.save_shared()
+            except OSError as e:
+                logger.warning(f"Failed to merge {src} into {dst} in the shared dictionary: {e}")
+        merge = lambda s, text: merge_key(text, src, dst, template_keys(s, self.shared['templates'], FIXED_SECTIONS))
+        projects = 0
+        for path, table in self.other_tables():
+            old, new = rewritten(table, lambda s: True, merge)
+            rows = (old != new).any(axis=1)
+            marks = read_auto_marks(path)
+            renamed = renamed_mark_key(marks, src, dst)
+            if not rows.any() and renamed == marks:
+                continue
+            table[list(new.columns)] = new
+            try:
+                self.rewrite_saved(path, table, rows, renamed)
+            except OSError as e:
+                logger.warning(f"Failed to merge {src} into {dst}: {path} ({e})")
+                continue
+            projects += 1
+        logger.info(f"Merged key: {src} -> {dst} (projects: {projects})")
+        return projects
+
+    def rewrite_saved(self, path, table, rows, auto_marks=None):
+        """保存済みの他プロジェクトの表を書き直す（前の表は table.json.bak に控える）。rows（真の行）のキャプションも書き直す。
+        auto_marks（単語のマークの設定）を渡さなければ、今の設定のまま"""
+        auto_marks = read_auto_marks(path) if auto_marks is None else auto_marks
         shutil.copy2(path, path.with_name(f'{TABLE_FILE}.bak'))
         write_json(path, table_to_json(table, auto_marks))
         sections = section_names(table)
@@ -1961,9 +1994,11 @@ def drafter_urls(argv):
 if __name__ == '__main__':
     app.config.update(drafter_urls(sys.argv[1:]))
     options = server_options(os.environ)
-    # トークナイザーは裏で取得し、仲間の語句が1つも無い kind（オーファン）は消す。debug のリローダーでは親プロセスでしない
+    # トークナイザーは裏で取得し、前のキー face を head へまとめ、仲間の語句が1つも無い kind（オーファン）は消す。
+    # debug のリローダーでは親プロセスでしない
     # （子プロセスと二重になるため）
     if not options['debug'] or os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
         token_counter.start_once(caption_tool.data_work_dir / TOKENIZER_FILE)
+        caption_tool.merge_renamed_key()
         caption_tool.drop_orphan_kinds()
     app.run(**options)
