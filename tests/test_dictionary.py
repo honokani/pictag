@@ -80,7 +80,7 @@ def test_unreadable_table_is_not_opened(api, tool, imgs, base_dir):
 
 
 DEFAULT_TEMPLATES = {"picture": ["place", "characters", "vibes", "view", "extra"], "subject": ["looks", "clothes", "body"],
-                     "girl": ["looks", "face", "clothes", "body"]}  # face（顔の細部）は girl だけ。looks の次
+                     "girl": ["looks", "head", "clothes", "body"]}  # head（顔と髪）は girl だけ。looks の次
 
 
 def test_words_of_sentences_are_in_dictionary(api, imgs):

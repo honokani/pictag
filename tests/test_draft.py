@@ -16,6 +16,7 @@ from draft import (CAUTION, EXAMPLE_COUNT, INSTRUCTIONS, REWRITE_INTRO, SAMPLE_C
 from helpers import FakeComfy, FakeMuse, make_images
 from muse import CONTENT_RULE
 from public_samples import SCENES
+from subjects import base_name
 
 PICTURE = ["place", "characters", "vibes", "view", "extra"]
 SUBJECT = ["looks", "clothes", "body"]
@@ -23,11 +24,12 @@ SUBJECT = ["looks", "clothes", "body"]
 EXTRA_LINE = ("  - extra: (other notable things that place does not name, such as speech bubbles, text or objects; "
               "nothing about the characters)")
 ELSE_LINE = "  - (only main characters that are not people, such as an animal or a monster; e.g. dog: brown fur, sitting)"
-# ひな形の人物の段落のキーに添える、書くもの（looksは一時的なもの（視線はactionへ）、face・clothes・bodyは普遍的なもの）
+# ひな形の人物の段落のキーに添える、書くもの（looksは一時的なもの（視線はactionへ）、head・clothes・bodyは普遍的なもの。headは顔と髪で、headの無い段落では髪はbody）
 LOOKS_LINE = "  - looks: (temporary states only, such as expression; gaze such as looking at viewer goes to action)"
-FACE_LINE = "  - face: (permanent features of the face only; a smile goes to looks)"
+HEAD_LINE = ("  - head: (permanent features of the face and hair only, such as eye color and long hair; "
+             "a smile goes to looks, a head tilt to action and a hat to clothes)")
 CLOTHES_LINE = "  - clothes: (what the character always wears, including accessories such as a hair tie)"
-BODY_LINE = "  - body: (permanent features of the body, such as dark skin)"
+BODY_LINE = "  - body: (permanent features of the body, such as dark skin; also hair when the section has no head key)"
 
 
 def fill_text(text, lines, keys):
@@ -63,12 +65,13 @@ def test_skeleton_tells_what_goes_in_extra_and_else():
                                        f"else:\n{ELSE_LINE}")
 
 
-def test_skeleton_tells_temporary_looks_and_permanent_face_clothes_body():
+def test_skeleton_tells_temporary_looks_and_permanent_head_clothes_body():
     # 人物の段落（girl・girl A・guy…）のキーに書くものを添える: looksは一時的なもの（表情。looking at viewerのような視線は
-    # actionへ）、face・clothes・bodyは普遍的なもの（smileはlooks、hair tieはclothes、dark skinはbody）。人物でない段落
-    # （picture）のキーには添えない
-    assert skeleton([("girl A", ["looks", "face", "clothes", "body"]), ("guy", SUBJECT), ("picture", ["place"])]) == (
-        f"girl A:\n{LOOKS_LINE}\n{FACE_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}\n\n"
+    # actionへ）、head・clothes・bodyは普遍的なもの（smileはlooks、hair tieはclothes、dark skinはbody）。headは顔と髪
+    # （long hairなど。head tiltはaction、hatはclothes）で、headの無い段落（guy）では髪はbody。人物でない段落（picture）の
+    # キーには添えない
+    assert skeleton([("girl A", ["looks", "head", "clothes", "body"]), ("guy", SUBJECT), ("picture", ["place"])]) == (
+        f"girl A:\n{LOOKS_LINE}\n{HEAD_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}\n\n"
         f"guy:\n{LOOKS_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}\n\n"
         "picture:\n  - place:")
 
@@ -110,11 +113,11 @@ def test_system_prompt_sends_actions_to_action_and_states_to_each_character():
 
 
 def test_system_prompt_puts_temporary_states_in_looks_and_permanent_features_elsewhere():
-    # 人物の段落の中では、looksは一時的なもの（表情）だけ、face・clothes・bodyは普遍的なものだけ、と指示する
+    # 人物の段落の中では、looksは一時的なもの（表情）だけ、head・clothes・bodyは普遍的なものだけ、と指示する
     # （looksにdark skinのような普遍的なものが入らないように。視線はactionへ）
     prompt = system_prompt([("girl", SUBJECT)])
     assert ("Within a character's section, looks is only for temporary states such as expression; "
-            "face, clothes and body are only for permanent features.") in prompt
+            "head, clothes and body are only for permanent features.") in prompt
 
 
 def test_user_prompt_lists_samples_and_asks_for_this_image():
@@ -210,7 +213,7 @@ def test_frequent_words_orders_keys_as_the_template_then_the_other_keys():
     # キーはひな形（確定タグのキー）の順。ひな形に無いキーはそのあとに、頼む文に近い方から数えた順
     captions = ["girl:\n  - hat: red cap\n  - body: long hair",
                 "girl:\n  - clothes: dress\n  - looks: smile, sitting"]
-    template = {"girl": ["looks", "face", "clothes", "body"]}
+    template = {"girl": ["looks", "head", "clothes", "body"]}
     assert frequent_words(captions, template) == [
         ("girl", [("looks", ["smile", "sitting"]), ("clothes", ["dress"]), ("body", ["long hair"]), ("hat", ["red cap"])])]
     assert frequent_words(captions) == [  # ひな形が無ければ、数えた順
@@ -218,9 +221,9 @@ def test_frequent_words_orders_keys_as_the_template_then_the_other_keys():
 
 
 def test_frequent_words_takes_ten_per_key_and_leaves_out_keys_and_sections_without_words():
-    caption = ("girl:\n  - looks: " + ", ".join(f"p{i}" for i in range(12)) + "\n  - face:\n  - body: "
+    caption = ("girl:\n  - looks: " + ", ".join(f"p{i}" for i in range(12)) + "\n  - head:\n  - body: "
                + ", ".join(f"b{i}" for i in range(12)))
-    assert frequent_words([caption], {"girl": ["looks", "face", "clothes", "body"]}) == [
+    assert frequent_words([caption], {"girl": ["looks", "head", "clothes", "body"]}) == [
         ("girl", [("looks", [f"p{i}" for i in range(10)]), ("body", [f"b{i}" for i in range(10)])])]
     assert frequent_words([]) == []
 
@@ -564,7 +567,7 @@ def test_draft_fill_sends_format_samples_and_image_then_fills_empty_keys(comfyui
     assert res["row"]["draft_hint"] == ANSWER  # 表に無い段落（stick figure）も、答えにはそのまま残る
 
     first, second = stage(comfy), stage(comfy, step=2)
-    assert f"girl:\n{LOOKS_LINE}\n{FACE_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}" in first["system_prompt"]  # face は girl だけ
+    assert f"girl:\n{LOOKS_LINE}\n{HEAD_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}" in first["system_prompt"]  # head は girl だけ
     assert f"guy:\n{LOOKS_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}" in first["system_prompt"]
     assert second["system_prompt"] == first["system_prompt"]  # 2段目にも同じシステムプロンプト
     assert sample_numbers(comfy) == [24, 25, 26, 27, 28, 29, 30, 31]  # 選んだ上の32行のうち、近い8行が見本（表の並びのまま）
@@ -675,7 +678,7 @@ def test_draft_fill_sends_what_is_written_but_not_the_previous_draft(comfyui_api
     assert ("already written. Keep what is written as it is, and fill in the empty parts by looking at the image:\n\n"
             "picture:\n  - place:\n  - characters: 1 girl\n  - vibes:\n  - view: guy POV\n  - extra:\n\n"
             "action:\n\n"  # 直していない Qwen の文も送らない
-            "girl:\n  - looks:\n  - face:\n  - clothes: red dress, hat\n  - body:\n\n"
+            "girl:\n  - looks:\n  - head:\n  - clothes: red dress, hat\n  - body:\n\n"
             "The characters in this image: 1 girl. Use these words for them: girl, she, her.\n\n"
             "Write the caption for this image.") in stage(comfy, 1)["prompt"]
     assert "already written" not in stage(comfy, 1, 2)["prompt"]  # 書いてあるものは1段目だけ
@@ -756,6 +759,16 @@ def test_draft_answer_stays_for_hint_by_qwen_after_reopening(comfyui_api):
     comfyui_api.open_project("proj")
     asked = next(r for r in comfyui_api.rows() if r["サムネイル"] == ASK)
     assert asked["draft_hint"] == ANSWER
+
+
+def test_public_samples_put_the_hair_of_girls_in_head_and_of_others_in_body():
+    # 公開の見本も確定タグに従う: girl（girl A・girl B も）の髪（red/long hair など）は head、head の無い人物（guy・boy）の髪は
+    # body（見本は指示文より強く効くので、見本で別のキーに書くと、下書きもそのキーに書く）
+    hair = {(base_name(section), key) for scene in SCENES.values() for section, text in scene.items()
+            if section not in ("picture", "action")
+            for key, _, value in [line.partition(": ") for line in text.split("\n")]
+            if any(p.endswith("hair") for p in value.split(", "))}
+    assert hair == {("girl", "head"), ("guy", "body"), ("boy", "body")}
 
 
 def test_draft_fill_fills_up_with_public_samples_when_short(comfyui_api, comfy):
@@ -972,7 +985,7 @@ def test_muse_fill_asks_once_with_everything_and_fills_empty_keys(muse_api, muse
     assert texts["girl"] == "looks: sitting\nclothes: red dress"
     assert res["row"]["draft_hint"] == ANSWER
     [sent] = muse.requests  # 1回だけ頼む
-    assert f"girl:\n{LOOKS_LINE}\n{FACE_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}" in sent["system"]
+    assert f"girl:\n{LOOKS_LINE}\n{HEAD_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}" in sent["system"]
     image, text = sent["messages"][0]["content"]
     assert base64.b64decode(image["source"]["data"]).startswith(b"\xff\xd8\xff")  # 画像はJPEGで
     examples, rest = text["text"].rsplit("\n\n---\n\n", 1)

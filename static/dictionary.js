@@ -44,7 +44,7 @@ function keyRank(row) {
     return at >= 0 ? [0, String(at).padStart(3, '0')] : [1, row.key];
 }
 
-// 確定タグのキーの並び: 組を順に重ね、まだ無いキーは同じ組の1つ前のキーの次に入れる（subject と girl → looks, face, clothes, body）
+// 確定タグのキーの並び: 組を順に重ね、まだ無いキーは同じ組の1つ前のキーの次に入れる（subject と girl → looks, head, clothes, body）
 function templateOrder() {
     return Object.values(state.templates).reduce((order, keys) => keys.reduce((acc, key, i) => {
         if (acc.includes(key)) return acc;
@@ -385,6 +385,17 @@ async function unregisterSelected() {
         `${rows.length} 件を共用辞書から消しました（入力はそのまま）`);
 }
 
+// 辞書を初期化（帯の右端。1秒長押し）: 共用辞書を既定に戻す（入力はそのまま）。確定タグの並びも戻るので、開いている表も読み直す
+async function resetShared() {
+    const res = await postJson('/reset_shared', {});
+    if (!res.success) return setStatus(res.message, 'error');
+    dict.selected = new Set();
+    applyDictionary(res.dictionary);
+    paintDictSelection();
+    if (state.loaded) await refreshTable();
+    setStatus(res.message, 'ok');
+}
+
 async function groupSelected() {
     const rows = selectedDictRows();
     if (!rows.length) return setStatus('kind を付与する語句を選んでください', 'error');
@@ -720,6 +731,7 @@ function wireDictionary() {
     $('dictGroupButton').addEventListener('click', guarded(groupSelected));
     $('dictUngroupButton').addEventListener('click', guarded(ungroupSelected));
     holdToRun($('dictUnregisterButton'), unregisterSelected, '1秒長押しすると、選んだ語句を共用辞書から消します');
+    holdToRun($('dictInitButton'), resetShared, '1秒長押しすると、共用辞書を初期化します（入力はそのまま）');
     $('dictDeselectButton').addEventListener('click', () => {
         dict.selected = new Set();
         paintDictSelection();
