@@ -19,8 +19,8 @@ from caption_format import parse_line, phrases_of, render_caption, with_line
 from groups import blocked_by, clean_groups, drop_orphan_groups, group_of, label
 import muse
 from public_samples import SCENES
-from qwen import (ACTION, DEFAULT_URL, EXAMPLE_COUNT, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES,
-                  SPARSE_ACTION_LINES, VIEW, WORD_SECTIONS, characters_note, clear_drafts, drop_overlaps, fill_section,
+from qwen import (ACTION, DEFAULT_URL, EXAMPLE_COUNT, REWRITE_INTRO, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES,
+                  SPARSE_ACTION_LINES, VIEW, WORD_SECTIONS, WRITTEN_INTRO, characters_note, clear_drafts, drop_overlaps, fill_section,
                   frequent_words, generate, is_sparse, jpeg_of, keep_word_marks, match_section, parse_caption,
                   pick_random_samples, pick_samples, pick_tiered_samples, reference_words, system_prompt,
                   tidy_sentences, tidy_view, user_prompt, view_groups, written_skeleton)
@@ -1272,7 +1272,7 @@ class CaptionTool:
         random（🎲）ならその行のほかの全部の行からランダムに。overwrite（🔄）は mark と同じ行で、答えにあるキーと文を
         入力があっても置き換える（外れる単語のマークの語句は足し直す）。選んだ行のうち、頼む文に近い EXAMPLE_COUNT（8）行を
         1段目の見本に、残りの行（WORD_ROW_COUNT（24）行）でよく使う語句を2段目に渡す。どの mode でも、その行に書いてあるもの（前の下書きは除く）を
-        入れたひな形も1段目に送る。museには、見本・よく使う語句・書いてあるものを1回の頼みにまとめ、
+        入れたひな形も1段目に送る（🔄 は答えで置き換えるので、そのまま残してとは頼まず、参考にして全部書き直すよう頼む）。museには、見本・よく使う語句・書いてあるものを1回の頼みにまとめ、
         頼む文の直前に、中身は画像からだけ書くという1文（muse.CONTENT_RULE）を足して送る。
         見本が足りなければ（0 でも）、足りない分を公開の例（public_samples.SCENES）から
         ランダムに補う（公開の例からは語句を数えない）。(画面に渡す1行, 入れた段落, 補った公開の例の数) を返す。
@@ -1320,8 +1320,10 @@ class CaptionTool:
         public = self.public_captions(EXAMPLE_COUNT - len(examples), target)  # 足りない分（頼む文から遠い前の方に置く）
         examples = [*public, *examples]
         keys = {s: template_keys(s, self.shared['templates'], FIXED_SECTIONS) for s in sections}
-        # 送るのは押したときに書いてあるもの。入れるときは答えが来てから読み直す（待つ間に書いたものも残す）
+        # 送るのは押したときに書いてあるもの。入れるときは答えが来てから読み直す（待つ間に書いたものも残す）。
+        # 🔄 は答えで置き換えるので、「そのまま残して」とは頼まず、参考にして全部書き直すよう頼む
         written, note = self.written_and_note(self.own_texts(row_index, sections, name), sections, keys)
+        intro = REWRITE_INTRO if mode == 'overwrite' else WRITTEN_INTRO
         example = SENTENCE_EXAMPLES.get(target, SENTENCE_EXAMPLE)  # 文の例は、多い方の動詞の形
         # picture の view は、ボタンと同じ組（🎥 と、👀 はプロジェクトの人物の段落の POV）から1つずつ選ばせ、答えも整える
         groups = view_groups(choice['phrase'] for choice in pov_choices(pov_names(self.subjects())))
@@ -1329,9 +1331,9 @@ class CaptionTool:
         system = system_prompt([(s, keys[s]) for s in sections], example, groups)
         frequent = frequent_words(rest, {s: template_keys(s, self.shared['templates'], FIXED_SECTIONS) for s in WORD_SECTIONS})
         if drafter == 'muse':  # museには1回で頼む（よく使う語句も見本のあとに入れ、頼む文の直前に中身は画像からだけ書く1文を足す）
-            answer = muse.generate(url, image, user_prompt(examples, written, note, frequent, muse.CONTENT_RULE), system)
+            answer = muse.generate(url, image, user_prompt(examples, written, note, frequent, muse.CONTENT_RULE, intro), system)
         else:  # Qwenは2段（1段目に見本と頼む文、2段目に1段目の思考とよく使う語句）
-            answer = generate(url, image, f"{self.dir_name}_{Path(name).stem}.jpg", user_prompt(examples, written, note),
+            answer = generate(url, image, f"{self.dir_name}_{Path(name).stem}.jpg", user_prompt(examples, written, note, intro=intro),
                               system, frequent)
         self.save_qwen_hint(name, answer)
         # 押し直したときは、前に Qwen が入れて、そのあと直していないもの（前の下書き）を消してから入れる
