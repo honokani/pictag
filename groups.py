@@ -2,7 +2,9 @@
 
 kind は {key, phrases}。名前（name）を付けられ、前後の決まり（affix: suffix / prefix）があれば、名前で終わる / 始まる同じキーの語句も
 いつも仲間にする（「 face」の suffix なら crying face も）。排他制限（exclusive。書いていなければ真）の kind は、1枚の画像の1段落に
-仲間を1つだけ置ける（候補に出さない・一括入力で足さない・⚠）。1つの語句が入る kind は、キーごとに1つまで（重なれば1つにまとめる）
+仲間を1つだけ置ける（候補に出さない・一括入力で足さない・⚠）。1つの語句が入る kind は、キーごとに1つまで。語句の一覧に入れた kind が
+先で、どの一覧にも無ければ前後の決まりに合う最初の kind（ほかの kind の一覧に入れた語句は、前後の決まりに合っても仲間にしない）。
+一覧に同じ語句を入れた kind は1つにまとめる
 """
 from functools import reduce
 
@@ -39,14 +41,25 @@ def follows_rule(group, phrase):
     return (affix == 'suffix' and phrase.endswith(named['name'])) or (affix == 'prefix' and phrase.startswith(named['name']))
 
 
-def in_group(group, key, phrase):
-    """phrase が kind の仲間か（同じキーで、語句の一覧に入っているか、前後の決まりに合う）"""
+def matches(group, key, phrase):
+    """phrase が kind の語句の一覧に入っているか、前後の決まりに合うか（同じキー。ほかの kind の一覧に入れたかは見ない）"""
     return group['key'] == key and (phrase in group['phrases'] or follows_rule(group, phrase))
 
 
+def in_group(groups, group, key, phrase):
+    """phrase が kind の仲間か（入っている kind（group_of）がその kind）"""
+    return group_of(groups, key, phrase) is group
+
+
+def assigned(group, key, phrase):
+    """phrase をその kind に付与したか（同じキーで、語句の一覧に入れていて、その kind の前後の決まりに合わない。決まりに合う語句は、
+    一覧に入れていても、決まりで入っているのと同じに扱う）"""
+    return group['key'] == key and phrase in group['phrases'] and not follows_rule(group, phrase)
+
+
 def overlaps(a, b):
-    """2つの kind が重なるか（どちらかの一覧の語句が、もう一方の仲間）"""
-    return any(in_group(a, b['key'], p) for p in b['phrases']) or any(in_group(b, a['key'], p) for p in a['phrases'])
+    """2つの kind が重なるか（同じキーで、同じ語句を一覧に入れている。前後の決まりに合うだけでは重ならない: 一覧が先）"""
+    return a['key'] == b['key'] and any(p in a['phrases'] for p in b['phrases'])
 
 
 def same_label(a, b):
@@ -62,13 +75,14 @@ def label(group):
 
 
 def drop_orphan_groups(groups, phrases):
-    """仲間の語句が1つも無い kind を除く（一覧の語句も、前後の決まりに合う語句も、phrases（(キー, 語句) の集まり）に無いもの）"""
-    return [g for g in groups if any(in_group(g, key, phrase) for key, phrase in phrases)]
+    """仲間の語句が1つも無い kind を除く（一覧の語句も、前後の決まりに合う語句も、phrases（(キー, 語句) の集まり）に無いもの。
+    決まりに合う語句がほかの kind の一覧に入っていても残す: 決まりは、あとで増えた語句のために残す）"""
+    return [g for g in groups if any(matches(g, key, phrase) for key, phrase in phrases)]
 
 
 def normalize_groups(groups):
-    """重なる kind と、同じキーで同じ印の kind を1つにまとめ（先に出た kind の位置へ。名前は先にあった方、排他制限は一番先の kind）、
-    語句も前後の決まりも無い kind を除く"""
+    """重なる kind（一覧に同じ語句を入れた kind）と、同じキーで同じ印の kind を1つにまとめ（先に出た kind の位置へ。名前は先に
+    あった方、排他制限は一番先の kind）、語句も前後の決まりも無い kind を除く"""
     def merge(merged, group):
         new = {'key': group['key'], 'phrases': list(dict.fromkeys(group['phrases'])), **traits(group)}
         hits = [i for i, g in enumerate(merged) if overlaps(g, new) or same_label(g, new)]
@@ -91,8 +105,10 @@ def clean_groups(groups):
 
 
 def group_of(groups, key, phrase):
-    """phrase の入っている kind（語句の一覧か前後の決まりで。無ければ None）"""
-    return next((g for g in groups if in_group(g, key, phrase)), None)
+    """phrase の入っている kind（無ければ None）。語句の一覧に入れた kind が先で、どの一覧にも無ければ前後の決まりに合う最初の kind
+    （ほかの kind の一覧に入れた語句は、前後の決まりに合っても仲間にしない）"""
+    listed = next((g for g in groups if g['key'] == key and phrase in g['phrases']), None)
+    return listed if listed is not None else next((g for g in groups if g['key'] == key and follows_rule(g, phrase)), None)
 
 
 def blocked_by(groups, text, key, phrase):
@@ -100,4 +116,4 @@ def blocked_by(groups, text, key, phrase):
     group = group_of(groups, key, phrase)
     if group is None or not is_exclusive(group):
         return None
-    return next((p for k, p in phrases_of(text) if k == key and p != phrase and in_group(group, key, p)), None)
+    return next((p for k, p in phrases_of(text) if k == key and p != phrase and in_group(groups, group, key, p)), None)

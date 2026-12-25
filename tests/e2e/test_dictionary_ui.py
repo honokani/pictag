@@ -543,6 +543,56 @@ def test_the_kind_list_colors_the_phrases_that_follow_the_rule(page, movies):
     assert colors[0] != colors[1]
 
 
+def test_a_kind_for_phrases_taken_in_by_a_rule_takes_them_out_of_that_kind(page, movies):
+    # 前後の決まりで入っているだけの語句を選んで「kindを付与する」と、窓が出る。名前を付けると、その kind の一覧に入り、
+    # 一覧はほかの kind の決まりより先なので、._eyes から外れる。色（._eyes）と状態（.eye state）はぶつからず、色どうしはぶつかる。
+    # .eye state の語句と一緒に選ぶと、窓を出さずに .eye state に移る（2つの kind を1つにまとめない）
+    for name, text in [("titanic.png", "face: brown eyes, closed eyes"), ("roman_holiday.png", "face: blue eyes, open eyes"),
+                       ("lalaland.png", "face: brown eyes, blue eyes, half closed eyes")]:
+        movies.write(movies.row_index(name), text)
+    movies.save()
+    open_movies(page)
+    show_dictionary(page)
+    page.fill("#dictFilter", ".face")
+    dict_row(page, "face", "brown eyes").locator(".dict-phrase").click()
+    page.click("#dictGroupButton")
+    page.fill("#groupName", "eyes")  # suffix（初め）
+    page.click('#groupDialog button[value="ok"]')
+    for text in ["brown eyes", "blue eyes", "closed eyes", "open eyes"]:
+        expect(dict_row(page, "face", text).locator(".group-badge")).to_have_text("._eyes")
+
+    dict_row(page, "face", "closed eyes").locator(".dict-phrase").click()
+    dict_row(page, "face", "open eyes").locator(".dict-phrase").click(modifiers=["Control"])
+    page.click("#dictGroupButton")
+    expect(page.locator("#groupDialog")).to_be_visible()  # 決まりで入っているだけなので、今ある kind に足さずに窓を出す
+    page.fill("#groupName", "eye state")
+    page.check('#groupDialog input[name="groupAffix"][value=""]')
+    page.click('#groupDialog button[value="ok"]')
+    for text in ["closed eyes", "open eyes"]:
+        expect(dict_row(page, "face", text).locator(".group-badge")).to_have_text(".eye state")
+    for text in ["brown eyes", "blue eyes"]:
+        expect(dict_row(page, "face", text).locator(".group-badge")).to_have_text("._eyes")
+    kinds = page.locator("#dictKindList .dict-kind")
+    eye_colors = kinds.nth(0).locator(".kind-member")
+    expect(eye_colors.filter(has_text=re.compile(r"^closed eyes$"))).to_have_count(0)  # ._eyes の仲間から外れる
+    expect(eye_colors.filter(has_text=re.compile(r"^half closed eyes$"))).to_have_count(1)
+    expect(kinds.nth(1).locator(".kind-member")).to_have_text(["closed eyes", "open eyes"])
+
+    dict_row(page, "face", "open eyes").locator(".dict-phrase").click()
+    dict_row(page, "face", "half closed eyes").locator(".dict-phrase").click(modifiers=["Control"])
+    page.click("#dictGroupButton")
+    expect(dict_row(page, "face", "half closed eyes").locator(".group-badge")).to_have_text(".eye state")
+    expect(page.locator("#groupDialog")).to_be_hidden()
+    expect(dict_row(page, "face", "brown eyes").locator(".group-badge")).to_have_text("._eyes")
+    expect(eye_colors.filter(has_text=re.compile(r"^half closed eyes$"))).to_have_count(0)
+    expect(kinds.nth(1).locator(".kind-member")).to_have_text(["closed eyes", "open eyes", "half closed eyes"])
+
+    show_images(page)
+    expect(cell(page, "titanic.png").locator(".ln.conflict")).to_have_count(0)
+    expect(cell(page, "roman_holiday.png").locator(".ln.conflict")).to_have_count(0)
+    expect(cell(page, "lalaland.png").locator(".ln.conflict")).to_have_attribute("title", re.compile(r"^kind \._eyes"))
+
+
 def test_the_kind_list_turns_the_exclusive_restriction_on_and_off(page, movies):
     # 右下の kind の一覧の「排他制限」のチェックで、その kind の排他制限を付け外しする（名前と前後の決まりはそのまま）
     open_movies(page)
