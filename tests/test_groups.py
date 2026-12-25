@@ -53,12 +53,30 @@ def test_a_group_with_a_suffix_or_prefix_takes_in_every_phrase_that_has_it():
 
 def test_normalize_keeps_the_first_name_and_groups_with_a_rule():
     groups = [FACES,
-              {"key": "face", "phrases": ["smiling face", "grin"], "name": "mouth"},  # 重なれば、先にあった方の名前
-              {"key": "face", "phrases": ["crying face", "pout"]},  # 決まり（ face で終わる）で1つ目と重なる
+              {"key": "face", "phrases": ["smiling face", "grin"], "name": "mouth"},  # 一覧が重なれば、先にあった方の名前
+              {"key": "face", "phrases": ["crying face", "pout"]},  # 1つ目の決まり（ face で終わる）に合うだけでは重ならない（一覧が先）
               {"key": "eyes", "phrases": ["eyes closed"], "name": "eyes ", "affix": "prefix"}]  # 決まりがあれば語句が1つでも残す
     assert normalize_groups(groups) == [
-        {"key": "face", "phrases": ["smiling face", "surprised face", "grin", "crying face", "pout"], "name": " face", "affix": "suffix"},
+        {"key": "face", "phrases": ["smiling face", "surprised face", "grin"], "name": " face", "affix": "suffix"},
+        {"key": "face", "phrases": ["crying face", "pout"]},
         {"key": "eyes", "phrases": ["eyes closed"], "name": "eyes ", "affix": "prefix"}]
+
+
+EYE_COLORS = {"key": "face", "phrases": ["brown eyes"], "name": "eyes", "affix": "suffix"}  # ._eyes
+EYE_STATES = {"key": "face", "phrases": ["closed eyes", "open eyes", "half closed eyes"], "name": "eye state"}
+
+
+@pytest.mark.parametrize("groups", [[EYE_COLORS, EYE_STATES], [EYE_STATES, EYE_COLORS]])
+def test_a_phrase_listed_in_a_kind_is_not_taken_in_by_the_rule_of_another(groups):
+    # 一覧に入れた語句は、ほかの kind の前後の決まりより先（kind の並びによらない）。._eyes の決まりに合う closed eyes も、
+    # .eye state の一覧に入れれば .eye state の仲間で、色（brown eyes）とはぶつからない。色どうし・状態どうしはぶつかる
+    assert group_of(groups, "face", "closed eyes") == EYE_STATES
+    assert group_of(groups, "face", "blue eyes") == EYE_COLORS  # どの一覧にも無ければ、決まりで
+    assert blocked_by(groups, "face: brown eyes", "face", "closed eyes") is None
+    assert blocked_by(groups, "face: closed eyes", "face", "brown eyes") is None
+    assert blocked_by(groups, "face: brown eyes, closed eyes", "face", "blue eyes") == "brown eyes"
+    assert blocked_by(groups, "face: brown eyes, closed eyes", "face", "open eyes") == "closed eyes"
+    assert normalize_groups(groups) == groups  # 決まりに合うだけでは、まとめない
 
 
 def test_clean_groups_keeps_only_a_valid_name_and_rule():
@@ -121,6 +139,28 @@ def test_group_phrases_with_a_name_and_name_group():
     shared = name_group(shared, "face", "pout", "mouth", "")  # 仲間の語句でグループを選び、名前を変える（前後の決まりなし）
     assert shared["groups"] == [{"key": "face", "phrases": phrases, "name": "mouth"}]
     assert name_group(shared, "face", "pout", "  ", "suffix")["groups"] == [{"key": "face", "phrases": phrases}]  # 空白だけなら番号
+
+
+def test_naming_a_kind_for_phrases_moves_them_out_of_the_list_of_another_kind():
+    # 名前を付けて付与すると、語句をほかの kind の一覧から外して、この kind の一覧に入れる（._eyes を作るときに選んだ
+    # closed eyes も、.eye state に移る）。名前を付けずに付与すると、語句の入っている kind（決まりで入っていても）に足す
+    shared = {**empty_shared(), "groups": [{**EYE_COLORS, "phrases": ["brown eyes", "closed eyes"]}]}
+    moved = group_phrases(shared, "face", ["closed eyes", "open eyes"], "eye state", "", True)
+    states = {"key": "face", "phrases": ["closed eyes", "open eyes"], "name": "eye state"}
+    assert moved["groups"] == [EYE_COLORS, states]
+    assert group_of(moved["groups"], "face", "closed eyes") == states
+    joined = group_phrases(moved, "face", ["blue eyes"])  # 決まりで ._eyes に入っている
+    assert joined["groups"] == [{**EYE_COLORS, "phrases": ["brown eyes", "blue eyes"]}, states]
+    winked = group_phrases(moved, "face", ["closed eyes", "wink"])  # closed eyes は .eye state（._eyes の決まりにも合うが、一覧が先）
+    assert winked["groups"] == [EYE_COLORS, {**states, "phrases": ["closed eyes", "open eyes", "wink"]}]
+    # 付与した語句（決まりに合わずに一覧に入れた語句）と一緒に選ぶと、決まりで入っていた語句も、付与した語句の kind に移る（2つの
+    # kind を1つにまとめない）。一覧に入れていても、その kind の決まりに合う語句（brown eyes）は、決まりで入っているのと同じ
+    squinted = group_phrases(moved, "face", ["open eyes", "squinting eyes"])
+    assert squinted["groups"] == [EYE_COLORS, {**states, "phrases": ["closed eyes", "open eyes", "squinting eyes"]}]
+    browned = group_phrases(moved, "face", ["open eyes", "brown eyes"])
+    assert browned["groups"] == [{**EYE_COLORS, "phrases": []}, {**states, "phrases": ["closed eyes", "open eyes", "brown eyes"]}]
+    same = group_phrases(moved, "face", ["half closed eyes"], "eyes", "suffix", True)  # 名前の候補で ._eyes を選んだとき
+    assert same["groups"] == [{**EYE_COLORS, "phrases": ["brown eyes", "half closed eyes"]}, states]
 
 
 def test_register_adds_only_new_entries():

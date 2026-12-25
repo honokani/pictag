@@ -303,10 +303,13 @@ const exclusiveKind = g => g.exclusive !== false;
 // 前後の決まりに合うか（suffix は名前で終わる、prefix は名前で始まる。名前の空白もそのまま比べる）
 const followsRule = (g, phrase) => named(g) && (g.affix === 'suffix' ? phrase.endsWith(g.name) : g.affix === 'prefix' && phrase.startsWith(g.name));
 
-// kind の仲間か（同じキーで、語句の一覧に入っているか、前後の決まりに合う）
-const inGroup = (g, key, phrase) => g.key === key && (g.phrases.includes(phrase) || followsRule(g, phrase));
+// 語句の入っている kind（同じキー）: 語句の一覧に入れた kind が先で、どの一覧にも無ければ前後の決まりに合う最初の kind
+// （ほかの kind の一覧に入れた語句は、前後の決まりに合っても仲間にしない。サーバーの group_of と同じ）
+const groupOf = (key, phrase) => state.groups.find(g => g.key === key && g.phrases.includes(phrase))
+    || state.groups.find(g => g.key === key && followsRule(g, phrase));
 
-const groupOf = (key, phrase) => state.groups.find(g => inGroup(g, key, phrase));
+// kind の仲間か（語句の入っている kind が、その kind）
+const inGroup = (g, key, phrase) => groupOf(key, phrase) === g;
 
 // 同じ排他制限の kind の別の語句が、もう入っているか（入っていれば候補に出さない）
 function blockedIn(byKey, key, phrase) {

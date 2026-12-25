@@ -11,7 +11,7 @@ from collections import Counter
 from functools import reduce
 
 from caption_format import SENTENCE_END, parse_line, phrases_of, with_line
-from groups import group_of, naming, normalize_groups
+from groups import assigned, group_of, in_group, naming, normalize_groups
 
 RESERVED_SECTIONS = {'サムネイル', 'is_dead', 'mark', 'marks', 'edited_at'}  # 表の固定列と同じ名前は使えない
 
@@ -98,10 +98,25 @@ def ungroup_phrases(shared, pairs):
 
 
 def group_phrases(shared, key, phrases, name='', affix='', exclusive=True):
-    """同じキーの語句に kind を付与する（語句1つでもよい。重なる kind があれば、それとまとめる。名前と排他制限は先にあった方）。
-    名前と前後の決まり（affix: prefix / suffix）があれば、名前で始まる / 終わる同じキーの語句もいつも仲間にする。exclusive は排他制限"""
+    """同じキーの語句に kind を付与する（語句1つでもよい）。名前と前後の決まり（affix: prefix / suffix）があれば、名前で始まる /
+    終わる同じキーの語句もいつも仲間にする。exclusive は排他制限。
+    名前を付けて付与すると、語句をほかの kind の一覧から外して、この kind の一覧に入れる（一覧はほかの kind の前後の決まりより先なので、
+    決まりで入っていた kind の仲間でなくなる。同じ印の kind があれば、それとまとめる）。
+    名前を付けずに付与すると、選んだ語句のうち付与した語句（assigned）の kind に足す（ほかの語句も、ほかの kind の一覧から外して移す。
+    決まりで入っていた kind とは1つにまとめない）。付与した語句が無ければ、語句の入っている kind（一覧か前後の決まりで）に足し、
+    入っている kind も無ければ、名前の無い kind にする。どちらも、名前と排他制限は足した kind のまま"""
+    groups = shared['groups']
     group = {'key': key, 'phrases': list(phrases), 'name': name, 'affix': affix, 'exclusive': exclusive}
-    return {**shared, 'groups': normalize_groups([*shared['groups'], group])}
+
+    def leave(g):
+        return {**g, 'phrases': [p for p in g['phrases'] if g['key'] != key or p not in phrases]}
+
+    if naming(group):
+        return {**shared, 'groups': normalize_groups([*map(leave, groups), group])}
+    homes = ([g for g in groups if any(assigned(g, key, p) for p in phrases)]
+             or [g for g in groups if any(in_group(groups, g, key, p) for p in phrases)])
+    joined = [{**g, 'phrases': [*g['phrases'], *phrases]} if any(g is h for h in homes) else leave(g) for g in groups]
+    return {**shared, 'groups': normalize_groups(joined if homes else [*groups, group])}
 
 
 def name_group(shared, key, phrase, name, affix, exclusive=True):

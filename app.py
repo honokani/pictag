@@ -713,7 +713,8 @@ class CaptionTool:
 
     def group(self, key, phrases, name='', affix='', exclusive=True):
         """同じキーの語句に kind を付与する（語句1つでもよい。共用辞書に無い語句は、使っている段落で入れる）。名前・前後の決まり
-        （prefix / suffix）・排他制限を付けられる（今ある kind とまとまるときは、その kind の名前と排他制限のまま）"""
+        （prefix / suffix）・排他制限を付けられる（名前を付けると、語句をほかの kind の一覧から移す。名前を付けなければ、語句の
+        入っている kind に足し、その kind の名前と排他制限のまま）"""
         def change(shared):
             k = check_key(key)
             if not k:
