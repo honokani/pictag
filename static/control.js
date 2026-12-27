@@ -1354,7 +1354,8 @@ function fitPictureColumn() {
 }
 
 // サムネイルは正方形で、picture の欄のキーの名前の行とボタンの高さ（見えている行でいちばん低いもの）に合わせる。表を描くたびに測る
-// 値の行（キーの名前の下）の分では大きくしない（列を広げない）。picture を畳んでいるときは測らない（畳む前の大きさのまま）
+// 値の行（キーの名前の下）の分では大きくしない（列を広げない）。picture を畳んでいるときは測らない（畳む前の大きさのまま）。
+// 大きさが変わると表の素の幅が変わるので、そのあと空いた幅を配り直す
 function fitThumbnails() {
     if (!state.foldedSections.has('picture')) {
         const heights = [...$('gridBody').querySelectorAll('td.cell[data-section="picture"]')]
@@ -1364,19 +1365,43 @@ function fitThumbnails() {
         if (heights.length) state.thumbBase = Math.floor(Math.min(...heights));
     }
     zoomThumbnails();
+    giveFreeWidth();
 }
 
 const THUMB_ZOOM = 1.5;     // ▶ で広げたときの大きさ（元の大きさの倍率）
 const THUMB_DEFAULT = 96;  // 測れていないとき（picture を畳んだまま開いたとき）の大きさ（CSS の既定と同じ）
 
 // サムネイルの大きさを入れる。広げているときは 1.5 倍にし、増えた幅は picture より右の畳んでいない列（開いている右端の列も）から
-// 同じだけずつ借りる（--lend の分だけ各列の幅を下げる。段落は決まった幅で、残りは開いている右端の列が取っているため）
+// 同じだけずつ借りる（--lend の分だけ各列の幅を下げる。段落は決まった幅で、残りは開いている右端の列が取るか、畳んでいれば
+// giveFreeWidth で配るため）
 function zoomThumbnails() {
     const base = state.thumbBase || THUMB_DEFAULT;
     const extra = state.thumbZoomed ? Math.round(base * (THUMB_ZOOM - 1)) : 0;
     const lenders = state.sections.filter(s => s !== 'picture' && !state.foldedSections.has(s)).length + (state.sideFolded ? 0 : 1);
     $('grid').style.setProperty('--thumb-size', `${base + extra}px`);
     $('grid').style.setProperty('--lend', `${lenders ? extra / lenders : 0}px`);
+}
+
+// 右端の列を畳んでいるとき（「hint ▶」の幅）は、表を画面の幅いっぱいにし、空いた幅を picture から else までの畳んでいない列
+// （action を除く）に等分して渡す（--give。端数は右端の列へ）。表の素の幅（渡す前・画面の幅に広げる前）を測って出す。
+// 開いているときは右端の列が残りを取るので渡さない。画像の画面を隠している間は測らない（戻ったときに配り直す）
+function giveFreeWidth() {
+    if ($('imagesView').hidden) return;
+    const grid = $('grid');
+    grid.style.setProperty('--give', '0px');
+    const receivers = state.sections.filter(s => s !== 'action' && !state.foldedSections.has(s)).length;
+    if (!state.sideFolded || !receivers || !$('gridBody').rows.length) return;
+    grid.classList.add('natural');
+    const free = $('imagesView').clientWidth - grid.getBoundingClientRect().width;
+    grid.classList.remove('natural');
+    if (free > 0) grid.style.setProperty('--give', `${Math.floor(free / receivers)}px`);
+}
+
+// 列の幅を合わせる: picture の幅（1回だけ測る）→ 空いた幅を配る → サムネイル（picture の欄の高さに合わせ、そのあと配り直す）
+function fitColumns() {
+    fitPictureColumn();
+    giveFreeWidth();
+    fitThumbnails();
 }
 
 const choiceGroup = group => (group === 'pov' ? state.viewChoices.pov.map(c => c.phrase) : state.viewChoices.camera[Number(group.slice(6))]);
@@ -1442,8 +1467,7 @@ const rowElement = index => $('gridBody').querySelector(`tr[data-index="${index}
 function renderTable() {
     $('gridHead').innerHTML = headHtml();
     $('gridBody').innerHTML = state.rows.map(rowHtml).join('');
-    fitPictureColumn();
-    fitThumbnails();
+    fitColumns();
     fitHints($('gridBody'));
     const bulkSection = $('bulkSection').value;  // 描き直しても一括入力の段落は選んだままにする
     $('bulkSection').innerHTML = state.sections.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
@@ -2556,6 +2580,9 @@ function openImage(name) {
 // ---- つなぎ込み ----
 
 function wire() {
+    // 画像の画面の幅が変わったら（窓の幅・縦のスクロールバーの出入り・共用辞書の画面からの戻り）、空いた幅を配り直す
+    // （picture の幅が変わると欄の高さが変わるので、サムネイルも測り直す）
+    new ResizeObserver(() => requestAnimationFrame(fitColumns)).observe($('imagesView'));
     $('loadButton').addEventListener('click', guarded(() => loadDirectory()));
     $('renameProjectButton').addEventListener('click', openRenameDialog);
     $('renameDialog').addEventListener('close', () => {
