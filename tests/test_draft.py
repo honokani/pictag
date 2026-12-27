@@ -9,7 +9,7 @@ import pytest
 import app as pictag
 from comfyui import words_prompt
 from draft import (CAUTION, EXAMPLE_COUNT, INSTRUCTIONS, REWRITE_INTRO, SAMPLE_COUNT, WORD_ROW_COUNT, characters_note,
-                   clear_drafts, drop_overlaps, fill_section, frequent_words, is_sparse, keep_word_marks, match_section,
+                   clear_drafts, count_sentences, drop_overlaps, fill_section, frequent_words, is_sparse, keep_word_marks, match_section,
                    overlaps, parse_caption, pick_random_samples, pick_samples, pick_tiered_samples, reference_words,
                    skeleton, system_prompt, tidy_sentences, tidy_view, user_prompt, view_groups, view_rule,
                    written_skeleton)
@@ -488,6 +488,17 @@ def test_tidy_sentences_drops_the_leading_spaces_and_bullets_before_ordering():
     # 空白が無くても外す。1行に続けた文の頭の「- 」も）
     assert tidy_sentences(["  - guy waves.", "- Girl sits!", "  - pose: standing", "boy runs. - dog barks", "-cat naps"]) == [
         "pose: standing", "boy runs.", "cat naps.", "dog barks.", "Girl sits!", "guy waves."]
+
+
+def test_count_sentences_counts_sentences_of_lines_without_a_key_unsplit_by_commas():
+    # キーの無い行は、確定するときと同じく1文ずつに分けて（. ! ?と空白の後ろ）「.」で終える。カンマでは分けない。
+    # ピリオドの有り無しだけ違う文は1つに数え、同じ入力の同じ文は1回。キーのある行は数えない。段落ごとに数える
+    assert count_sentences([
+        ("action", "guy is standing.\nguy is standing, with bicycle.\nguy is standing"),
+        ("action", "- guy is standing\npose: sitting\ngirl sits! boy runs,"),
+        ("girl", "girl walks a dog"),
+    ]) == {("action", "guy is standing."): 2, ("action", "guy is standing, with bicycle."): 1, ("action", "girl sits!"): 1,
+           ("action", "boy runs."): 1, ("girl", "girl walks a dog."): 1}
 
 
 # ---- API（偽の ComfyUI で） ----

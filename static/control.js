@@ -40,6 +40,7 @@ const state = {
     viewChoices: {camera: [], pov: []},  // view のボタン（🎥 の組、👀 の人物ごとの POV）
     phrases: [],          // 辞書の語句 [{section, key, phrase, count, shared}]
     words: [],            // キーなしの文の単語 [{section, word, count, shared}]
+    sentences: [],        // キーの無い行の文 [{section, sentence, count, here}]（カンマで分けない。action の文の候補）
     groups: [],           // kind [{key, phrases, name, affix, exclusive}]（共用辞書。中の名前は groups）
     defaultSections: [],  // 新規プロジェクトの段落（共用辞書の画面で語句を足す段落の候補）
     view: 'images',       // 表示中の画面（images / dictionary）
@@ -358,8 +359,9 @@ const spacesAfterWord = before => (before.match(/\S( *)$/) || ['', ''])[1].lengt
 // キーなしの文で、語の後にスペースを2つ続けた（打たなくても単語の候補を出す合図。3つ目でしまう）
 const calledBySpaces = ctx => !ctx.query && ctx.spaces === 2;
 
-// キーなしの文の途中で、文の候補を探す文字: 行頭（at）から打った所までの text（空白とカンマは区切りの空白1つに。girl, i → girl i）
-const sentenceQuery = (text, at) => ({sentence: text.replace(/[\s,]+/g, ' '), sentenceStart: at});
+// キーなしの文の途中で、文の候補を探す文字: 行頭（at）から打った所までの text（空白とカンマは区切りの空白1つに。girl, i → girl i）。
+// typed は打ったままの文字（action の文の続きを探す）
+const sentenceQuery = (text, at) => ({sentence: text.replace(/[\s,]+/g, ' '), sentenceStart: at, typed: text});
 
 // キーのある行で打っている語句: raw はカンマ（キーのコロン・欄の改行）の後ろからカーソルまで、at は raw の頭の位置
 // 語の後に2つ以上続けたスペースはカンマと同じで、その後ろが打っている語句（何も打っていなければ、カンマの後ろと同じ候補を出す。
@@ -380,7 +382,7 @@ const phraseAfter = after => (!after.trim() ? ', ' : /^\s*,/.test(after) ? '' : 
 
 // 入力欄のカーソル位置の文脈
 // mode: phrase = キーのある行の語句 / word = キーなしの文の途中の単語（spaces は語の後ろに続くスペースの数。sentence は文の候補を探す文字）/
-// start = 行頭（キー・語句・文・単語）
+// start = 行頭（キー・語句・文・単語）。word と start の typed は、行頭（sentenceStart）から打ったままの文字（action の文の続きを探す）
 // 範囲を選んでいるときは、選んだ文字を候補で置き換えるので、無いものとして見る（end は置き換える範囲の終わり）
 function contextOf(el) {
     const caret = el.selectionStart;
@@ -406,7 +408,7 @@ function contextOf(el) {
         return {...base, mode: 'word', key: null, query: rest.slice(lastBreak + 1), queryStart: lineStart + prefix + lastBreak + 1,
             spaces: spacesAfterWord(rest), ...sentenceQuery(rest, lineStart + prefix)};
     }
-    return {...base, mode: 'start', key: null, query: rest, queryStart: lineStart + prefix};
+    return {...base, mode: 'start', key: null, query: rest, queryStart: lineStart + prefix, typed: rest, sentenceStart: lineStart + prefix};
 }
 
 // 選んだ範囲をクリックで外したときの文脈: カーソルが語の終わり（後ろが空白・カンマ・行末など）なら、前の語を打ちかけと見ず、
@@ -465,38 +467,101 @@ function wordCandidates(section, ctx) {
     return keepBest(state.words.map(w => ({kind: 'word', label: w.word, match: w.word, word: w.word, count: w.count, here: w.here, bonus: wordBonus(w, section)})));
 }
 
+// ---- action の文の候補: 使っている文（どの段落のキーの無い行も。カンマで分けず、. ! ? で1文ずつ。ピリオドの有り無しだけ違う文は1つ） ----
+
+// 文を比べる形（大文字・小文字と、空白の数・カンマの前後の空白は問わない）
+const sentenceKey = text => text.toLowerCase().replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ').trim();
+// 文末の . ! ? を外す
+const withoutEnd = sentence => sentence.replace(/[.!?]$/, '');
+
+// 文の続きの索引（辞書を読み直したときだけ作り直す）: continuations は、文のカンマの前と文末の . ! ? の前まで（sentenceKey）→
+// その続き（rest: 「.」や「, with bicycle.」）と文。stems は、ほかの文がカンマで続く文（候補には文末の . ! ? を外して出す）
+function sentenceIndex() {
+    if (sentenceIndex.of === state.sentences) return sentenceIndex.index;
+    const continuations = new Map();
+    for (const s of state.sentences) {
+        const cuts = [...s.sentence.matchAll(/,/g)].map(m => m.index);
+        if (/[.!?]$/.test(s.sentence)) cuts.push(s.sentence.length - 1);
+        for (const cut of cuts) {
+            const key = sentenceKey(s.sentence.slice(0, cut));
+            if (!key) continue;
+            if (!continuations.has(key)) continuations.set(key, []);
+            continuations.get(key).push({...s, rest: s.sentence.slice(cut)});
+        }
+    }
+    const extended = s => (continuations.get(sentenceKey(withoutEnd(s.sentence))) || []).some(c => c.rest.startsWith(','));
+    sentenceIndex.of = state.sentences;
+    sentenceIndex.index = {continuations, stems: new Set(state.sentences.filter(extended).map(s => s.sentence))};
+    return sentenceIndex.index;
+}
+
+// action の文の候補（kind は line。選ぶと行の頭から置き換える）。ほかの文がカンマで続く文は、文末の . ! ? を外して出す（選ぶと続きを出す）
+function sentenceItems(section, extra = {}) {
+    const {stems} = sentenceIndex();
+    return state.sentences.map(s => {
+        const label = stems.has(s.sentence) ? withoutEnd(s.sentence) : s.sentence;
+        return {kind: 'line', label, match: label, phrase: label, count: s.count, here: s.here, bonus: wordBonus(s, section), ...extra};
+    });
+}
+
+// 続きを探す、行頭から打った所: 語で終わるか、語の後ろのカンマ（と空白）で終わるとき（カンマと空白は除く）。空白だけで終わる所
+// （次の語を打つ所。スペース2つで単語を出す所）と、. ! ? で終わる所（書き終えた文）では探さない
+const stemTyped = typed => (/,\s*$/.test(typed) ? typed.replace(/[\s,]+$/, '') : /[^\s,.!?]$/.test(typed) ? typed : '');
+
+// action で、行頭から打った所が使っている文の . ! ? の前かカンマの前と同じなら、その文の続きだけを出す（文末の . ! ? が上、あとは
+// 使用回数の多い順）。選ぶと、行の頭から打った所までをその文にする。後ろに語が続く所では出さない
+function continuationCandidates(section, ctx) {
+    if (section !== 'action' || ctx.typed === undefined || ctx.after.trim()) return [];
+    const typed = stemTyped(ctx.typed);
+    const found = (typed && sentenceIndex().continuations.get(sentenceKey(typed))) || [];
+    const ending = item => /^[.!?]$/.test(item.label);
+    return keepBest(found.map(s => ({kind: 'line', label: s.rest, phrase: s.sentence, count: s.count, here: s.here,
+        bonus: wordBonus(s, section), from: ctx.sentenceStart, continuing: true})))
+        .sort((a, b) => ending(b) - ending(a) || b.count - a.count || a.label.localeCompare(b.label))
+        .slice(0, 20);
+}
+
 // キーなしの文の途中の文: 行頭から打った所まで（sentence）であいまい検索する（単語を1文字以上打ったとき。後ろに語が続く所では出さない）。
-// 選ぶと、行の頭から打った所までを置き換える
+// 選ぶと、行の頭から打った所までを置き換える。action は使っている文（sentenceItems）
 function sentenceCandidates(section, ctx) {
     if (!ctx.query || ctx.after.trim()) return [];
+    const extra = {query: ctx.sentence, from: ctx.sentenceStart};
+    if (section === 'action') return keepBest(sentenceItems(section, extra));
     return keepBest(state.phrases.filter(p => !p.key).map(p => ({kind: 'line', label: p.phrase, match: p.phrase, phrase: p.phrase,
-        count: p.count, here: p.here, bonus: wordBonus(p, section), query: ctx.sentence, from: ctx.sentenceStart})));
+        count: p.count, here: p.here, bonus: wordBonus(p, section), ...extra})));
 }
 
-// キーなしの文の途中: 単語と、行頭から打った所までに合う文（合う度合いの順に混ぜる）
+// キーなしの文の途中: 単語と、行頭から打った所までに合う文（合う度合いの順に混ぜる）。action は単語が全部の文より上（rank）
 function inSentenceCandidates(section, ctx) {
-    return [...wordCandidates(section, ctx), ...sentenceCandidates(section, ctx)];
+    const sentences = sentenceCandidates(section, ctx);
+    return [...wordCandidates(section, ctx), ...(section === 'action' ? sentences.map(item => ({...item, rank: 1})) : sentences)];
 }
 
-// 行頭: キー、キー付きの語句（同じ種類の段落のもの。その欄の同じキーにもう入っているものは出さない）、キーなしの文、単語（1文字以上打ったときだけ）
+// 行頭: キー、キー付きの語句（同じ種類の段落のもの。その欄の同じキーにもう入っているものは出さない）、キーなしの文、単語（1文字以上打ったときだけ）。
+// action の文は使っている文（sentenceItems）で、全部のキー・語句・単語より上（rank）
 function lineStartCandidates(section, ctx) {
     if (!ctx.query) return [];
+    const action = section === 'action';
+    const later = action ? {rank: 1} : {};
     return keepBest([
         ...state.phrases.flatMap(p => {
             const bonus = wordBonus(p, section);
-            if (!p.key) return [{kind: 'line', label: p.phrase, match: p.phrase, phrase: p.phrase, count: p.count, here: p.here, bonus}];
+            if (!p.key) return action ? [] : [{kind: 'line', label: p.phrase, match: p.phrase, phrase: p.phrase, count: p.count, here: p.here, bonus}];
             const inCell = (ctx.cellPhrases[p.key] || []).includes(p.phrase);
             const keyed = inCell || !sameKind(p.section, section) || blockedIn(ctx.cellPhrases, p.key, p.phrase) ? []
-                : [{kind: 'keyed', label: `${p.key}: ${p.phrase}`, match: p.phrase, key: p.key, phrase: p.phrase, count: p.count, here: p.here, bonus}];
-            return [{kind: 'key', label: `${p.key}:`, match: p.key, key: p.key, count: 0, bonus: bonus + 1}, ...keyed];
+                : [{kind: 'keyed', label: `${p.key}: ${p.phrase}`, match: p.phrase, key: p.key, phrase: p.phrase, count: p.count, here: p.here, bonus,
+                    ...later}];
+            return [{kind: 'key', label: `${p.key}:`, match: p.key, key: p.key, count: 0, bonus: bonus + 1, ...later}, ...keyed];
         }),
-        ...wordCandidates(section, ctx),
+        ...(action ? sentenceItems(section) : []),
+        ...wordCandidates(section, ctx).map(item => ({...item, ...later})),
     ]);
 }
 
-// 一括入力でキーなしを選んだとき: 文と単語（1文字以上打ったときだけ）
+// 一括入力でキーなしを選んだとき: 文と単語（1文字以上打ったときだけ）。action の文は使っている文で、全部の単語より上（rank）
 function keylessCandidates(section, ctx) {
     if (!ctx.query) return [];
+    if (section === 'action') return keepBest([...sentenceItems(section), ...wordCandidates(section, ctx).map(item => ({...item, rank: 1}))]);
     return keepBest([
         ...state.phrases.filter(p => !p.key)
             .map(p => ({kind: 'line', label: p.phrase, match: p.phrase, phrase: p.phrase, count: p.count, here: p.here, bonus: wordBonus(p, section)})),
@@ -518,12 +583,15 @@ function movingCandidates(section, ctx) {
 const CANDIDATE_SOURCES = {phrase: phraseCandidates, word: inSentenceCandidates, start: lineStartCandidates, keyless: keylessCandidates,
     moving: movingCandidates};
 
-// 打った文字で探す（文の途中の文の候補は、行頭から打った所までで）
+// 打った文字で探す（文の途中の文の候補は、行頭から打った所までで）。rank の小さい組が上（action の行頭は文、文の途中は単語）。
+// action の文の続きがあれば、続きだけ（continuationCandidates）
 function candidates(section, ctx) {
+    const rest = continuationCandidates(section, ctx);
+    if (rest.length) return rest;
     return CANDIDATE_SOURCES[ctx.mode](section, ctx)
         .map(item => ({...item, score: fuzzyScore(item.query ?? ctx.query, item.match)}))
         .filter(item => item.score !== null)
-        .sort((a, b) => (b.score + b.bonus) - (a.score + a.bonus))
+        .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0) || (b.score + b.bonus) - (a.score + a.bonus))
         .slice(0, 20);
 }
 
@@ -628,7 +696,8 @@ function accept(item) {
 // 打ちかけがある（「.」で終えた所は、文を書き終えたと見て打ちかけにしない）
 const typing = ctx => Boolean(ctx.query) && !ctx.query.endsWith('.');
 
-// 候補が出ているときのキー操作。Enter は打ちかけがあるか ↑↓ で選んだときだけ確定（改行を邪魔しない。「.」の後の Enter は改行）
+// 候補が出ているときのキー操作。Enter は打ちかけがあるか ↑↓ で選んだとき、action の文の続きを出しているときだけ確定
+// （改行を邪魔しない。「.」の後の Enter は改行）
 function handleSuggestKey(event) {
     const s = state.suggest;
     if (!s || s.el !== event.target) return false;
@@ -639,7 +708,7 @@ function handleSuggestKey(event) {
     }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         moveActive(event.key === 'ArrowDown' ? 1 : -1);
-    } else if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey && (typing(s.ctx) || s.moved))) {
+    } else if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey && (typing(s.ctx) || s.moved || s.items[0].continuing))) {
         accept(s.items[s.active]);
     } else if (event.key === 'Escape') {
         hideSuggestions();
@@ -664,6 +733,7 @@ function applyDictionary(body) {
     const groupsChanged = JSON.stringify(body.groups) !== JSON.stringify(state.groups);
     state.phrases = body.phrases;
     state.words = body.words;
+    state.sentences = body.sentences;
     state.groups = body.groups;
     state.defaultSections = body.default_sections;
     if (!state.loaded) {
@@ -2285,7 +2355,8 @@ function bulkContext(el) {
             ...sentenceQuery(before.slice(lead), lead)};
     }
     const query = before.trimStart();
-    return {...base, mode: 'keyless', key: null, query, queryStart: before.length - query.length};
+    const queryStart = before.length - query.length;
+    return {...base, mode: 'keyless', key: null, query, queryStart, typed: query, sentenceStart: queryStart};
 }
 
 // ---- 段落（A, B を除いた名前）・キー・語句を選ぶ欄（キーを移す・単語のマークの設定） ----

@@ -104,6 +104,21 @@ def wait_for_word(page, word):
     page.wait_for_function("word => state.words.some(w => w.word === word)", arg=word)
 
 
+def suggestion_labels(page):
+    """出ている候補の文字（件数を除く。しまっていれば空）"""
+    return page.evaluate("() => document.getElementById('suggestions').hidden ? [] : "
+                         "[...document.querySelectorAll('#suggestions li')].map(li => li.firstChild.textContent)")
+
+
+def expect_labels(page, expected):
+    """出ている候補の文字が expected（上から順に）になるのを待つ"""
+    for _ in range(40):
+        if suggestion_labels(page) == expected:
+            return
+        page.wait_for_timeout(50)
+    assert suggestion_labels(page) == expected
+
+
 # ---- テスト ----
 
 def test_browse_button_loads_the_chosen_folder(page, imgs, monkeypatch):
@@ -623,7 +638,7 @@ def test_action_suggests_words_inside_a_sentence(page, imgs):
     wait_for_word(page, "spread")
 
     editor = open_editor(page, "b.png", section="action")
-    editor.press_sequentially("she sp")  # 行頭から打った文字に合う文が無いので、単語が上（合う文があれば文が上）
+    editor.press_sequentially("she sp")  # 文の途中（2語目から）は、単語が全部の文より上
     expect(page.locator("#suggestions li.active")).to_contain_text("spread")
     editor.press("Enter")
     assert editor.input_value() == "she spread, "  # 行末なら ", "（欄を離れると行末のカンマは消える）
@@ -639,12 +654,13 @@ def test_action_suggests_sentences_by_the_whole_line(page, imgs):
 
     editor = open_editor(page, "b.png", section="action")
     shown = page.locator("#suggestions:visible li.active")
-    for typed in ["girl it", "girl, i"]:  # 候補で girl を選ぶと後ろに ", " が付く
-        editor.fill("")
-        editor.press_sequentially(typed)
-        expect(shown).to_contain_text("girl is talking.")
+    editor.press_sequentially("girl it")  # 合う単語が無いので、文が上
+    expect(shown).to_contain_text("girl is talking.")
     editor.press("Enter")
     assert editor.input_value() == "girl is talking."
+    editor.fill("")
+    editor.press_sequentially("girl, i")  # 候補で girl を選ぶと後ろに ", " が付く。文の途中は単語が上で、文はその下
+    expect_labels(page, ["is", "girl", "talking", "girl is talking."])
 
     editor.fill("girl arms")
     editor.evaluate("el => el.setSelectionRange(5, 5)")  # girl |arms
@@ -663,6 +679,114 @@ def test_bulk_keyless_text_suggests_sentences_by_the_whole_line(page, imgs):
     expect(page.locator("#suggestions:visible li.active")).to_contain_text("girl is talking.")
     bulk.press("Tab")
     assert bulk.input_value() == "girl is talking."
+
+
+def write_bicycle(page):
+    """action に guy is standing. と guy is standing, with bicycle. を入れる（別の画像に）"""
+    write(page, "a.png", "guy is standing.", section="action")
+    write(page, "c.png", "guy is standing, with bicycle.", section="action")
+    wait_for_word(page, "bicycle")
+
+
+def test_action_suggests_whole_sentences_and_the_rest_of_a_sentence_others_go_on_from(page, imgs):
+    # action の文の候補は、使っている文（カンマで分けない。ピリオドの有り無しだけ違う文は1つ）。ほかの文がカンマで続く文
+    # （guy is standing.）は「.」を外して出し、選ぶとその続き（「.」が上、あとは使用回数の多い順）だけを出す。
+    # 続きを選ぶと、行の頭からその文にする。Enter は一番上の続きを選ぶ
+    load_dir(page, imgs)
+    write_bicycle(page)
+    editor = open_editor(page, "b.png", section="action")
+    editor.press_sequentially("gust")
+    expect_labels(page, ["guy is standing", "guy is standing, with bicycle."])
+    editor.press("Enter")
+    assert editor.input_value() == "guy is standing"
+    expect_labels(page, [".", ", with bicycle."])
+    editor.press("Enter")
+    assert editor.input_value() == "guy is standing."
+
+    editor.fill("")
+    editor.press_sequentially("gust")
+    editor.press("Enter")
+    expect_labels(page, [".", ", with bicycle."])
+    editor.press("ArrowDown")
+    editor.press("Enter")
+    assert editor.input_value() == "guy is standing, with bicycle."
+
+    editor.fill("")
+    editor.press_sequentially("gust")
+    expect_labels(page, ["guy is standing", "guy is standing, with bicycle."])
+    editor.press("ArrowDown")
+    editor.press("Enter")
+    assert editor.input_value() == "guy is standing, with bicycle."
+
+
+def test_action_puts_sentences_first_at_the_line_start_and_words_first_inside_a_sentence(page, imgs):
+    # 行頭（1語目）は文の候補が全部の単語より上（by で bicycle より guy is standing, with bicycle. が上）。
+    # 文の途中（2語目から）は、単語が全部の文より上
+    load_dir(page, imgs)
+    write_bicycle(page)
+    editor = open_editor(page, "b.png", section="action")
+    editor.press_sequentially("by")
+    expect_labels(page, ["guy is standing, with bicycle.", "bicycle"])
+    editor.press("Enter")
+    assert editor.input_value() == "guy is standing, with bicycle."
+
+    editor.fill("")
+    editor.press_sequentially("guy is standing, with by")
+    expect_labels(page, ["bicycle", "guy is standing, with bicycle."])
+    editor.fill("")
+    editor.press_sequentially("she rides b")
+    expect_labels(page, ["bicycle"])
+
+
+def test_action_suggests_the_rest_of_a_sentence_after_a_chosen_word_and_its_comma(page, imgs):
+    # 単語を選ぶと後ろに ", " が付く。行頭から打った所（後ろのカンマと空白は除く）が文の「.」の前かカンマの前と同じなら、
+    # 続きを出す（「.」も）。Enter は、打ちかけが無くても一番上の続きを選ぶ
+    load_dir(page, imgs)
+    write_bicycle(page)
+    editor = open_editor(page, "b.png", section="action")
+    editor.press_sequentially("guy is stan")
+    expect(page.locator("#suggestions:visible li.active")).to_have_text(re.compile(r"^standing"))
+    editor.press("Enter")
+    assert editor.input_value() == "guy is standing, "
+    expect_labels(page, [".", ", with bicycle."])
+    editor.press("ArrowDown")
+    editor.press("Enter")
+    assert editor.input_value() == "guy is standing, with bicycle."
+
+    editor.fill("")
+    editor.press_sequentially("guy is standing, ")
+    expect_labels(page, [".", ", with bicycle."])
+    editor.press("Enter")
+    assert editor.input_value() == "guy is standing."
+
+    editor.fill("")
+    editor.press_sequentially("guy is standing ")  # 空白だけで終わる所（次の語を打つ所）では、続きを出さない
+    expect(page.locator("#suggestions")).to_be_hidden()
+
+    editor.fill("guy is standin with")
+    editor.evaluate("el => el.setSelectionRange(14, 14)")  # guy is standin| with
+    editor.press_sequentially("g")  # 後ろに語が続く所でも、続きを出さない（単語だけ）
+    expect_labels(page, ["standing"])
+
+
+def test_bulk_keyless_text_suggests_sentences_of_action_like_the_cell(page, imgs):
+    # 一括入力も同じ: 行頭は文が上、ほかの文がカンマで続く文は「.」を外して出し、選ぶと続きを出す
+    load_dir(page, imgs)
+    write_bicycle(page)
+    row(page, "b.png").locator("td.meta").click()
+    page.select_option("#bulkSection", "action")
+    bulk = page.locator("#bulkText")
+    bulk.press_sequentially("by")
+    expect_labels(page, ["guy is standing, with bicycle.", "bicycle"])
+    bulk.fill("")
+    bulk.press_sequentially("gust")
+    expect_labels(page, ["guy is standing", "guy is standing, with bicycle."])
+    bulk.press("Tab")
+    assert bulk.input_value() == "guy is standing"
+    expect_labels(page, [".", ", with bicycle."])
+    bulk.press("ArrowDown")
+    bulk.press("Tab")
+    assert bulk.input_value() == "guy is standing, with bicycle."
 
 
 def test_enter_after_a_period_breaks_the_line(page, imgs):
@@ -709,8 +833,8 @@ def test_bulk_enter_does_not_add(page, imgs):
     page.evaluate("() => { window.bulkSubmits = 0; "
                   "document.getElementById('bulkForm').addEventListener('submit', () => window.bulkSubmits++); }")
     bulk = page.locator("#bulkText")
-    bulk.press_sequentially("she is standing")
-    expect(page.locator("#suggestions:visible li.active")).to_contain_text("she is standing.")
+    bulk.press_sequentially("she is standing")  # 使っている文の「.」の前まで打ったので、続きの「.」だけを出す
+    expect_labels(page, ["."])
     bulk.press_sequentially(".")
     expect(page.locator("#suggestions")).to_be_hidden()
     bulk.press("Enter")
