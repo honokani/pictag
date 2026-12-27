@@ -20,6 +20,8 @@ const state = {
     foldedHints: new Set(),  // hint を畳んだ画像の名前（プロジェクトごとにブラウザに覚える）
     foldedSections: new Set(),  // 畳んだ段落の列（プロジェクトごとにブラウザに覚える）
     sideView: 'hint',     // hint の列に出すもの（hint / preview / hint_by_qwen。出せないものなら先頭。プロジェクトごとにブラウザに覚える）
+    sideFolded: true,     // 右端の列（hint / preview / hint_by_qwen）を「hint ▶」の幅に畳んでいるか（見ることが少ないので最初は畳む。
+                          // プロジェクトごとにブラウザに覚える）
     thumbZoomed: false,   // サムネイルを 1.5 倍に広げているか（プロジェクトごとにブラウザに覚える）
     qwen: false,          // qwen版かmuse版で起動したか（下書きの列（🤖🔖🔄🎲）とhint_by_qwenを出す）
     drafter: 'comfyui',   // 下書きを頼む先（comfyui / muse。--qwenならcomfyui、--museならmuse。知らせの名前と、答えの列の名前を変える）
@@ -735,13 +737,21 @@ const sideViews = () => [...(state.hasHints ? ['hint'] : []), 'preview', ...(sta
 // 今出しているもの（選んだものが出せなければ先頭: hint があれば hint、無ければ preview）
 const sideView = () => (sideViews().includes(state.sideView) ? state.sideView : sideViews()[0]);
 
-// hint の列の見出し: 出せるものが2つ以上なら切り替えボタン（押している方が on）、preview だけなら文字だけ
+// hint の列の見出し: 出せるものが2つ以上なら切り替えボタン（押している方が on）、preview だけなら文字だけ。右端の ◀ で列を畳む。
+// 畳んだ列は「hint ▶」だけ（押すと開く。見ることが少ないので、最初は畳む）
 function sideHeadHtml() {
+    if (state.sideFolded) {
+        return '<th class="hint-head side-folded"><button type="button" class="fold-side" title="右端の列（hint・preview など）を開く" ' +
+            'aria-label="右端の列を開く">hint ▶</button></th>';
+    }
     const views = sideViews();
-    if (views.length === 1) return `<th class="hint-head" title="${PREVIEW_TITLE}">preview</th>`;
+    const fold = '<button type="button" class="fold-side" title="この列を畳む" aria-label="右端の列を畳む">◀</button>';
+    if (views.length === 1) {
+        return `<th class="hint-head" title="${PREVIEW_TITLE}"><div class="section-head"><span class="side-name">preview</span>${fold}</div></th>`;
+    }
     const button = view => `<button type="button" class="side-view${sideView() === view ? ' on' : ''}" ` +
         `data-view="${view}" title="${sideTitle(view)}">${sideLabel(view)}</button>`;
-    return `<th class="hint-head">${views.map(button).join('')}</th>`;
+    return `<th class="hint-head"><div class="section-head">${views.map(button).join('')}${fold}</div></th>`;
 }
 
 // 文末の「.」を外す（action の文は確定すると「.」で終わる。単語のマークの語句とは「.」を外して比べる）
@@ -820,7 +830,8 @@ function draftHintHtml(row) {
 }
 
 const SIDE_HTML = {hint: hintHtml, preview: previewHtml, hint_by_qwen: draftHintHtml};
-const sideHtml = row => SIDE_HTML[sideView()](row);
+// 右端の列の欄（畳んでいれば空）
+const sideHtml = row => (state.sideFolded ? '<td class="hint side-folded"></td>' : SIDE_HTML[sideView()](row));
 
 // hint の高さを中身に合わせる（CSS の field-sizing が効かないブラウザ向け。先に全部読んでから書き、描き直しを1回にする）
 function fitHints(root) {
@@ -870,6 +881,25 @@ function saveSideView() {
     }
 }
 
+// 右端の列を畳んでいるかも、プロジェクトごとにブラウザに覚える（覚えていなければ畳む）
+const sideFoldedKey = (name = state.projectName) => `pictag:side-folded:${name}`;
+
+function loadSideFolded() {
+    try {
+        return localStorage.getItem(sideFoldedKey()) !== 'off';
+    } catch {
+        return true;
+    }
+}
+
+function saveSideFolded() {
+    try {
+        localStorage.setItem(sideFoldedKey(), state.sideFolded ? 'on' : 'off');
+    } catch {
+        // 覚えられなくても、畳む・開くはできる
+    }
+}
+
 // サムネイルを広げているかも、プロジェクトごとにブラウザに覚える
 const thumbZoomKey = (name = state.projectName) => `pictag:thumb-zoom:${name}`;
 
@@ -889,9 +919,9 @@ function saveThumbZoom() {
     }
 }
 
-// プロジェクトごとにブラウザに覚えたもの（畳んだもの・hint の列に出すもの・サムネイルの大きさ）を、改名した名前へ移す
+// プロジェクトごとにブラウザに覚えたもの（畳んだもの・hint の列に出すもの・右端の列を畳んだか・サムネイルの大きさ）を、改名した名前へ移す
 function moveRemembered(from, to) {
-    const keys = name => [foldedKey('hints', name), foldedKey('sections', name), sideViewKey(name), thumbZoomKey(name)];
+    const keys = name => [foldedKey('hints', name), foldedKey('sections', name), sideViewKey(name), sideFoldedKey(name), thumbZoomKey(name)];
     const targets = keys(to);
     try {
         keys(from).forEach((key, i) => {
@@ -1004,6 +1034,18 @@ function switchSideView(view) {
     const gap = anchor ? belowHead(anchor) : 0;
     state.sideView = view;
     saveSideView();
+    renderTable();
+    if (anchor) showRowBelowHead(Number(anchor.dataset.index), gap);
+}
+
+// 右端の列を畳む・開く（見出しの「hint ▶」/ ◀）。編集中の欄は先に確定し、表を描き直す
+// 畳む・開くと行の高さが変わるので、見えていた最初の行（上が切れていない行）を、押す前と同じ位置に見せ直す
+function toggleSide() {
+    commitEdit();
+    const anchor = firstWholeRow();
+    const gap = anchor ? belowHead(anchor) : 0;
+    state.sideFolded = !state.sideFolded;
+    saveSideFolded();
     renderTable();
     if (anchor) showRowBelowHead(Number(anchor.dataset.index), gap);
 }
@@ -1257,14 +1299,14 @@ function fitThumbnails() {
 const THUMB_ZOOM = 1.5;     // ▶ で広げたときの大きさ（元の大きさの倍率）
 const THUMB_DEFAULT = 96;  // 測れていないとき（picture を畳んだまま開いたとき）の大きさ（CSS の既定と同じ）
 
-// サムネイルの大きさを入れる。広げているときは 1.5 倍にし、増えた幅は picture より右の畳んでいない列（右端の列も）から
-// 同じだけずつ借りる（--lend の分だけ各列の最小・最大の幅を下げる。段落は最小の幅で、残りは右端の列が取っているため）
+// サムネイルの大きさを入れる。広げているときは 1.5 倍にし、増えた幅は picture より右の畳んでいない列（開いている右端の列も）から
+// 同じだけずつ借りる（--lend の分だけ各列の幅を下げる。段落は決まった幅で、残りは開いている右端の列が取っているため）
 function zoomThumbnails() {
     const base = state.thumbBase || THUMB_DEFAULT;
     const extra = state.thumbZoomed ? Math.round(base * (THUMB_ZOOM - 1)) : 0;
-    const lenders = state.sections.filter(s => s !== 'picture' && !state.foldedSections.has(s)).length + 1;
+    const lenders = state.sections.filter(s => s !== 'picture' && !state.foldedSections.has(s)).length + (state.sideFolded ? 0 : 1);
     $('grid').style.setProperty('--thumb-size', `${base + extra}px`);
-    $('grid').style.setProperty('--lend', `${extra / lenders}px`);
+    $('grid').style.setProperty('--lend', `${lenders ? extra / lenders : 0}px`);
 }
 
 const choiceGroup = group => (group === 'pov' ? state.viewChoices.pov.map(c => c.phrase) : state.viewChoices.camera[Number(group.slice(6))]);
@@ -1648,8 +1690,8 @@ async function sendText(row, section, text) {
     const tr = rowElement(row.index);
     if (tr) {
         tr.querySelector('td.meta').innerHTML = metaHtml(row);
-        // preview を出していれば、書き出す文面も描き直す
-        if (sideView() === 'preview') {
+        // preview を出していれば（右端の列を開いていれば）、書き出す文面も描き直す
+        if (!state.sideFolded && sideView() === 'preview') {
             tr.querySelector('td.hint').outerHTML = previewHtml(row);
             fitHints(tr);
         }
@@ -1881,6 +1923,7 @@ async function opened(name, report = {}) {
     carryFoldedHints(report.renamed);
     state.foldedSections = loadFolded('sections');
     state.sideView = loadSideView();
+    state.sideFolded = loadSideFolded();
     state.thumbZoomed = loadThumbZoom();
     state.selected = new Set();
     state.anchor = null;
@@ -2646,6 +2689,7 @@ function wire() {
         if (fold) toggleSection(fold.closest('th').dataset.section);
         const view = event.target.closest('.side-view');
         if (view) switchSideView(view.dataset.view);
+        if (event.target.closest('.fold-side')) toggleSide();
         if (event.target.closest('.thumb-zoom')) toggleThumbZoom();
         if (event.target.closest('.verb-forms')) guarded(openVerbForms)();
         const button = event.target.closest('.remove-section');

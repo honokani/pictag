@@ -80,6 +80,12 @@ def open_project(page):
     expect(page.locator("#gridBody tr")).to_have_count(SAMPLE_COUNT + 2)
 
 
+def open_side(page):
+    """右端の列（preview・hint_by_qwen）を開く（最初は「hint ▶」の幅に畳んである）"""
+    page.locator("#gridHead th.side-folded .fold-side").click()
+    expect(page.locator("#gridHead th.side-folded")).to_have_count(0)
+
+
 def row(page, name):
     return page.locator(f'#gridBody tr[data-name="{name}"]')
 
@@ -185,6 +191,7 @@ def test_robot_fills_empty_keys_and_hint_by_qwen_shows_the_answer(page, project,
     expect(page.locator("#status")).to_have_class("ok")
     expect(page.locator("#status")).to_contain_text("Qwenの答えはhint_by_qwenで見られます")
 
+    open_side(page)
     side = page.locator('#gridHead .side-view[data-view="hint_by_qwen"]')
     expect(side).to_have_text("hint_by_qwen")
     expect(side).to_have_attribute("title", re.compile("^Qwenが返した文面"))
@@ -202,6 +209,7 @@ def test_muse_uses_the_same_buttons_and_names_the_answer_hint_by_muse(page, proj
     girl = row(page, ASK).locator('td.cell[data-section="girl"] .ln:not(.empty)')
     expect(girl).to_have_text(["looks: standing", "clothes: red dress"])
     expect(page.locator("#status")).to_contain_text("museの答えはhint_by_museで見られます")
+    open_side(page)
     side = page.locator('#gridHead .side-view[data-view="hint_by_qwen"]')
     expect(side).to_have_text("hint_by_muse")
     expect(side).to_have_attribute("title", re.compile("^museが返した文面"))
@@ -229,7 +237,9 @@ def test_without_the_qwen_option_there_is_no_robot(page, project):
     open_project(page)
     expect(page.locator("#gridHead th", has_text="🤖")).to_have_count(0)
     expect(page.locator("td.draft")).to_have_count(0)
+    open_side(page)
     expect(page.locator("#gridHead .side-view")).to_have_count(0)  # 右端の列は preview の文字だけ（今と同じ）
+    expect(page.locator("#gridHead th.hint-head .side-name")).to_have_text("preview")
     expect(page.locator("#draftBatch")).to_be_hidden()  # 📍の右の、選んだ行に頼むボタンも無い
 
 

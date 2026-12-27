@@ -43,6 +43,12 @@ def overflow(page):
     return page.evaluate("() => $('imagesView').scrollWidth - $('imagesView').clientWidth")
 
 
+def open_side(page):
+    """右端の列（hint・preview）を開く（最初は「hint ▶」の幅に畳んである）"""
+    page.locator("#gridHead th.side-folded .fold-side").click()
+    expect(page.locator("#gridHead th.side-folded")).to_have_count(0)
+
+
 def picture_widths(page):
     """picture の欄の幅と、🎥 の行を1行に並べたときの幅（ショットの大きさの組の右端 + 10px + 枠線。折り返していても、行の中身の幅を足して出す）"""
     return page.evaluate("""() => {
@@ -88,6 +94,7 @@ def test_picture_column_is_66_percent_of_one_camera_line_and_keeps_its_width_whi
 def test_hint_takes_the_rest_of_the_width(page, imgs):
     (imgs / "a.txt").write_text("1girl, solo, smile", encoding="utf-8")
     load_dir(page, imgs)
+    open_side(page)
     assert overflow(page) == 0
     picture, line = picture_widths(page)
     assert abs(picture - line * 0.66) <= 1.5
@@ -134,6 +141,7 @@ def test_thumbnail_keeps_its_size_when_picture_values_are_written(page, imgs):
 
 def test_without_hint_the_preview_takes_the_rest_of_the_width(page, imgs):
     load_dir(page, imgs)  # hint が無くても、同じ列に preview を出す
+    open_side(page)
     assert overflow(page) == 0
     picture, line = picture_widths(page)
     assert abs(width(td(page, 'td.cell[data-section="action"]')) - (220 + line - picture)) <= 1.5  # hint があるときと同じ
@@ -143,9 +151,50 @@ def test_without_hint_the_preview_takes_the_rest_of_the_width(page, imgs):
     assert abs(picture - line * 0.66) <= 1.5  # picture は広げない
 
 
-def test_thumbnail_zooms_in_with_width_from_unfolded_columns_right_of_picture(page, imgs):
-    # サムネイルの見出しの ▶ で 1.5 倍に広げる。増えた幅は、picture より右の畳んでいない列（右端の列も）から同じだけずつ借りる。◀ で戻す
+def test_side_column_starts_folded_as_narrow_as_hint_and_keeps_the_other_columns(page, imgs):
+    # 右端の列（hint・preview）は最初は「hint ▶」の幅に畳む。ほかの列の幅は開いているときと同じで、空いた分は右に余る
+    (imgs / "a.txt").write_text("1girl, solo, smile", encoding="utf-8")
     load_dir(page, imgs)
+    head = page.locator("#gridHead th.hint-head")
+    expect(head).to_have_text("hint ▶")
+    td(page, 'td.cell[data-section="girl"] .text').click()  # 長い語句を書いても、段落の列は広げない
+    td(page, 'textarea[data-key="looks"]').fill(", ".join(f"long phrase number {i}" for i in range(12)))
+    page.evaluate("document.activeElement.blur()")
+    expect(td(page, 'td.cell[data-section="girl"] textarea')).to_have_count(0)
+    assert width(head) <= width(head.locator(".fold-side")) + 16  # 「hint ▶」と左右の余白だけ
+    assert overflow(page) == 0
+    picture, line = picture_widths(page)
+    assert abs(picture - line * 0.66) <= 1.5
+    assert abs(width(td(page, 'td.cell[data-section="action"]')) - (220 + line - picture)) <= 1.5
+    for section in ["girl", "guy"]:
+        assert round(width(td(page, f'td.cell[data-section="{section}"]'))) == 220, section
+    assert round(width(td(page, "td.meta"))) == 56
+    grid = page.locator("#grid").bounding_box()
+    assert grid["x"] + grid["width"] < 1800 - 300  # 空いた分は右に余る（表を画面の幅まで広げない）
+
+
+def test_thumbnail_zoom_does_not_borrow_from_the_folded_side_column(page, imgs):
+    # 右端の列を畳んでいるときは、増えた幅を picture より右の畳んでいない段落の列だけで分ける（畳んだ右端の列は変えない）
+    load_dir(page, imgs)
+    head = page.locator("#gridHead th.hint-head")
+    img = td(page, "td.thumb img")
+    columns = {"action": td(page, 'td.cell[data-section="action"]'), "girl": td(page, 'td.cell[data-section="girl"]'),
+               "guy": td(page, 'td.cell[data-section="guy"]')}
+    size, side = width(img), width(head)
+    before = {name: width(column) for name, column in columns.items()}
+    page.locator("#gridHead .thumb-zoom").click()
+    expect(page.locator("#gridHead .thumb-zoom")).to_have_text("◀")
+    assert abs(width(img) - size * 1.5) <= 1
+    for name, column in columns.items():  # 増えた幅（0.5 倍）を3つの列で分ける
+        assert abs(before[name] - width(column) - size * 0.5 / 3) <= 1.5, name
+    assert abs(width(head) - side) < 0.5
+
+
+def test_thumbnail_zooms_in_with_width_from_unfolded_columns_right_of_picture(page, imgs):
+    # サムネイルの見出しの ▶ で 1.5 倍に広げる。増えた幅は、picture より右の畳んでいない列（開いている右端の列も）から同じだけずつ借りる。
+    # ◀ で戻す
+    load_dir(page, imgs)
+    open_side(page)
     page.locator('#gridHead th[data-section="guy"] .fold-section').click()  # 畳んだ列からは借りない
     expect(page.locator('#gridHead th[data-section="guy"]')).to_have_class("folded")
     img = td(page, "td.thumb img")
