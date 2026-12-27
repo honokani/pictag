@@ -39,6 +39,12 @@ def load_dir(page, imgs):
     expect(page.locator("#gridBody tr").first).to_be_attached()
 
 
+def open_side(page):
+    """右端の列（hint・preview・hint_by_qwen）を開く（最初は「hint ▶」の幅に畳んである。開いたかはプロジェクトごとに覚える）"""
+    page.locator("#gridHead th.side-folded .fold-side").click()
+    expect(page.locator("#gridHead th.side-folded")).to_have_count(0)
+
+
 def row(page, name):
     return page.locator(f'#gridBody tr[data-name="{name}"]')
 
@@ -1158,6 +1164,7 @@ def test_rename_button_renames_the_project_and_its_folders(page, imgs, tool):
     load_dir(page, imgs)
     fold_button(page, "guy").click()
     expect(fold_button(page, "guy")).to_have_text("▶")
+    open_side(page)
     write(page, "a.png", "looks: smile")
     button.click()
     expect(page.locator("#status")).to_have_text("保存してから改名してください")
@@ -1183,6 +1190,7 @@ def test_rename_button_renames_the_project_and_its_folders(page, imgs, tool):
     assert (tool.data_out_dir / "renamed").is_dir() and (tool.data_work_dir / "renamed").is_dir()
     expect(filled(page, "a.png")).to_have_text(["looks: smile"])
     expect(fold_button(page, "guy")).to_have_text("▶")  # 畳んだ列も新しい名前で覚えている
+    expect(page.locator("#gridHead th.side-folded")).to_have_count(0)  # 右端の列を開いたことも
 
 
 def test_loading_tells_which_images_got_their_extension_in_the_name(page, imgs):
@@ -1527,9 +1535,33 @@ def test_clicking_beside_view_buttons_does_not_open_editor(page, imgs):
     expect(field(page, "a.png", "place", "picture")).to_have_count(1)
 
 
+def test_side_column_starts_folded_to_hint_and_remembers_opening(page, imgs):
+    # 右端の列（hint・preview・hint_by_qwen）は見ることが少ないので、最初は「hint ▶」の幅に畳む（欄は空）。「hint ▶」で開き、
+    # 開いた見出しの右端の ◀ で畳む。開いたか畳んだかは、プロジェクトごとにブラウザに覚える
+    (imgs / "a.txt").write_text("1girl, solo, smile", encoding="utf-8")
+    load_dir(page, imgs)
+    head = page.locator("#gridHead th.hint-head")
+    expect(head).to_have_text("hint ▶")
+    expect(page.locator("#gridBody td.hint")).to_have_count(3)
+    expect(page.locator("#gridBody td.hint *")).to_have_count(0)  # 欄は空（＋ hint も出さない）
+    open_side(page)
+    expect(page.locator("#gridHead .side-view.on")).to_have_text("hint")
+    expect(head.locator(".fold-side")).to_have_text("◀")
+    expect(row(page, "a.png").locator("td.hint textarea")).to_have_value("1girl, solo, smile")
+    load_dir(page, imgs)  # 読み込み直しても開いたまま
+    expect(row(page, "a.png").locator("td.hint textarea")).to_have_value("1girl, solo, smile")
+    head.locator(".fold-side").click()  # ◀ で畳む
+    expect(head).to_have_text("hint ▶")
+    expect(page.locator("#gridBody td.hint textarea")).to_have_count(0)
+    load_dir(page, imgs)  # 読み込み直しても畳んだまま
+    expect(head).to_have_text("hint ▶")
+    expect(page.locator("#gridBody td.hint *")).to_have_count(0)
+
+
 def test_hint_column_shows_same_name_txt_read_only(page, imgs, tool):
     (imgs / "a.txt").write_text("1girl, solo, smile", encoding="utf-8")
     load_dir(page, imgs)
+    open_side(page)
     expect(page.locator("#gridHead .side-view.on")).to_have_text("hint")  # hint があれば、最初は hint を出す
     hint = row(page, "a.png").locator("td.hint textarea")
     expect(hint).to_have_value("1girl, solo, smile")
@@ -1544,6 +1576,7 @@ def test_hint_shows_the_whole_text_and_can_be_folded(page, imgs):
     long_hint = ", ".join(f"tag{i}" for i in range(150))
     (imgs / "a.txt").write_text(long_hint, encoding="utf-8")
     load_dir(page, imgs)
+    open_side(page)
     hint = row(page, "a.png").locator("td.hint textarea")
     expect(hint).to_have_value(long_hint)
     assert hint.evaluate("el => el.scrollHeight <= el.clientHeight + 1")  # 全文が見える（中でスクロールしない）
@@ -1564,7 +1597,8 @@ CAPTION_A = "picture:\n  - characters: 1 girl\n\ngirl:\n  - looks: standing"
 def test_without_hint_files_the_column_shows_the_caption_preview(page, imgs):
     # hint が無ければ、同じ列に preview（書き出すキャプション）を出す。欄を書き換えると、その行の preview もすぐ変わる
     load_dir(page, imgs)
-    expect(page.locator("#gridHead th.hint-head")).to_have_text("preview")
+    open_side(page)
+    expect(page.locator("#gridHead th.hint-head .side-name")).to_have_text("preview")
     expect(page.locator("#gridHead .side-view")).to_have_count(0)  # 切り替えるものが無いのでボタンにしない
     preview = row(page, "a.png").locator("td.hint textarea")
     expect(preview).to_have_count(0)  # 入力の無い行の preview は空
@@ -1573,10 +1607,21 @@ def test_without_hint_files_the_column_shows_the_caption_preview(page, imgs):
     expect(preview).to_have_attribute("readonly", "")
 
 
+def test_folded_side_column_stays_empty_while_writing(page, imgs):
+    # 畳んだ右端の列は、欄を書き換えても空のまま（preview を出す列でも、開くまで描かない）
+    load_dir(page, imgs)
+    write(page, "a.png", "looks: standing")
+    expect(cell(page, "a.png").locator(".ln:not(.empty)")).to_have_text(["looks: standing"])
+    expect(row(page, "a.png").locator("td.hint *")).to_have_count(0)
+    open_side(page)
+    expect(row(page, "a.png").locator("td.hint textarea")).to_have_value(CAPTION_A)
+
+
 def test_hint_and_preview_buttons_switch_the_column(page, imgs):
     # hint があれば、見出しの hint / preview のボタンで列の中身を切り替える（どちらを出すかはプロジェクトごとに覚える）
     (imgs / "a.txt").write_text("1girl, solo, smile", encoding="utf-8")
     load_dir(page, imgs)
+    open_side(page)
     side = row(page, "a.png").locator("td.hint textarea")
     hint_button, preview_button = (page.locator(f'#gridHead .side-view[data-view="{view}"]') for view in ["hint", "preview"])
     expect(hint_button).to_have_class(re.compile(r"\bon\b"))
@@ -1601,6 +1646,7 @@ def test_switching_hint_and_preview_keeps_the_first_whole_row_where_it_was(page,
     for i in range(8):  # hint は長く（行が高い）、preview は入力が無いので空（行が低い）
         (tall / f"r{i}.txt").write_text(", ".join(f"tag{j}" for j in range(200)), encoding="utf-8")
     load_dir(page, tall)
+    open_side(page)
     head_bottom = "() => $('gridHead').querySelector('th').getBoundingClientRect().bottom"
 
     def below_head(name):
@@ -1632,6 +1678,7 @@ def test_folding_a_column_keeps_the_first_whole_row_where_it_was(page, tmp_path)
     # 列を畳む・開くと hint の列の幅が変わり、行の高さが変わる。見えていた最初の行（上が切れていない行）を、押す前と同じ位置に見せる
     page.set_viewport_size({"width": 1800, "height": 900})
     load_dir(page, tall_rows(tmp_path, 200))
+    open_side(page)
     page.evaluate("y => { $('imagesView').scrollTop += y; }", below_head(page, "r3.png") - 30)  # r3 を見出しの 30px 下に
     assert abs(below_head(page, "r3.png") - 30) <= 1
     for expected in ["▶", "◀"]:  # 畳んで、開く
@@ -1640,11 +1687,25 @@ def test_folding_a_column_keeps_the_first_whole_row_where_it_was(page, tmp_path)
         assert abs(below_head(page, "r3.png") - 30) <= 2, expected
 
 
+def test_folding_the_side_column_keeps_the_first_whole_row_where_it_was(page, tmp_path):
+    # 右端の列を畳む・開くと行の高さが変わる（hint の長い行）。見えていた最初の行（上が切れていない行）を、押す前と同じ位置に見せる
+    page.set_viewport_size({"width": 1800, "height": 900})
+    load_dir(page, tall_rows(tmp_path, 200))
+    open_side(page)
+    page.evaluate("y => { $('imagesView').scrollTop += y; }", below_head(page, "r3.png") - 30)  # r3 を見出しの 30px 下に
+    assert abs(below_head(page, "r3.png") - 30) <= 1
+    for expected in ["hint ▶", "◀"]:  # 畳んで、開く
+        page.locator("#gridHead th.hint-head .fold-side").click()
+        expect(page.locator("#gridHead th.hint-head .fold-side")).to_have_text(expected)
+        assert abs(below_head(page, "r3.png") - 30) <= 2, expected
+
+
 def test_pin_shows_the_row_written_last_right_below_the_head(page, tmp_path):
     # 2段目の右端の 📍（続きへ）: 最後に書き換えた行を、列の見出しのすぐ下に見せる。記録が無いうちは押せない。
     # その行が絞り込みで隠れていれば、絞り込みは変えずに知らせるだけ
     page.set_viewport_size({"width": 1440, "height": 800})
     load_dir(page, tall_rows(tmp_path, 200))
+    open_side(page)
     pin = page.locator("#tools #resumeButton")
     expect(pin).to_have_text("📍")
     expect(pin).to_be_disabled()
@@ -1665,6 +1726,7 @@ def test_opening_a_folded_cell_keeps_that_row_where_it_was(page, tmp_path):
     # 畳んだ列の欄をクリックすると、列が開いて編集が始まる。クリックした行を、押す前と同じ位置に見せる
     page.set_viewport_size({"width": 1800, "height": 900})
     load_dir(page, tall_rows(tmp_path, 120))
+    open_side(page)
     fold_button(page, "guy").click()
     page.evaluate("y => { $('imagesView').scrollTop += y; }", below_head(page, "r2.png") - 30)
     before = below_head(page, "r3.png")
