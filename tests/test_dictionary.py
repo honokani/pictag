@@ -105,6 +105,18 @@ def test_dictionary_counts_uses_in_the_open_project_apart(api, imgs, tmp_path):
     assert words[("action", "spread")] == (1, 0)
 
 
+def test_dictionary_lists_sentences_of_lines_without_a_key(api, imgs, tmp_path):
+    # キーの無い行の文（カンマで分けない。ピリオドの有り無しだけ違う文は1つ）も、ほかの保存済みのプロジェクトを含めた使用回数
+    # （count）と、開いているプロジェクトの分（here）で、使用回数の多い順に渡す（action の候補に使う）
+    api.load(make_images(tmp_path / "imgs" / "other", {"x.png": (64, 64)}))
+    api.write(0, "guy is standing.\nguy is standing, with bicycle.", section="action")
+    api.save()
+    api.load(imgs)
+    api.write(0, "guy is standing", section="action")
+    sentences = [(s["section"], s["sentence"], s["count"], s["here"]) for s in api.dictionary()["sentences"]]
+    assert sentences == [("action", "guy is standing.", 2, 1), ("action", "guy is standing, with bicycle.", 1, 0)]
+
+
 def test_dictionary_has_default_templates(api, imgs):
     api.load(imgs)
     assert api.dictionary()["templates"] == DEFAULT_TEMPLATES

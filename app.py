@@ -18,7 +18,7 @@ from PIL import Image
 from caption_format import parse_line, phrases_of, render_caption, with_line
 import comfyui
 from draft import (ACTION, EXAMPLE_COUNT, REWRITE_INTRO, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES, SPARSE_ACTION_LINES,
-                   VIEW, WORD_SECTIONS, WRITTEN_INTRO, characters_note, clear_drafts, drop_overlaps, fill_section,
+                   VIEW, WORD_SECTIONS, WRITTEN_INTRO, characters_note, clear_drafts, count_sentences, drop_overlaps, fill_section,
                    frequent_words, is_sparse, jpeg_of, keep_word_marks, match_section, parse_caption,
                    pick_random_samples, pick_samples, pick_tiered_samples, reference_words, system_prompt,
                    tidy_sentences, tidy_view, user_prompt, view_groups, written_skeleton)
@@ -36,8 +36,8 @@ from words import (AUTO_KEYS, RENAMED_KEY, add_phrase, check_group_traits, check
                    count_sentence_words, count_words, delete_group, empty_shared, freeze, group_phrases, merge_key, move_phrases,
                    move_registered, name_group, phrase_entries, register_phrases,
                    register_words, remove_phrase, rename_phrase, rename_registered, rename_shared_key, replace_phrases, replace_registered,
-                   replace_registered_sentences, replace_sentences, set_choice, ungroup_phrases, unregister_phrases, unregister_words,
-                   without_period, word_entries)
+                   replace_registered_sentences, replace_sentences, sentence_entries, set_choice, ungroup_phrases, unregister_phrases,
+                   unregister_words, without_period, word_entries)
 
 # ログ設定
 logging.basicConfig(level=logging.INFO)
@@ -266,7 +266,7 @@ class CaptionTool:
         self.dir_name = None
         self.df = pd.DataFrame()
         self.auto_marks = [None] * AUTO_COUNT  # 単語のマークの設定（番号ごとに {section, key, phrase} か None。プロジェクトごと）
-        self.saved_cache = {}  # 他プロジェクトの表: パス → (mtime, 段落, 語句の使用回数, 単語の使用回数)
+        self.saved_cache = {}  # 他プロジェクトの表: パス → (mtime, 段落, 語句の使用回数, 単語の使用回数, 文の使用回数)
         self.hints = {}  # 画像名 → hint（画像フォルダの同じ名前の .txt）
         self.draft_hints = {}  # 画像名 → 下書きの答え（Qwen・muse。data_work/<フォルダ名>/qwen/ の同じ名前の .txt）
         self.renamed_images = {}  # 直近の読み込みで名前を変えた画像（拡張子だけ違う画像）: 元の名前 → 新しい名前
@@ -420,7 +420,7 @@ class CaptionTool:
         return tables
 
     def saved_tables(self):
-        """保存済みの他プロジェクトの (段落, 語句の使用回数, 単語の使用回数)。ファイルが変わらなければ読み直さない"""
+        """保存済みの他プロジェクトの (段落, 語句の使用回数, 単語の使用回数, 文の使用回数)。ファイルが変わらなければ読み直さない"""
         results = []
         for path in self.other_table_paths():
             mtime = path.stat().st_mtime_ns
@@ -432,30 +432,36 @@ class CaptionTool:
                     logger.warning(str(e))
                     continue
                 texts = section_texts(df)
-                cached = (mtime, section_names(df), count_words(texts), count_sentence_words(texts))
+                cached = (mtime, section_names(df), count_words(texts), count_sentence_words(texts), count_sentences(texts))
                 self.saved_cache[path] = cached
             results.append(cached[1:])
         return results
 
     def usage_here(self):
-        """開いているプロジェクト（画面の表。未保存の入力を含む）の (語句, 単語) の使用回数"""
+        """開いているプロジェクト（画面の表。未保存の入力を含む）の (語句, 単語, キーの無い行の文) の使用回数"""
         if 'サムネイル' not in self.df.columns:
-            return Counter(), Counter()
+            return Counter(), Counter(), Counter()
         texts = section_texts(self.df)
-        return count_words(texts), count_sentence_words(texts)
+        return count_words(texts), count_sentence_words(texts), count_sentences(texts)
+
+    def usage_all(self):
+        """使用中の (語句, 単語, キーの無い行の文) の使用回数（他プロジェクトの保存済みの表 + 今の表）"""
+        counts = self.usage_here()
+        for _, *saved in self.saved_tables():
+            for count, more in zip(counts, saved):
+                count.update(more)
+        return counts
 
     def usage(self):
         """使用中の (語句, 単語) の使用回数（他プロジェクトの保存済みの表 + 今の表）"""
-        phrases, words = self.usage_here()
-        for _, saved_phrases, saved_words in self.saved_tables():
-            phrases.update(saved_phrases)
-            words.update(saved_words)
-        return phrases, words
+        return self.usage_all()[:2]
 
     def dictionary(self):
-        """画面に渡す辞書（使用中 + 共用辞書の語句・単語、確定タグ、kind）。here は開いているプロジェクトでの使用回数"""
-        (phrases, words), (here_phrases, here_words) = self.usage(), self.usage_here()
+        """画面に渡す辞書（使用中 + 共用辞書の語句・単語、使用中のキーの無い行の文（actionの候補）、確定タグ、kind）。
+        here は開いているプロジェクトでの使用回数"""
+        (phrases, words, sentences), (here_phrases, here_words, here_sentences) = self.usage_all(), self.usage_here()
         return {'phrases': phrase_entries(phrases, self.shared, here_phrases), 'words': word_entries(words, self.shared, here_words),
+                'sentences': sentence_entries(sentences, here_sentences),
                 'templates': self.shared['templates'], 'groups': self.shared['groups'],
                 'fixed_sections': FIXED_SECTIONS, 'default_sections': DEFAULT_SECTIONS, 'auto_keys': AUTO_KEYS}
 

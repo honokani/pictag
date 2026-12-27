@@ -70,6 +70,13 @@ def word_entries(usage, shared, here=None):
             for s, w in sorted(set(usage) | in_shared, key=lambda t: (-usage.get(t, 0), t))]
 
 
+def sentence_entries(usage, here=None):
+    """使用中のキーの無い行の文（使用回数の多い順）。here は開いているプロジェクトでの使用回数"""
+    here = here or {}
+    return [{'section': s, 'sentence': t, 'count': n, 'here': here.get((s, t), 0)}
+            for (s, t), n in sorted(usage.items(), key=lambda item: (-item[1], item[0]))]
+
+
 def register_phrases(shared, entries):
     """(段落, キー, 語句) を共用辞書に足す（既にあるものは足さない）"""
     known = {phrase_id(p) for p in shared['phrases']}

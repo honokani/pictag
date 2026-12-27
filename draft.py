@@ -368,16 +368,27 @@ def drop_bullet(line):
     return re.sub(r'^\s*-*\s*', '', line)
 
 
-def tidy_sentences(lines):
-    """答えのactionの行を整える: 各行の行頭の空白とmdの箇条書きの「- 」を外してから（キーのある行も。1行に続けた文の頭も）、
-    文（キーの無い行）は1文ずつに分け（. ! ?と空白の後ろ）、行末のカンマを外して、. ! ?で終わらない文に「.」を足し、
-    昇順（大文字・小文字は問わない）に並べる。キーのある行は、そのまま前に置く（手で書いた文を確定するときと同じ。
-    control.jsのorderSentences）"""
-    keyed = [drop_bullet(line) for line in lines if parse_line(line)[0]]
+def keyless_sentences(lines):
+    """キーの無い行の文: 行頭の空白とmdの箇条書きの「- 」を外し（1行に続けた文の頭も）、1文ずつに分け（. ! ?と空白の後ろ。
+    カンマでは分けない）、行末のカンマを外して、. ! ?で終わらない文に「.」を足す（書いた順）"""
     parts = [re.sub(r'[\s,]+(?=[.!?]?$)', '', drop_bullet(part)) for line in lines if not parse_line(line)[0]
              for part in re.split(r'(?<=[.!?])\s+', line.strip())]
-    sentences = [part if part.endswith(SENTENCE_END) else f'{part}.' for part in parts if re.search(r'[^\s,.!?]', part)]
-    return [*keyed, *sorted(sentences, key=str.lower)]
+    return [part if part.endswith(SENTENCE_END) else f'{part}.' for part in parts if re.search(r'[^\s,.!?]', part)]
+
+
+def tidy_sentences(lines):
+    """答えのactionの行を整える: 各行の行頭の空白とmdの箇条書きの「- 」を外してから（キーのある行も）、文（キーの無い行）は
+    keyless_sentencesで1文ずつ「.」で終え、昇順（大文字・小文字は問わない）に並べる。キーのある行は、そのまま前に置く
+    （手で書いた文を確定するときと同じ。control.jsのorderSentences）"""
+    keyed = [drop_bullet(line) for line in lines if parse_line(line)[0]]
+    return [*keyed, *sorted(keyless_sentences(lines), key=str.lower)]
+
+
+def count_sentences(section_texts):
+    """[(段落, 入力)] から (段落, キーの無い行の文) の使用回数を数える（文はkeyless_sentences。カンマでは分けず、ピリオドの
+    有り無しだけ違う文は1つ。同じ入力の同じ文は1回）。actionの候補に使う（control.jsのsentenceItems）"""
+    return Counter((section, sentence) for section, text in section_texts
+                   for sentence in dict.fromkeys(keyless_sentences(text.splitlines())))
 
 
 def is_sentence(line):
