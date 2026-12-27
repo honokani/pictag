@@ -80,7 +80,9 @@ def test_marks_are_four_columns_of_eight(page, imgs):
 
 def test_picture_column_is_66_percent_of_one_camera_line_and_keeps_its_width_while_editing(page, imgs):
     # 🎥 の行を1行に並べた幅（ショットの大きさの組の右端 + 10px）の 66%。🎥 はショットの大きさの組だけ2段目に折り返す
+    # （右端の列を開いているとき。畳んでいるときは、空いた幅を足す）
     load_dir(page, imgs)
+    open_side(page)
     picture, line = picture_widths(page)
     assert abs(picture - line * 0.66) <= 1.5
     groups = [td(page, ".choice-row.camera .group").nth(i).bounding_box()["y"] for i in range(3)]
@@ -151,26 +153,53 @@ def test_without_hint_the_preview_takes_the_rest_of_the_width(page, imgs):
     assert abs(picture - line * 0.66) <= 1.5  # picture は広げない
 
 
-def test_side_column_starts_folded_as_narrow_as_hint_and_keeps_the_other_columns(page, imgs):
-    # 右端の列（hint・preview）は最初は「hint ▶」の幅に畳む。ほかの列の幅は開いているときと同じで、空いた分は右に余る
+# 表が画面の幅いっぱいで（右に地の色を出さない）、はみ出していない
+FILLED = ("() => Math.abs($('grid').getBoundingClientRect().right - $('imagesView').clientWidth) <= 1 && "
+          "$('imagesView').scrollWidth <= $('imagesView').clientWidth")
+
+
+def test_side_column_starts_folded_as_narrow_as_hint_and_gives_the_rest_to_columns_but_action(page, imgs):
+    # 右端の列（hint・preview）は最初は「hint ▶」の幅に畳む。表は画面の幅いっぱいのままで、空いた幅は picture から else までの
+    # 畳んでいない列（action を除く）に等分して渡す（端数は右端の列へ）。長い語句を書いても、段落の列は広げない
     (imgs / "a.txt").write_text("1girl, solo, smile", encoding="utf-8")
     load_dir(page, imgs)
     head = page.locator("#gridHead th.hint-head")
     expect(head).to_have_text("hint ▶")
-    td(page, 'td.cell[data-section="girl"] .text').click()  # 長い語句を書いても、段落の列は広げない
+    td(page, 'td.cell[data-section="girl"] .text').click()
     td(page, 'textarea[data-key="looks"]').fill(", ".join(f"long phrase number {i}" for i in range(12)))
     page.evaluate("document.activeElement.blur()")
     expect(td(page, 'td.cell[data-section="girl"] textarea')).to_have_count(0)
-    assert width(head) <= width(head.locator(".fold-side")) + 16  # 「hint ▶」と左右の余白だけ
-    assert overflow(page) == 0
+    assert width(head) <= width(head.locator(".fold-side")) + 20  # 「hint ▶」と左右の余白（と等分の端数）だけ
+    assert page.evaluate(FILLED)
+    girl, guy = (width(td(page, f'td.cell[data-section="{s}"]')) for s in ["girl", "guy"])
+    give = girl - 220
+    assert give > 100 and abs(guy - girl) <= 1  # girl と guy に同じだけ
     picture, line = picture_widths(page)
-    assert abs(picture - line * 0.66) <= 1.5
-    assert abs(width(td(page, 'td.cell[data-section="action"]')) - (220 + line - picture)) <= 1.5
-    for section in ["girl", "guy"]:
-        assert round(width(td(page, f'td.cell[data-section="{section}"]'))) == 220, section
+    assert abs(picture - give - line * 0.66) <= 1.5  # picture にも同じだけ
+    assert abs(width(td(page, 'td.cell[data-section="action"]')) - (220 + line - (picture - give))) <= 1.5  # action には渡さない
     assert round(width(td(page, "td.meta"))) == 56
-    grid = page.locator("#grid").bounding_box()
-    assert grid["x"] + grid["width"] < 1800 - 300  # 空いた分は右に余る（表を画面の幅まで広げない）
+
+    page.locator('#gridHead th[data-section="guy"] .fold-section').click()  # 畳んだ列には渡さず、picture と girl で分ける
+    expect(page.locator('#gridHead th[data-section="guy"]')).to_have_class("folded")
+    assert page.evaluate(FILLED)
+    assert width(td(page, 'td.cell[data-section="girl"]')) - 220 > give + (220 - 28) / 2 - 1.5
+
+
+def test_folded_side_column_shares_the_rest_again_when_the_width_changes(page, imgs):
+    # 窓の幅を変えたときと、共用辞書の画面から戻ったときも、空いた幅を配り直す（右に地の色を出さず、はみ出さない）
+    load_dir(page, imgs)
+    girl = td(page, 'td.cell[data-section="girl"]')
+    before = width(girl)
+    page.set_viewport_size({"width": 1500, "height": 800})
+    page.wait_for_function(FILLED)
+    narrowed = width(girl)
+    assert before - narrowed >= 300 / 3 - 1.5  # 狭めた分を picture・girl・guy で分けて減らす（picture が高くなればサムネイルの分も）
+    assert abs(width(td(page, 'td.cell[data-section="guy"]')) - narrowed) <= 1
+    page.click('.tab[data-view="dictionary"]')
+    page.click('.tab[data-view="images"]')
+    page.wait_for_function(FILLED)
+    assert abs(width(girl) - narrowed) <= 1  # 戻っても同じ（窓の幅を変えたときも、サムネイルまで測り直している）
+    assert width(page.locator("#gridHead th.hint-head")) <= width(page.locator("#gridHead .fold-side")) + 20
 
 
 def test_thumbnail_zoom_does_not_borrow_from_the_folded_side_column(page, imgs):

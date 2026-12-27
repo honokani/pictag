@@ -130,8 +130,10 @@ th.draft-head, td.draft { width: 28px; min-width: 28px; padding: 4px 0; text-ali
 .draft-btn:disabled { opacity: .3; }
 
 /* --lend: サムネイルを広げたときに、picture より右の畳んでいない列と開いている右端の列から借りる幅（JS が入れる。picture と畳んだ列は
-   自分の幅が優先）。段落の列は決まった幅（右端の列を畳んで表が狭くなっても、広げない） */
-td.cell { width: calc(220px - var(--lend, 0px)); min-width: calc(220px - var(--lend, 0px)); max-width: calc(380px - var(--lend, 0px)); cursor: text; }
+   自分の幅が優先）。--give: 右端の列を畳んでいるときに、空いた幅を picture から else までの畳んでいない列（action を除く）に等分して
+   渡す幅（JS が表の素の幅を測って入れる）。段落の列は決まった幅（中の長い語句では広げない） */
+td.cell { width: calc(220px - var(--lend, 0px) + var(--give, 0px)); min-width: calc(220px - var(--lend, 0px) + var(--give, 0px));
+    max-width: calc(380px - var(--lend, 0px) + var(--give, 0px)); cursor: text; }
 td.cell .text { white-space: pre-wrap; word-break: break-word; min-height: 1.5em; }
 td.cell .ln.empty { color: #b8b8b8; }
 td.cell .ln.auto { font-style: italic; color: #4a5a7a; }
@@ -146,8 +148,9 @@ td.cell .clips { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-bottom: 2p
 td.cell .clips button { padding: 0 5px; border-radius: 3px; border-color: #ccc; color: #444; font-size: 12px; line-height: 1.6; }
 
 /* picture の列は、🎥 の行を1行に並べた幅（最後のボタンの右端 + 10px）の 66%（幅は JS が測って --picture-width に入れる。🎥 のボタンは2段に折り返す）。
-   空けた幅は action に足す（--action-extra）。残りの幅は hint の列（hint が無いときは preview） */
-td.cell[data-section="picture"] { width: var(--picture-width, 420px); min-width: var(--picture-width, 420px); }
+   空けた幅は action に足す（--action-extra）。残りの幅は hint の列（hint が無いときは preview）。右端の列を畳んでいるときは、残りの幅を
+   action のほかの列と同じだけもらう（--give） */
+td.cell[data-section="picture"] { width: calc(var(--picture-width, 420px) + var(--give, 0px)); min-width: calc(var(--picture-width, 420px) + var(--give, 0px)); }
 td.cell[data-section="action"] { width: calc(220px + var(--action-extra, 0px) - var(--lend, 0px)); min-width: calc(220px + var(--action-extra, 0px) - var(--lend, 0px)); max-width: calc(380px + var(--action-extra, 0px) - var(--lend, 0px)); }
 .choices { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; font-size: 12px; }
 .choice-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
@@ -218,11 +221,12 @@ td.hint textarea {
 td.hint.folded .hint-toggle { position: static; }
 /* hint の列には preview（書き出すキャプション）も出す。hint があれば見出しの hint / preview で切り替える（押している方が黒） */
 td.hint.preview textarea { padding-right: 6px; }  /* preview には畳むボタンが無い */
-/* 右端の列を畳んだとき（見ることが少ないので最初は畳む）: 見出しの「hint ▶」の幅だけ（欄は空）。表を画面の幅まで広げず
-   （広げると段落の列が広がる）、ほかの列の幅は開いているときと同じにして、空いた分は右に余らせる */
+/* 右端の列を畳んだとき（見ることが少ないので最初は畳む）: 見出しの「hint ▶」の幅だけ（欄は空）。表は画面の幅いっぱいのままで、
+   空いた幅は picture から else までの畳んでいない列（action を除く）に等分して渡す（--give。端数は右端の列へ）。
+   #grid.natural は、JS が表の素の幅（画面の幅に広げる前）を測る間だけ */
 th.hint-head.side-folded, td.hint.side-folded { width: auto; min-width: 0; }
 th.hint-head.side-folded .fold-side { white-space: nowrap; }
-#grid:has(th.side-folded) { min-width: 0; }
+#grid.natural { min-width: 0; }
 th .side-view { padding: 0 6px; font-size: 12px; line-height: 1.6; color: #555; border-color: #ccc; }
 th .side-view + .side-view { margin-left: 2px; }
 th .side-view.on { background: #1f1f1f; border-color: #1f1f1f; color: #fff; cursor: default; }
