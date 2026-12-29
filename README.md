@@ -48,9 +48,12 @@ data_work/tokenizer/qwen3vl_tokenizer.json        # トークン数を数える�
 キャプションは Krea 2 向けの構造化テキストです。段落ごとにまとめ、空の段落は出しません。キー付きの行では、末尾の語が同じ語句をまとめます（`long hair, black hair` → `long black hair`）。
 
 ```
+action:
+  - girl is standing.
+
 girl:
-  - looks: full body shot, standing
-  - body: long black hair, bare hands
+  - looks: smile
+  - head: long black hair
 ```
 
 トークンの上限 507 は、musubi-tuner と Krea 公式の実装でキャプションに使える長さです。超えた分は末尾から黙って切られます。

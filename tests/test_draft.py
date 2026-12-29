@@ -20,10 +20,10 @@ from subjects import base_name
 
 PICTURE = ["place", "characters", "vibes", "view", "extra"]
 SUBJECT = ["looks", "clothes", "body"]
-# ひな形のpictureのextraとelseに添える、書くもの
+# ひな形のpictureのextraとelseに添える、書くもの（elseの例には、actionの文に書く姿勢を入れない）
 EXTRA_LINE = ("  - extra: (other notable things that place does not name, such as speech bubbles, text or objects; "
               "nothing about the characters)")
-ELSE_LINE = "  - (only main characters that are not people, such as an animal or a monster; e.g. dog: brown fur, sitting)"
+ELSE_LINE = "  - (only main characters that are not people, such as an animal or a monster; e.g. dog: brown fur, long ears)"
 # ひな形の人物の段落のキーに添える、書くもの（looksは一時的なもの（視線はactionへ）。headは顔と髪で、変わらないものと部位の今の状態（closed eyesなど）。clothes・bodyは普遍的なもの。headの無い段落では、髪はbody、部位の状態はlooks）
 LOOKS_LINE = ("  - looks: (temporary states only, such as expression; the state of a part of the face or hair, such as open mouth, "
               "goes to head if there is a head key; gaze such as looking at viewer goes to action)")

@@ -56,9 +56,10 @@ REWRITE_INTRO = ("Part of the caption for this image is already written. Use wha
 # 人物が分かるとき（その行に書いてあるとき）に頼む文の直前で伝える、誰がいるかと、その人物を指す語（縛らずに、事実と使う語を伝える）
 CHARACTERS_NOTE = 'The characters in this image: {characters}. Use these words for them: {words}.'
 # キーの無い段落に添える、書くものと書き方の例（elseは人物でない主役だけを、主役ごとにキーで書く。ほかは短い文）。
-# elseは名前だけだと「そのほか」と読まれ、物（window: large glass pane）まで入るので、人物でない主役だけと書く
+# elseは名前だけだと「そのほか」と読まれ、物（window: large glass pane）まで入るので、人物でない主役だけと書く。
+# 例には姿勢（sitting）を書かない（姿勢は、指示文どおりactionの文に書く）
 KEYLESS_EXAMPLES = {OTHERS: '(only main characters that are not people, such as an animal or a monster; '
-                            'e.g. dog: brown fur, sitting)'}
+                            'e.g. dog: brown fur, long ears)'}
 # pictureのextra。ひな形に書くもの（KEY_NOTES）を添え、答えからは、キャプションのほかの所と重なる語句を外す（drop_overlaps）
 EXTRA = ('picture', 'extra')
 # ひな形のキーの行に添える、そのキーに書くもの（段落, キー）→ 説明。pictureのextraは名前だけだと「おまけ」と読まれ、
