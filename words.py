@@ -16,13 +16,25 @@ from groups import assigned, group_of, in_group, naming, normalize_groups
 RESERVED_SECTIONS = {'サムネイル', 'is_dead', 'mark', 'marks', 'edited_at'}  # 表の固定列と同じ名前は使えない
 
 # 確定タグ: 段落ごとのキーの並び（空の欄にも出す）。段落の名前（A, B を除いた名前でも）の組が無い人物などの段落
-# （guy / dog …）には subject を使う。girl だけ head（顔と髪の、変わらないもの。looks は表情などの一時的なもの）を looks の次に置く
+# （guy / dog …）にはsubjectを使う。girlだけhead（顔と髪。変わらないものも、部位の今の状態（closed eyesなど）も。looksは人物全体の一時的なもの）をlooksの次に置く
 DEFAULT_TEMPLATES = {'picture': ['place', 'characters', 'vibes', 'view', 'extra'], 'subject': ['looks', 'clothes', 'body'],
                      'girl': ['looks', 'head', 'clothes', 'body']}
 AUTO_KEYS = ['characters']  # 自動で作るキー（入力欄には出さない）
 RENAMED_KEY = ('face', 'head')  # 前のキー → 今のキー（girl の face を head にした）。起動時に、どの段落の前のキーも今のキーへまとめる
+# 顔と髪の部位の今の状態（closed eyesなど）を移す元 → 先（0.6.14でlooksからheadにした）。起動時に1回だけ、前のデータを移す
+PART_STATE_KEYS = ('looks', 'head')
 
 WORD = re.compile(r'[^\s,.;:!?"()\[\]]+')  # 単語（girl's のアポストロフィは残す）
+# 顔と髪の部位の名前。headのある段落では、これを名指しする語句（closed eyes・open mouth・wet hair）は、部位の今の状態としてheadに書く
+HEAD_PARTS = frozenset({'eye', 'eyes', 'eyebrow', 'eyebrows', 'eyelash', 'eyelashes', 'eyelid', 'eyelids', 'pupil', 'pupils',
+                        'mouth', 'lip', 'lips', 'tooth', 'teeth', 'fang', 'fangs', 'tongue', 'cheek', 'cheeks', 'nose',
+                        'ear', 'ears', 'hair', 'bangs'})
+# 部位を名指ししてもheadに移さない語: 飾り（clothesに書く。blue hair tie）、手や腕（しぐさ。hand on cheek）、
+# 視線（actionに書く。eye contact）
+NOT_HEAD_STATES = frozenset({'tie', 'ties', 'ribbon', 'ribbons', 'clip', 'clips', 'band', 'bands', 'pin', 'pins', 'ornament',
+                             'ornaments', 'bow', 'bows', 'scrunchie', 'scrunchies', 'flower', 'flowers', 'accessory',
+                             'accessories', 'ring', 'rings', 'piercing', 'piercings', 'patch', 'hand', 'hands', 'finger',
+                             'fingers', 'arm', 'arms', 'looking', 'contact', 'staring', 'gaze'})
 
 
 def count_words(section_texts):
@@ -365,6 +377,18 @@ def merge_key(text, src, dst, keys):
     phrases = [p for line in lines for key, ps in [parse_line(line)] if key == src for p in ps]
     moved = move_phrases(text, src, dst, phrases, keys)
     return '\n'.join(line for line in moved.splitlines() if parse_line(line)[0] != src)
+
+
+def names_head_part(phrase):
+    """語句が顔と髪の部位（HEAD_PARTS）を名指しするか（飾り・手・視線の語（NOT_HEAD_STATES）を含むものは除く。大文字小文字は問わない）"""
+    words = {w.lower() for w in WORD.findall(phrase)}
+    return bool(words & HEAD_PARTS) and not words & NOT_HEAD_STATES
+
+
+def move_head_parts(text, src, dst, keys):
+    """入力の src の行の語句のうち、顔と髪の部位を名指しするもの（names_head_part）を dst の行へ移す（置き方は move_phrases と同じ）"""
+    phrases = [p for line in text.splitlines() for key, ps in [parse_line(line)] if key == src for p in ps if names_head_part(p)]
+    return move_phrases(text, src, dst, phrases, keys)
 
 
 def check_section_name(name):

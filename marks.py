@@ -97,6 +97,12 @@ def renamed_mark_key(auto_marks, src, dst):
     return [{**m, 'key': dst} if m is not None and m['key'] == src else m for m in auto_marks]
 
 
+def moved_mark_key(auto_marks, belongs, src, dst, moves):
+    """単語のマークの設定のうち、belongs(段落) が真の段落のキー src で、moves(語句) が真のもののキーを dst にする"""
+    return [{**m, 'key': dst} if m is not None and belongs(m['section']) and m['key'] == src and moves(m['phrase']) else m
+            for m in auto_marks]
+
+
 def auto_marks_from_file(value):
     """保存データの単語のマークの設定（16 個。無い・足りない番号は設定なし。8 個だったときのものも読める）"""
     items = value if isinstance(value, list) else []
