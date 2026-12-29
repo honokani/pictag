@@ -2,9 +2,12 @@
 
 段落（大kind）ごとの入力は複数行の文字列。各行は「キー: 語句, 語句」か、キーなしの文（カンマで区切ってもよい）。
 
+    action:
+      - girl is standing.
+
     girl:
-      - looks: full body shot, standing
-      - body: long black hair, bare hands
+      - looks: smile
+      - head: long black hair
 
 - 空の段落・語句の無い行は出さない。行頭の「-」と前後の空白は無視する
 - キー付きの行は、末尾の語が同じ語句をまとめる（long hair, black hair → long black hair）。キーなしの文はまとめない
