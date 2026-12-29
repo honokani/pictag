@@ -117,7 +117,7 @@ def test_rename_a_phrase_that_is_only_used_in_the_project(api, tmp_path):
     load_scenes(api, movies(tmp_path), ["titanic.png"])
     res = api.post("/rename_entry", {"key": "clothes", "old": "cardigan", "new": "shawl", "in_project": True})
     assert res["success"] and res["changed"] == 1, res
-    assert girl_texts(api)["titanic.png"] == "looks: standing, eyes closed, smile\nhead: red/long hair\nclothes: long dress, shawl"
+    assert girl_texts(api)["titanic.png"] == "looks: standing, smile\nhead: red/long hair, eyes closed\nclothes: long dress, shawl"
     assert entry(api, "clothes", "shawl") == {"girl": (1, False)}
 
 
@@ -156,7 +156,7 @@ def test_move_phrases_rejects_the_same_key_unknown_phrases_or_bad_names(api, tmp
                     {"section": "girl", "from_key": "looks", "to_key": "body", "phrases": []}]:  # 語句が無い
         res = api.post("/move_phrases", payload)
         assert not res["success"] and res["message"], payload
-    assert girl_texts(api)["titanic.png"].startswith("looks: standing, eyes closed, smile\n")
+    assert girl_texts(api)["titanic.png"].startswith("looks: standing, smile\n")
 
 
 def saved_girl(base_dir, project, image):
@@ -177,7 +177,7 @@ def test_move_phrases_also_rewrites_other_saved_projects_and_keeps_their_previou
     before = (out / "first" / "table.json").read_text(encoding="utf-8")
     plain = (out / "plain" / "table.json").stat().st_mtime_ns
 
-    res = api.post("/move_phrases", {"section": "girl", "from_key": "looks", "to_key": "face", "phrases": ["eyes closed"]})
+    res = api.post("/move_phrases", {"section": "girl", "from_key": "head", "to_key": "face", "phrases": ["eyes closed"]})
     assert res["success"] and (res["changed"], res["other_rows"], res["other_projects"]) == (1, 1, 1), res
     moved = "looks: standing, smile\nhead: red/long hair\nclothes: long dress, cardigan\nface: eyes closed"
     assert girl_texts(api)["titanic.png"] == moved
@@ -187,14 +187,14 @@ def test_move_phrases_also_rewrites_other_saved_projects_and_keeps_their_previou
     assert (out / "plain" / "table.json").stat().st_mtime_ns == plain and not (out / "plain" / "table.json.bak").exists()
     table = out / "open" / "table.json"
     assert not table.exists() or "face: eyes closed" not in table.read_text(encoding="utf-8")
-    assert entry(api, "looks", "eyes closed") == {} and entry(api, "face", "eyes closed") == {"girl": (2, False)}
+    assert entry(api, "head", "eyes closed") == {} and entry(api, "face", "eyes closed") == {"girl": (2, False)}
 
 
 def test_move_phrases_works_when_only_another_project_has_them(api, tmp_path, base_dir):
     load_scenes(api, tmp_path / "imgs" / "first", ["titanic.png"])
     api.save()
     load_scenes(api, tmp_path / "imgs" / "open", ["roman_holiday.png"])
-    res = api.post("/move_phrases", {"section": "girl", "from_key": "looks", "to_key": "face", "phrases": ["eyes closed"]})
+    res = api.post("/move_phrases", {"section": "girl", "from_key": "head", "to_key": "face", "phrases": ["eyes closed"]})
     assert res["success"] and (res["changed"], res["other_rows"], res["other_projects"]) == (0, 1, 1), res
     assert saved_girl(base_dir, "first", "titanic.png") == (
         "looks: standing, smile\nhead: red/long hair\nclothes: long dress, cardigan\nface: eyes closed")
@@ -244,7 +244,7 @@ def test_replace_phrases_rejects_the_same_phrase_unknown_phrases_or_bad_names(ap
                     {"section": "girl", "key": "looks", "phrases": ["smile"], "to_phrase": "grin, smirk"}]:  # 置換後は1つ
         res = api.post("/replace_phrases", payload)
         assert not res["success"] and res["message"], payload
-    assert girl_texts(api)["titanic.png"].startswith("looks: standing, eyes closed, smile\n")
+    assert girl_texts(api)["titanic.png"].startswith("looks: standing, smile\n")
 
 
 # ---- actionの文の置換（キーが無いので、キーを移すではいつも置換） ----
@@ -322,7 +322,7 @@ def test_bulk_add_skips_rows_that_have_a_group_mate(api, tmp_path):
     res = api.bulk_add(list(rows.values()), "looks: sitting")
     assert res["success"] and res["skipped"] == 1, res
     girl = girl_texts(api)
-    assert girl["titanic.png"].startswith("looks: standing, eyes closed, smile\n")  # standing があるので足さない
+    assert girl["titanic.png"].startswith("looks: standing, smile\n")  # standing があるので足さない
     assert girl["roman_holiday.png"].startswith("looks: sitting, smile\n")
     assert girl["singin_rain.png"] == "looks: sitting"
 
@@ -501,8 +501,8 @@ TITANIC_CAPTION = "\n".join([
     "  - girl spread arms, guy hold girl's waist from behind",
     "",
     "girl:",
-    "  - looks: standing, eyes closed, smile",
-    "  - head: red/long hair",
+    "  - looks: standing, smile",
+    "  - head: red/long hair, eyes closed",
     "  - clothes: long dress, cardigan",
     "",
     "guy:",
@@ -591,4 +591,75 @@ def test_merge_renamed_key_writes_nothing_when_no_face_is_left(api, tmp_path, ba
     files = [p for p in [out / "table.json", out / "table.json.bak", base_dir / "data_work" / "shared.json"] if p.exists()]
     stamps = {p: p.stat().st_mtime_ns for p in files}
     assert pictag.CaptionTool(base_dir=base_dir).merge_renamed_key() == 0
+    assert {p: p.stat().st_mtime_ns for p in files} == stamps
+
+
+# ---- 起動時に1回だけ: headのある段落のlooksから、顔と髪の部位の今の状態（eyes closedなど）をheadへ移す（0.6.14） ----
+
+GIRL_PARTS_IN_LOOKS = ("looks: standing, eyes closed, smile, parted lips, eye contact, hand on cheek, hair ribbon\n"
+                       "head: red/long hair\nclothes: long dress, blue hair tie")
+GIRL_PARTS_IN_HEAD = ("looks: standing, smile, eye contact, hand on cheek, hair ribbon\n"
+                      "head: red/long hair, eyes closed, parted lips\nclothes: long dress, blue hair tie")
+
+
+def test_move_head_part_states_moves_them_from_looks_to_head_in_every_saved_project_and_in_shared(api, tool, tmp_path,
+                                                                                                    base_dir):
+    # 保存済みの全プロジェクトの、headのある段落（girl・girl B）のlooksの語句のうち、顔と髪の部位を名指しするものをheadへ
+    # （表・キャプション・単語のマークの設定。前の表はtable.json.bakに控える）。人物全体のもの（smile）と、飾り（hair ribbon。
+    # clothesのblue hair tieも見ない）・手（hand on cheek）・視線（eye contact）の語句はlooksに残す。headの無い段落（guy）は
+    # 変えない。移すものの無いプロジェクトは書かない。共用辞書の語句も移す
+    tool.shared = {**tool.shared, "phrases": [{"section": "girl", "key": "looks", "phrase": "eyes closed"},
+                                              {"section": "girl", "key": "looks", "phrase": "smile"},
+                                              {"section": "guy", "key": "looks", "phrase": "open mouth"},
+                                              {"section": "girl", "key": "clothes", "phrase": "blue hair tie"}]}
+    tool.save_shared()
+    rows = load_scenes(api, tmp_path / "imgs" / "first", ["titanic.png"])
+    api.write(rows["titanic.png"], GIRL_PARTS_IN_LOOKS)
+    api.write(rows["titanic.png"], "looks: standing, open mouth\nbody: short hair", section="guy")
+    api.post("/set_auto_mark", {"index": 0, "mark": {"section": "girl", "key": "looks", "phrase": "eyes closed"}})
+    api.post("/set_auto_mark", {"index": 1, "mark": {"section": "girl", "key": "looks", "phrase": "smile"}})
+    api.save()
+    rows = load_scenes(api, tmp_path / "imgs" / "twins", ["shining.png"])
+    api.write(rows["shining.png"], "looks: standing, tongue out\nclothes: light blue dress", section="girl B")
+    api.save()
+    load_scenes(api, tmp_path / "imgs" / "plain", ["roman_holiday.png"])
+    api.save()
+    out = base_dir / "data_out"
+    before = (out / "first" / "table.json").read_text(encoding="utf-8")
+    plain = (out / "plain" / "table.json").stat().st_mtime_ns
+
+    assert pictag.CaptionTool(base_dir=base_dir).move_head_part_states() == 2  # 起動し直したとき
+    first = saved_table(base_dir, "first")
+    assert first["rows"][0]["texts"]["girl"] == GIRL_PARTS_IN_HEAD
+    assert first["rows"][0]["texts"]["guy"] == "looks: standing, open mouth\nbody: short hair"
+    twins = saved_table(base_dir, "twins")["rows"][0]["texts"]
+    assert twins["girl B"] == "looks: standing\nhead: tongue out\nclothes: light blue dress"
+    assert twins["girl A"].startswith("looks: standing, staring\n")
+    caption = (out / "first" / "captions" / "titanic.caption").read_text(encoding="utf-8")
+    assert "  - head: red/long hair, eyes closed, parted lips\n" in caption
+    assert first["auto_marks"][:2] == [{"section": "girl", "key": "head", "phrase": "eyes closed"},
+                                       {"section": "girl", "key": "looks", "phrase": "smile"}]
+    assert (out / "first" / "table.json.bak").read_text(encoding="utf-8") == before
+    assert (out / "plain" / "table.json").stat().st_mtime_ns == plain and not (out / "plain" / "table.json.bak").exists()
+    assert shared_of(base_dir)["phrases"] == [{"section": "girl", "key": "head", "phrase": "eyes closed"},
+                                              {"section": "girl", "key": "looks", "phrase": "smile"},
+                                              {"section": "guy", "key": "looks", "phrase": "open mouth"},
+                                              {"section": "girl", "key": "clothes", "phrase": "blue hair tie"}]
+
+
+def test_move_head_part_states_moves_only_once(api, tmp_path, base_dir):
+    # 2回目の起動からは移さない: 1回目のあとにlooksに書いた部位の語句は、書いたとおりに残す（表も前の表の控えも共用辞書も書かない）
+    rows = load_scenes(api, tmp_path / "imgs" / "first", ["roman_holiday.png"])
+    api.write(rows["roman_holiday.png"], "looks: sitting, open mouth\nhead: black/short hair")
+    api.save()
+    assert pictag.CaptionTool(base_dir=base_dir).move_head_part_states() == 1
+    assert saved_table(base_dir, "first")["rows"][0]["texts"]["girl"] == "looks: sitting\nhead: black/short hair, open mouth"
+    rows = load_scenes(api, tmp_path / "imgs" / "second", ["roman_holiday.png"])
+    api.write(rows["roman_holiday.png"], "looks: sitting, open mouth\nhead: black/short hair")
+    api.save()
+    out = base_dir / "data_out" / "second"
+    files = [p for p in [out / "table.json", out / "table.json.bak", base_dir / "data_work" / "shared.json"] if p.exists()]
+    stamps = {p: p.stat().st_mtime_ns for p in files}
+    assert pictag.CaptionTool(base_dir=base_dir).move_head_part_states() == 0
+    assert saved_table(base_dir, "second")["rows"][0]["texts"]["girl"] == "looks: sitting, open mouth\nhead: black/short hair"
     assert {p: p.stat().st_mtime_ns for p in files} == stamps
