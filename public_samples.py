@@ -10,7 +10,7 @@ SCENES = {
     "titanic.png": {
         "picture": "place: ship bow, open ocean, sunset\nvibes: romantic, windy\nview: from side, third-person POV",
         "action": "girl spread arms, guy hold girl's waist from behind",
-        "girl": "looks: standing, eyes closed, smile\nhead: red/long hair\nclothes: long dress, cardigan",
+        "girl": "looks: standing, smile\nhead: red/long hair, eyes closed\nclothes: long dress, cardigan",
         "guy": "looks: standing\nclothes: white shirt, suspenders\nbody: blonde/short hair",
     },
     # ローマの休日: スクーターでローマの街を走る

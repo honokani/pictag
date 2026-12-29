@@ -28,13 +28,13 @@ from public_samples import SCENES
 from subjects import (CAMERA_EMOJI, CAMERA_GROUPS, CANDIDATE_GROUPS, OTHERS, TARGETED, base_name, characters_of, display_names,
                       insert_position, name_for_new, pov_choices, pov_names, template_keys)
 from marks import (AUTO, AUTO_COUNT, MANY, ONE, auto_marks_from_file, auto_marks_of, check_number, check_one, many_from_file,
-                   many_numbers, many_text, marks_to_file, matches_pattern, one_from_file, one_number, one_text, renamed_mark_key,
-                   toggle_many)
+                   many_numbers, many_text, marks_to_file, matches_pattern, moved_mark_key, one_from_file, one_number, one_text,
+                   renamed_mark_key, toggle_many)
 from tokens import TOKEN_LIMIT, TokenCounter
 from verbs import PRESENT, PROGRESSIVE, convert, count_forms, majority, survey
-from words import (AUTO_KEYS, RENAMED_KEY, add_phrase, check_group_traits, check_key, check_phrase, check_section_name,
-                   count_sentence_words, count_words, delete_group, empty_shared, freeze, group_phrases, merge_key, move_phrases,
-                   move_registered, name_group, phrase_entries, register_phrases,
+from words import (AUTO_KEYS, PART_STATE_KEYS, RENAMED_KEY, add_phrase, check_group_traits, check_key, check_phrase, check_section_name,
+                   count_sentence_words, count_words, delete_group, empty_shared, freeze, group_phrases, merge_key, move_head_parts,
+                   move_phrases, move_registered, name_group, names_head_part, phrase_entries, register_phrases,
                    register_words, remove_phrase, rename_phrase, rename_registered, rename_shared_key, replace_phrases, replace_registered,
                    replace_registered_sentences, replace_sentences, sentence_entries, set_choice, ungroup_phrases, unregister_phrases,
                    unregister_words, without_period, word_entries)
@@ -52,6 +52,8 @@ APP_DIR = Path(__file__).resolve().parent
 FIXED_COLUMNS = ['サムネイル', 'is_dead', 'mark', 'marks', 'edited_at']  # edited_at: 最後に書き換えた時刻（📍。無ければ空）
 TABLE_FILE = 'table.json'  # data_out/<フォルダ名>/ 直下。画像 × 段落の入力
 SHARED_FILE = 'shared.json'  # data_work/ 直下。共用辞書（freeze した語句・単語と確定タグ）
+# data_work/直下。起動時に、顔と髪の部位の今の状態をlooksからheadへ移し終えたしるし（あれば、2回目からは移さない）
+PART_STATES_FILE = 'part_states_moved'
 SDXL_DUMP = 'df_isflaged.dump'  # SDXL 版の表。これだけがあるフォルダは SDXL 版のプロジェクト
 CAPTION_EXT = '.caption'  # 書き出すキャプションの拡張子（captions/<画像名>.caption）
 HINT_EXT = '.txt'  # 画像フォルダの、画像と同じ名前のこの拡張子のファイルは hint（読むだけ）
@@ -641,6 +643,54 @@ class CaptionTool:
                 continue
             projects += 1
         logger.info(f"Merged key: {src} -> {dst} (projects: {projects})")
+        return projects
+
+    def move_head_part_states(self):
+        """起動時に1回だけ: 確定タグにheadのある段落（girl・girl Bなど）のlooksの語句のうち、顔と髪の部位を名指しするもの
+        （names_head_part。飾り・手・視線の語句は除く）をheadへ移す（PART_STATE_KEYS。0.6.14で部位の今の状態をheadにした）。
+        共用辞書の語句と、保存済みの全プロジェクトの表・キャプション・単語のマークの設定（前の表はtable.json.bakに控える）。
+        移すものの無いプロジェクトは書かない。終えたらdata_workにしるし（PART_STATES_FILE）を書き、2回目の起動からは何もしない
+        （そのあとlooksに書いた語句は、書いたとおりに残す）。書き直したプロジェクトの数を返す（書けなかったものがあれば、
+        しるしは書かず、次の起動でまた移す）"""
+        done = self.data_work_dir / PART_STATES_FILE
+        if done.exists():
+            return 0
+        src, dst = PART_STATE_KEYS
+        keys = lambda s: template_keys(s, self.shared['templates'], FIXED_SECTIONS)
+        has_head = lambda s: dst in keys(s)
+        phrases = [p['phrase'] for p in self.shared['phrases']
+                   if has_head(p['section']) and p['key'] == src and names_head_part(p['phrase'])]
+        failed = False
+        if phrases:
+            self.shared = move_registered(self.shared, has_head, src, dst, phrases)
+            try:
+                self.save_shared()
+            except OSError as e:
+                logger.warning(f"Failed to move part states from {src} to {dst} in the shared dictionary: {e}")
+                failed = True
+        projects = 0
+        for path, table in self.other_tables():
+            old, new = rewritten(table, has_head, lambda s, text: move_head_parts(text, src, dst, keys(s)))
+            rows = (old != new).any(axis=1)
+            marks = read_auto_marks(path)
+            moved = moved_mark_key(marks, has_head, src, dst, names_head_part)
+            if not rows.any() and moved == marks:
+                continue
+            table[list(new.columns)] = new
+            try:
+                self.rewrite_saved(path, table, rows, moved)
+            except OSError as e:
+                logger.warning(f"Failed to move part states from {src} to {dst}: {path} ({e})")
+                failed = True
+                continue
+            projects += 1
+        if not failed:
+            try:
+                done.parent.mkdir(parents=True, exist_ok=True)
+                done.write_text(f'{src} -> {dst}\n', encoding='utf-8')
+            except OSError as e:
+                logger.warning(f"Failed to write {done}: {e}")
+        logger.info(f"Moved part states: {src} -> {dst} (projects: {projects})")
         return projects
 
     def rewrite_saved(self, path, table, rows, auto_marks=None):
@@ -2000,11 +2050,12 @@ def drafter_urls(argv):
 if __name__ == '__main__':
     app.config.update(drafter_urls(sys.argv[1:]))
     options = server_options(os.environ)
-    # トークナイザーは裏で取得し、前のキー face を head へまとめ、仲間の語句が1つも無い kind（オーファン）は消す。
-    # debug のリローダーでは親プロセスでしない
+    # トークナイザーは裏で取得し、前のキー face を head へまとめ、顔と髪の部位の今の状態をlooksからheadへ移し（1回だけ）、
+    # 仲間の語句が1つも無い kind（オーファン）は消す。debug のリローダーでは親プロセスでしない
     # （子プロセスと二重になるため）
     if not options['debug'] or os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
         token_counter.start_once(caption_tool.data_work_dir / TOKENIZER_FILE)
         caption_tool.merge_renamed_key()
+        caption_tool.move_head_part_states()
         caption_tool.drop_orphan_kinds()
     app.run(**options)

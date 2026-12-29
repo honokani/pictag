@@ -24,10 +24,12 @@ SUBJECT = ["looks", "clothes", "body"]
 EXTRA_LINE = ("  - extra: (other notable things that place does not name, such as speech bubbles, text or objects; "
               "nothing about the characters)")
 ELSE_LINE = "  - (only main characters that are not people, such as an animal or a monster; e.g. dog: brown fur, sitting)"
-# ひな形の人物の段落のキーに添える、書くもの（looksは一時的なもの（視線はactionへ）、head・clothes・bodyは普遍的なもの。headは顔と髪で、headの無い段落では髪はbody）
-LOOKS_LINE = "  - looks: (temporary states only, such as expression; gaze such as looking at viewer goes to action)"
-HEAD_LINE = ("  - head: (permanent features of the face and hair only, such as eye color and long hair; "
-             "a smile goes to looks, a head tilt to action and a hat to clothes)")
+# ひな形の人物の段落のキーに添える、書くもの（looksは一時的なもの（視線はactionへ）。headは顔と髪で、変わらないものと部位の今の状態（closed eyesなど）。clothes・bodyは普遍的なもの。headの無い段落では、髪はbody、部位の状態はlooks）
+LOOKS_LINE = ("  - looks: (temporary states only, such as expression; the state of a part of the face or hair, such as open mouth, "
+              "goes to head if there is a head key; gaze such as looking at viewer goes to action)")
+HEAD_LINE = ("  - head: (the face and hair: permanent features such as eye color and long hair, and the current state of a part "
+             "such as closed eyes or open mouth; a smile goes to looks, a head tilt to action, and a hat or a hair accessory "
+             "such as a hair tie to clothes)")
 CLOTHES_LINE = "  - clothes: (what the character always wears, including accessories such as a hair tie)"
 BODY_LINE = "  - body: (permanent features of the body, such as dark skin; also hair when the section has no head key)"
 
@@ -65,11 +67,11 @@ def test_skeleton_tells_what_goes_in_extra_and_else():
                                        f"else:\n{ELSE_LINE}")
 
 
-def test_skeleton_tells_temporary_looks_and_permanent_head_clothes_body():
+def test_skeleton_tells_looks_for_temporary_states_and_head_for_the_face_and_hair():
     # 人物の段落（girl・girl A・guy…）のキーに書くものを添える: looksは一時的なもの（表情。looking at viewerのような視線は
-    # actionへ）、head・clothes・bodyは普遍的なもの（smileはlooks、hair tieはclothes、dark skinはbody）。headは顔と髪
-    # （long hairなど。head tiltはaction、hatはclothes）で、headの無い段落（guy）では髪はbody。人物でない段落（picture）の
-    # キーには添えない
+    # actionへ）。headは顔と髪で、変わらないもの（eye color・long hair）と部位の今の状態（closed eyes・open mouth）。
+    # smileはlooks、head tiltはaction、hatやhair tieのような髪の飾りはclothes。clothes・bodyは普遍的なもの（dark skinはbody）。
+    # headの無い段落（guy）では、髪はbody、部位の状態はlooks。人物でない段落（picture）のキーには添えない
     assert skeleton([("girl A", ["looks", "head", "clothes", "body"]), ("guy", SUBJECT), ("picture", ["place"])]) == (
         f"girl A:\n{LOOKS_LINE}\n{HEAD_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}\n\n"
         f"guy:\n{LOOKS_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}\n\n"
@@ -112,12 +114,13 @@ def test_system_prompt_sends_actions_to_action_and_states_to_each_character():
     assert "Expressions, appearance and clothing belong to each character's section, never to action" in prompt
 
 
-def test_system_prompt_puts_temporary_states_in_looks_and_permanent_features_elsewhere():
-    # 人物の段落の中では、looksは一時的なもの（表情）だけ、head・clothes・bodyは普遍的なものだけ、と指示する
-    # （looksにdark skinのような普遍的なものが入らないように。視線はactionへ）
+def test_system_prompt_puts_the_state_of_a_face_part_in_head_and_other_temporary_states_in_looks():
+    # 人物の段落の中では、looksは一時的なもの（表情）だけ、headは顔と髪で部位の今の状態（closed eyes・open mouth）も、
+    # clothes・bodyは普遍的なものだけ、と指示する（looksにdark skinのような普遍的なものが入らないように。視線はactionへ）
     prompt = system_prompt([("girl", SUBJECT)])
     assert ("Within a character's section, looks is only for temporary states such as expression; "
-            "head, clothes and body are only for permanent features.") in prompt
+            "head is for the face and hair, including the current state of a part such as closed eyes or open mouth; "
+            "clothes and body are only for permanent features.") in prompt
 
 
 def test_user_prompt_lists_samples_and_asks_for_this_image():
@@ -780,6 +783,16 @@ def test_public_samples_put_the_hair_of_girls_in_head_and_of_others_in_body():
             for key, _, value in [line.partition(": ") for line in text.split("\n")]
             if any(p.endswith("hair") for p in value.split(", "))}
     assert hair == {("girl", "head"), ("guy", "body"), ("boy", "body")}
+
+
+def test_public_samples_put_the_state_of_a_face_part_of_girls_in_head():
+    # 公開の見本も、headのある段落（girl・girl A・girl B）では、顔と髪の部位の今の状態（eyes closedなど）をheadに書く
+    # （looksに書くと、下書きもlooksに書く。見本は指示文より強く効く）
+    from words import names_head_part
+    parts = {(key, p) for scene in SCENES.values() for section, text in scene.items() if base_name(section) == "girl"
+             for key, _, value in [line.partition(": ") for line in text.split("\n")] for p in value.split(", ")
+             if names_head_part(p)}
+    assert ("head", "eyes closed") in parts and {key for key, _ in parts} == {"head"}
 
 
 def test_draft_fill_fills_up_with_public_samples_when_short(comfyui_api, comfy):

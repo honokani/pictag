@@ -37,7 +37,8 @@ INSTRUCTIONS = ("You write training captions for an image generation model. Desc
                 "and how they interact). "
                 "Expressions, appearance and clothing belong to each character's section, never to action. "
                 "Within a character's section, looks is only for temporary states such as expression; "
-                "head, clothes and body are only for permanent features. "
+                "head is for the face and hair, including the current state of a part such as closed eyes or open mouth; "
+                "clothes and body are only for permanent features. "
                 "Match the vocabulary and level of detail of the example captions. Leave out sections and keys that do not "
                 "apply. Output only the caption.")
 # 指示文のあとに置く断り（何行かは、もう正しく書けているかもしれない）
@@ -64,14 +65,21 @@ EXTRA = ('picture', 'extra')
 # 人物の服や見た目（white socks・muscular warrior）まで入るので、placeに書かない目に付く物で、人物のことは書かないと添える
 KEY_NOTES = {EXTRA: ('(other notable things that place does not name, such as speech bubbles, text or objects; '
                      'nothing about the characters)')}
-# 人物の段落（pictureのほかで確定タグのある段落）のキーに添える、書くもの: looksは一時的なもの（表情）、
-# head・clothes・bodyは普遍的なもの（smileはlooks、hair tieはclothes、dark skinはbody）。headはgirlだけで、顔と髪
-# （long hairなど。head tiltはaction、hatはclothes）を書く。headの無い段落（guyなど）では、髪はbodyに書く。looksにdark skinのような
-# 普遍的なものが入るので、キーごとに書く（指示文にも書く）。視線（guy is looking at viewer.）は姿勢と同じくactionの文に
-# 書くので、looksにもactionへと添える（looksに視線を書くと頼んでいたときは、何度頼んでもlooksに入った）
-CHARACTER_KEY_NOTES = {'looks': '(temporary states only, such as expression; gaze such as looking at viewer goes to action)',
-                       'head': ('(permanent features of the face and hair only, such as eye color and long hair; '
-                                'a smile goes to looks, a head tilt to action and a hat to clothes)'),
+# 人物の段落（pictureのほかで確定タグのある段落）のキーに添える、書くもの: looksは一時的なもの（表情）、clothes・bodyは
+# 普遍的なもの（smileはlooks、hair tieはclothes、dark skinはbody）。headはgirlだけで、顔と髪の、変わらないもの（eye color・
+# long hair）と部位の今の状態（closed eyes・open mouth）を書く（head tiltはaction、hatやhair tieのような髪の飾りはclothes）。
+# 部位の状態をlooksに書くと、人物全体のもの（anxious face・wet in rain）と部位のものが混ざるので、headに部位と一緒に書く
+# （looksの添え書きにもheadへと書く。headには変わらないものだけと頼んでいたときは、何度頼んでもopen mouthがlooksに入った）。
+# headの無い段落（guyなど）では、髪はbodyに、部位の状態はlooksに書く。looksにdark skinのような普遍的なものが入るので、
+# キーごとに書く（指示文にも書く）。視線（guy is looking at viewer.）は姿勢と同じくactionの文に書くので、looksにもactionへと
+# 添える（looksに視線を書くと頼んでいたときは、何度頼んでもlooksに入った）
+CHARACTER_KEY_NOTES = {'looks': ('(temporary states only, such as expression; the state of a part of the face or hair, '
+                                 'such as open mouth, goes to head if there is a head key; '
+                                 'gaze such as looking at viewer goes to action)'),
+                       'head': ('(the face and hair: permanent features such as eye color and long hair, '
+                                'and the current state of a part such as closed eyes or open mouth; '
+                                'a smile goes to looks, a head tilt to action, '
+                                'and a hat or a hair accessory such as a hair tie to clothes)'),
                        'clothes': '(what the character always wears, including accessories such as a hair tie)',
                        'body': '(permanent features of the body, such as dark skin; also hair when the section has no head key)'}
 # 文の例は、プロジェクトの action の文で多い方の動詞の形に合わせる（形が分からない・同じ数なら進行形）

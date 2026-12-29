@@ -148,3 +148,31 @@ GIRL_KEYS = ["looks", "head", "clothes", "body"]
 ])
 def test_merge_key_moves_every_phrase_of_the_old_key_into_the_new_one(text, keys, expected):
     assert merge_key(text, "face", "head", keys) == expected
+
+
+# ---- 顔と髪の部位の今の状態（0.6.14で、headのある段落ではlooksからheadにした） ----
+
+def test_names_head_part_finds_phrases_naming_a_part_of_the_face_or_hair():
+    # 顔と髪の部位（eyes・mouth・lips・teeth・tongue・cheeks・hairなど）を名指しする語句。人物全体のもの（smile・anxious face・
+    # wet in rain）は除く。部位を名指ししても、飾り（clothesに書く。blue hair tie）・手（しぐさ。hand on cheek）・視線（actionに
+    # 書く。eye contact）の語句は除く。ほかの語の一部（chair・hairband・earrings）では合わせない
+    from words import names_head_part
+    assert [p for p in ["eyes closed", "half-closed eyes", "open mouth", "parted lips", "clenched teeth", "tongue out",
+                        "blushing cheeks", "wet hair", "red/long hair", "Messy Hair"] if not names_head_part(p)] == []
+    assert [p for p in ["smile", "blush", "anxious face", "wet in rain", "sweat dropping", "blue hair tie", "hair ribbon",
+                        "red hair ornament", "hand on cheek", "finger to lips", "eye contact", "looking at viewer",
+                        "chair", "hairband", "earrings"] if names_head_part(p)] == []
+
+
+@pytest.mark.parametrize("text, expected", [
+    # looksの行の、部位を名指しする語句だけをheadの行の後ろへ（ほかのキーの語句（clothesのblue hair tie）は見ない）
+    ("looks: standing, eyes closed, smile, hair ribbon\nhead: red/long hair\nclothes: blue hair tie",
+     "looks: standing, smile, hair ribbon\nhead: red/long hair, eyes closed\nclothes: blue hair tie"),
+    # headの行が無ければ、確定タグの並びの位置に作る。語句が無くなったlooksの行は消す
+    ("looks: tongue out\nclothes: dress", "head: tongue out\nclothes: dress"),
+    # 移すものが無ければ変えない
+    ("looks: standing, smile\nclothes: blue hair tie", "looks: standing, smile\nclothes: blue hair tie"),
+])
+def test_move_head_parts_moves_the_states_of_parts_from_looks_to_head(text, expected):
+    from words import move_head_parts
+    assert move_head_parts(text, "looks", "head", ["looks", "head", "clothes", "body"]) == expected
