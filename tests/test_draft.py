@@ -795,6 +795,18 @@ def test_public_samples_put_the_state_of_a_face_part_of_girls_in_head():
     assert ("head", "eyes closed") in parts and {key for key, _ in parts} == {"head"}
 
 
+def test_public_samples_put_posture_gaze_and_movement_in_action():
+    # 公開の見本のlooksには表情などの一時的なものだけを書き、姿勢・視線・動き（standing・staring・dancingなど）は
+    # actionの文に書く（指示文と同じ。見本は指示文より強く効くので、looksに書くと、見本が足りないプロジェクトでは
+    # 下書きもlooksに書く）
+    doing = {"standing", "sitting", "lying", "staring", "looking", "dancing", "holding"}
+    looks = [p for scene in SCENES.values() for section, text in scene.items() if section not in ("picture", "action")
+             for key, _, value in [line.partition(": ") for line in text.split("\n")] if key == "looks"
+             for p in value.split(", ")]
+    assert looks and not {w for p in looks for w in p.split()} & doing, looks
+    assert "girl A and girl B stare at viewer" in SCENES["shining.png"]["action"]  # 視線もactionの文に
+
+
 def test_draft_fill_fills_up_with_public_samples_when_short(comfyui_api, comfy):
     # 見本（8個）に足りなければ、足りない分を公開の例（映画の場面）から。公開の例は頼む文から遠い前の方。
     # 語句は、見本にしなかった残りの行からだけ（公開の例からは取らない。残りが無ければ、2段目は見出しを付けた思考と頼む文だけ）
@@ -827,13 +839,13 @@ def test_public_samples_follow_the_majority_verb_form(api, comfy, tmp_path, monk
     api.load(make_images(tmp_path / "imgs" / "proj", {"a.png": (100, 100)}))
     row = api.row_index("a.png")
     api.draft_fill(row)  # action の文がまだ無い
-    assert "girl spread arms, guy hold girl's waist from behind" in stage(comfy)["prompt"]
+    assert "girl and guy stand, girl spread arms, guy hold girl's waist from behind" in stage(comfy)["prompt"]
     api.write(row, "girl is sitting.\nguy is standing.", section="action")
     api.draft_fill(row)
-    assert "girl is spreading arms, guy is holding girl's waist from behind" in stage(comfy, 1)["prompt"]
+    assert "girl and guy are standing, girl is spreading arms, guy is holding girl's waist from behind" in stage(comfy, 1)["prompt"]
     api.write(row, "girl sits.", section="action")
     api.draft_fill(row)
-    assert "girl spreads arms, guy holds girl's waist from behind" in stage(comfy, 2)["prompt"]
+    assert "girl and guy stand, girl spreads arms, guy holds girl's waist from behind" in stage(comfy, 2)["prompt"]
 
 
 def test_draft_fill_takes_the_nearest_rows_with_enough_action(comfyui_api, comfy):
