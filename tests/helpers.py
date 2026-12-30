@@ -63,6 +63,20 @@ def copy_legacy_fixture(kind, base_dir):
     shutil.copytree(FIXTURES_DIR / "legacy_v0" / kind, base_dir, dirs_exist_ok=True)
 
 
+def phrase_op(page, mode, section, key, phrase, target=None):
+    """画面の2段目の帯の語句の操作で、モード（move・replace・add・remove）・段落・キー・語句を選んで入れ、実行を押す
+    （target: 移すは移す先のキー、置換は置換後の語句）"""
+    page.select_option("#moveMode", mode)
+    page.select_option("#moveSection", section)
+    page.select_option("#moveFrom", key)
+    page.fill("#movePhrase", phrase)
+    if mode == "move":
+        page.select_option("#moveTo", target)
+    if mode == "replace":
+        page.fill("#moveNew", target)
+    page.click("#moveButton")
+
+
 class FakeComfy:
     """ComfyUI の代わり（/upload/image・/prompt・/history だけ）。受け取ったものを覚え、
     思考オンの頼み（1段目）には thinking を、思考オフの頼み（2段目）には answer を答える

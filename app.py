@@ -571,12 +571,14 @@ class CaptionTool:
         logger.info(f"Renamed phrase: {key}: {old} -> {new} (rows: {changed})")
         return changed
 
-    def move_phrases(self, section, src, dst, phrases):
+    def move_phrases(self, section, src, dst, phrases, rows=None):
         """段落 section（A, B を除いた名前が同じ段落すべて）のキー src の語句 phrases を、キー dst へ移す
 
         開いているプロジェクトの全行（削除済みも。保存はまだ）、保存済みの他プロジェクトの全行（すぐ書き直す。前の表は table.json.bak に控える）と、
         共用辞書のその段落の語句を移す。{changed: 開いているプロジェクトで入力を変えた行の数, other_rows: 他プロジェクトで書き直した行の数,
-        other_projects: 書き直した他プロジェクトの数} を返す（失敗は None）
+        other_projects: 書き直した他プロジェクトの数} を返す（失敗はNone）。
+        rows（行のindexの並び。帯の語句の操作で、全選択でないときに選んだ行）を渡すと、開いているプロジェクトのその行だけを移し、
+        他プロジェクトと共用辞書は変えない（その行に語句が無ければ失敗）
         """
         self.last_error = ''
         try:
@@ -589,11 +591,20 @@ class CaptionTool:
             if not isinstance(phrases, list) or not phrases:
                 raise ValueError('移す語句を入力してください')
             phrases = [check_phrase(src, p) for p in phrases]
+            if rows is not None and not self.are_rows(rows):
+                raise ValueError('行の指定が正しくありません')
         except ValueError as e:
             self.fail(str(e))
             return None
         belongs = lambda s: base_name(s) == base
         move = lambda s, text: move_phrases(text, src, dst, phrases, template_keys(s, self.shared['templates'], FIXED_SECTIONS))
+        if rows is not None:
+            changed = self.rewrite_rows(rows, belongs, move)
+            if not changed:
+                self.fail(f'選んだ行の{base}の{src}に「{phrases[0]}」はありません')
+                return None
+            logger.info(f"Moved phrases in rows: {base}: {src} -> {dst} {phrases} (rows: {changed})")
+            return {'changed': changed, 'other_rows': 0, 'other_projects': 0}
         registered = any(belongs(p['section']) and p['key'] == src and p['phrase'] in phrases for p in self.shared['phrases'])
         before, after = rewritten(self.df, belongs, move)
         changed = int((before != after).any(axis=1).sum())
@@ -710,6 +721,19 @@ class CaptionTool:
         logger.info(f"Moved {label}: {src} -> {dst} (projects: {projects})")
         return projects
 
+    def are_rows(self, rows):
+        """rowsが、開いているプロジェクトの行のindexの並び（1つ以上）か"""
+        return isinstance(rows, list) and bool(rows) and all(self.is_row(r) for r in rows)
+
+    def rewrite_rows(self, rows, belongs, rewrite):
+        """開いているプロジェクトの行rows（帯の語句の操作で選んだ行）の、belongs(段落) が真の段落の入力をrewrite(段落, 入力) で
+        書き換える（保存はまだ）。入力を変えた行の数を返す（変わる行が無ければ、何も書かない）"""
+        before, after = rewritten(self.df.loc[list(dict.fromkeys(rows))], belongs, rewrite)
+        changed = (before != after).any(axis=1)
+        if changed.any():
+            self.df.loc[after.index[changed], list(after.columns)] = after[changed]
+        return int(changed.sum())
+
     def rewrite_saved(self, path, table, rows, auto_marks=None):
         """保存済みの他プロジェクトの表を書き直す（前の表は table.json.bak に控える）。rows（真の行）のキャプションも書き直す。
         auto_marks（単語のマークの設定）を渡さなければ、今の設定のまま"""
@@ -723,18 +747,20 @@ class CaptionTool:
             caption_path = folder / f"{Path(record['サムネイル']).stem}{CAPTION_EXT}"
             caption_path.write_text(self.caption_of(record, sections), encoding='utf-8', newline='\n')
 
-    def replace_phrases(self, section, key, phrases, new):
+    def replace_phrases(self, section, key, phrases, new, rows=None):
         """段落 section（A, B を除いた名前が同じ段落すべて）のキー key の語句 phrases を、語句 new 1つにする（今ある語句でもよい）
 
         actionはキーなし（keyが空）の文の語句も置き換える（文末の「.」を外して比べ、元の語句の「.」は残す）。置き換えた行の
         actionは、確定したときと同じく並べ直す（同じ文は1つに）。
-        開いているプロジェクトの全行（削除済みも）と、共用辞書のその段落の語句を置き換える。入力を変えた行の数を返す（失敗は None）
+        開いているプロジェクトの全行（削除済みも）と、共用辞書のその段落の語句を置き換える。入力を変えた行の数を返す（失敗はNone）。
+        rows（行のindexの並び。帯の語句の操作で、全選択でないときに選んだ行）を渡すと、開いているプロジェクトのその行だけを
+        置き換え、共用辞書は変えない（その行に語句が無ければ失敗）
         """
         self.last_error = ''
         try:
             base = check_section_name(section)
             key = check_key(key)
-            sentences = base == ACTION and not key  # actionのキーなしの文（キーを移すでは、いつも置換）
+            sentences = base == ACTION and not key  # actionのキーなしの文（語句の操作では、置換だけ）
             if not key and not sentences:
                 raise ValueError('置き換えるキーを選んでください')
             if not isinstance(phrases, list) or not phrases:
@@ -746,6 +772,8 @@ class CaptionTool:
             phrases = [p for p in dict.fromkeys(core(check_phrase(key, p)) for p in phrases) if p != new]
             if not phrases:
                 raise ValueError('置換後の語句が今と同じです')
+            if rows is not None and not self.are_rows(rows):
+                raise ValueError('行の指定が正しくありません')
         except ValueError as e:
             self.fail(str(e))
             return None
@@ -756,6 +784,13 @@ class CaptionTool:
         else:
             hit = lambda p: p['key'] == key and p['phrase'] in phrases
             rewrite = lambda text: replace_phrases(text, key, phrases, new)
+        if rows is not None:
+            changed = self.rewrite_rows(rows, belongs, lambda s, text: rewrite(text))
+            if not changed:
+                self.fail(f'選んだ行の{f"{base}の{key}" if key else base}に「{phrases[0]}」はありません')
+                return None
+            logger.info(f"Replaced phrases in rows: {base}: {key}: {phrases} -> {new} (rows: {changed})")
+            return changed
         registered = any(belongs(p['section']) and hit(p) for p in self.shared['phrases'])
         sections = [s for s in section_names(self.df) if belongs(s)] if 'サムネイル' in self.df.columns else []
         before = self.df[sections].map(to_text)
@@ -1206,7 +1241,7 @@ class CaptionTool:
         return True
 
     def add_to_rows(self, rows, section, text):
-        """一括入力で語句を足す。排他制限の kind の別の語句がある行には、その語句を足さない
+        """語句の操作の追加で語句を足す。排他制限のkindの別の語句がある行には、その語句を足さない
 
         足さなかった語句のある行の数を返す（失敗は None）
         """
@@ -1787,23 +1822,30 @@ def rename_entry():
 
 @app.route('/move_phrases', methods=['POST'])
 def move_phrases_route():
-    """キーを移す（{section, from_key, to_key, phrases}）。changed: 開いているプロジェクトで入力を変えた行の数、
-    other_rows・other_projects: 書き直した保存済みの他プロジェクトの行とプロジェクトの数"""
+    """語句の操作の移す（{section, from_key, to_key, phrases, rows?}）。changed: 開いているプロジェクトで入力を変えた行の数、
+    other_rows・other_projects: 書き直した保存済みの他プロジェクトの行とプロジェクトの数。rows（選んだ行）を渡すと、
+    開いているプロジェクトのその行だけを移し、辞書の代わりにrows: その行を返す"""
     data = request.get_json() or {}
-    moved = caption_tool.move_phrases(data.get('section'), data.get('from_key'), data.get('to_key'), data.get('phrases'))
+    rows = data.get('rows')
+    moved = caption_tool.move_phrases(data.get('section'), data.get('from_key'), data.get('to_key'), data.get('phrases'), rows)
     if moved is None:
         return jsonify({'success': False, 'message': caption_tool.last_error})
+    if rows is not None:
+        return jsonify({'success': True, **moved, 'rows': caption_tool.row_views(rows)})
     return jsonify({'success': True, **moved, 'dictionary': caption_tool.dictionary()})
 
 
 @app.route('/replace_phrases', methods=['POST'])
 def replace_phrases_route():
-    """キーの中で置き換える（キーを移すで、移す先が同じキー。actionはキーなし（keyが空）の文。{section, key, phrases, to_phrase}）。
-    changed: 入力を変えた行の数"""
+    """キーの中で置き換える（帯の語句の操作の置換。actionはキーなし（keyが空）の文。{section, key, phrases, to_phrase, rows?}）。
+    changed: 入力を変えた行の数。rows（選んだ行）を渡すと、開いているプロジェクトのその行だけを置き換え、辞書の代わりにrows: その行を返す"""
     data = request.get_json() or {}
-    changed = caption_tool.replace_phrases(data.get('section'), data.get('key'), data.get('phrases'), data.get('to_phrase'))
+    rows = data.get('rows')
+    changed = caption_tool.replace_phrases(data.get('section'), data.get('key'), data.get('phrases'), data.get('to_phrase'), rows)
     if changed is None:
         return jsonify({'success': False, 'message': caption_tool.last_error})
+    if rows is not None:
+        return jsonify({'success': True, 'changed': changed, 'rows': caption_tool.row_views(rows)})
     return jsonify({'success': True, 'changed': changed, 'dictionary': caption_tool.dictionary()})
 
 
@@ -1909,7 +1951,7 @@ def update_text():
 def set_choice_on_rows():
     """ボタンでの選択（{rows, section, key, phrase, group, on}）。group の語句は1つだけ残る
 
-    1行だけに押したときは、その行の書き換えとして時刻を付ける（選んだ複数行へは、一括入力と同じくまとめての作業なので付けない）
+    1行だけに押したときは、その行の書き換えとして時刻を付ける（選んだ複数行へは、語句の操作と同じくまとめての作業なので付けない）
     """
     data = request.get_json() or {}
     rows = data.get('rows')
@@ -1968,7 +2010,7 @@ def add_word_mark():
 
 @app.route('/add_phrase', methods=['POST'])
 def add_phrase_to_rows():
-    """複数行への一括入力（{rows, section, text}。text は「キー: 語句, 語句」かキーなしの文）
+    """語句の操作の追加（選んだ複数行へ。{rows, section, text}。textは「キー: 語句, 語句」かキーなしの文）
 
     排他制限の kind の別の語句がある行には足さない（skipped: 足さなかった語句のある行の数）
     """

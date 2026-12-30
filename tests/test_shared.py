@@ -200,7 +200,7 @@ def test_move_phrases_works_when_only_another_project_has_them(api, tmp_path, ba
         "looks: standing, smile\nhead: red/long hair\nclothes: long dress, cardigan\nface: eyes closed")
 
 
-# ---- キーの中で置き換える（キーを移すで、移す先が移す元と同じキー） ----
+# ---- キーの中で置き換える（帯の語句の操作の置換） ----
 
 def test_replace_phrases_in_sections_of_the_same_name_and_in_shared(api, tmp_path):
     # A, B を除いた名前が同じ段落（dog A・dog B）の全行と、共用辞書のその段落の語句を置き換える。ほかの段落（girl）は変えない
@@ -246,8 +246,66 @@ def test_replace_phrases_rejects_the_same_phrase_unknown_phrases_or_bad_names(ap
         assert not res["success"] and res["message"], payload
     assert girl_texts(api)["titanic.png"].startswith("looks: standing, smile\n")
 
+# ---- 選んだ行だけで移す・置換する（帯の語句の操作で、全選択でないとき） ----
 
-# ---- actionの文の置換（キーが無いので、キーを移すではいつも置換） ----
+def test_move_phrases_in_the_given_rows_only_and_not_in_shared_or_other_projects(api, tmp_path, base_dir):
+    # rowsを渡すと、開いているプロジェクトのその行だけを移す（A, Bを除いた名前が同じ段落すべて。保存はまだ）。
+    # 共用辞書と、ほかの保存済みのプロジェクトは変えない
+    load_scenes(api, tmp_path / "imgs" / "first", ["roman_holiday.png"])
+    api.save()
+    rows = load_scenes(api, movies(tmp_path), ["titanic.png", "roman_holiday.png", "shining.png"])
+    api.post("/register_entries", {"phrases": [{"key": "looks", "phrase": "standing"}]})
+    saved = (base_dir / "data_out" / "first" / "table.json").read_text(encoding="utf-8")
+    shared = shared_of(base_dir)
+
+    res = api.post("/move_phrases", {"section": "girl", "from_key": "looks", "to_key": "body", "phrases": ["standing", "sitting"],
+                                     "rows": [rows["roman_holiday.png"], rows["shining.png"]]})
+    assert res["success"] and (res["changed"], res["other_rows"], res["other_projects"]) == (2, 0, 0), res
+    assert [r["サムネイル"] for r in res["rows"]] == ["roman_holiday.png", "shining.png"]
+    texts = {r["サムネイル"]: r["texts"] for r in api.rows()}
+    assert texts["roman_holiday.png"]["girl A"] == ("looks: smile\nhead: black/short hair\n"
+                                                    "clothes: white blouse, long skirt, neckerchief\nbody: sitting")
+    for section in ["girl A", "girl B"]:
+        assert texts["shining.png"][section] == ("looks: staring\nhead: brown/short hair\n"
+                                                 "clothes: light blue dress, white socks\nbody: standing")
+    assert texts["titanic.png"]["girl A"] == "looks: standing, smile\nhead: red/long hair, eyes closed\nclothes: long dress, cardigan"
+    assert shared_of(base_dir) == shared
+    assert (base_dir / "data_out" / "first" / "table.json").read_text(encoding="utf-8") == saved
+
+
+def test_replace_phrases_in_the_given_rows_only_and_not_in_shared(api, tmp_path, base_dir):
+    # rowsを渡すと、開いているプロジェクトのその行だけを置き換える（語句の無い行はそのまま）。共用辞書は変えない
+    rows = load_scenes(api, movies(tmp_path), ["titanic.png", "roman_holiday.png", "shining.png"])
+    api.post("/register_entries", {"phrases": [{"key": "head", "phrase": "brown/short hair"}]})
+    shared = shared_of(base_dir)
+
+    res = api.post("/replace_phrases", {"section": "girl", "key": "head", "phrases": ["brown/short hair", "black/short hair"],
+                                        "to_phrase": "bob cut", "rows": [rows["shining.png"], rows["titanic.png"]]})
+    assert res["success"] and res["changed"] == 1, res
+    assert [r["サムネイル"] for r in res["rows"]] == ["shining.png", "titanic.png"]
+    texts = {r["サムネイル"]: r["texts"] for r in api.rows()}
+    for section in ["girl A", "girl B"]:
+        assert texts["shining.png"][section] == "looks: standing, staring\nhead: bob cut\nclothes: light blue dress, white socks"
+    assert texts["roman_holiday.png"]["girl A"].startswith("looks: sitting, smile\nhead: black/short hair\n")  # 選んでいない行
+    assert texts["titanic.png"]["girl A"] == "looks: standing, smile\nhead: red/long hair, eyes closed\nclothes: long dress, cardigan"
+    assert shared_of(base_dir) == shared
+
+
+def test_move_and_replace_in_rows_reject_bad_rows_or_rows_without_the_phrases(api, tmp_path):
+    # 行の指定が正しくない（リストでない・空・無い行）か、選んだ行に語句が無ければ、何も変えずに知らせる
+    rows = load_scenes(api, movies(tmp_path), ["titanic.png", "roman_holiday.png"])
+    move = {"section": "girl", "from_key": "looks", "to_key": "body", "phrases": ["sitting"]}
+    replace = {"section": "girl", "key": "looks", "phrases": ["sitting"], "to_phrase": "kneeling"}
+    for url, payload in [("/move_phrases", move), ("/replace_phrases", replace)]:
+        for bad in ["0", [], [99]]:
+            res = api.post(url, {**payload, "rows": bad})
+            assert not res["success"] and res["message"] == "行の指定が正しくありません", (url, bad)
+        res = api.post(url, {**payload, "rows": [rows["titanic.png"]]})
+        assert not res["success"] and res["message"] == "選んだ行のgirlのlooksに「sitting」はありません", url
+    assert girl_texts(api)["roman_holiday.png"].startswith("looks: sitting, smile\n")
+
+
+# ---- actionの文の置換（キーが無いので、キーなしの文の語句を置き換える） ----
 
 def action_texts(api):
     return {r["サムネイル"]: r["texts"]["action"] for r in api.rows()}

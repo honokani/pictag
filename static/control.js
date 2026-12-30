@@ -45,6 +45,7 @@ const state = {
     defaultSections: [],  // 新規プロジェクトの段落（共用辞書の画面で語句を足す段落の候補）
     view: 'images',       // 表示中の画面（images / dictionary）
     selected: new Set(),  // 行の index
+    allSelected: false,   // 全選択を押してから行の選び方を変えていない（語句の操作の移す・置換は全体に、追加・削除は全行に効く）
     anchor: null,         // Shift 範囲選択の起点（最後にクリックした行）
     dirty: false,
     editor: null,         // 打っている入力欄 {index, section, td, keys, fields, root}（fields: 欄の textarea。data-key がキー、「その他」は空）
@@ -558,7 +559,7 @@ function lineStartCandidates(section, ctx) {
     ]);
 }
 
-// 一括入力でキーなしを選んだとき: 文と単語（1文字以上打ったときだけ）。action の文は使っている文で、全部の単語より上（rank）
+// 語句の操作の追加・削除でキーなしを選んだとき: 文と単語（1文字以上打ったときだけ）。actionの文は使っている文で、全部の単語より上（rank）
 function keylessCandidates(section, ctx) {
     if (!ctx.query) return [];
     if (section === 'action') return keepBest([...sentenceItems(section), ...wordCandidates(section, ctx).map(item => ({...item, rank: 1}))]);
@@ -569,7 +570,7 @@ function keylessCandidates(section, ctx) {
     ]);
 }
 
-// キーを移す語句の欄: その段落（A, B も。section は A, B を除いた名前）のそのキーで使っている語句
+// 語句の操作の移す・置換の語句の欄: その段落（A, Bも。sectionはA, Bを除いた名前）のそのキーで使っている語句
 // キーなし（単語のマークの文）は、文末の「.」を外して出す。単語のマークのanyは、どの段落・どのキーの語句も出す
 function movingCandidates(section, ctx) {
     const any = section === ANY_SECTION;
@@ -680,7 +681,7 @@ function accept(item) {
         el.value = addPhrase(without.split('\n').filter(line => line.trim()).join('\n'), item.key, item.phrase);
         el.setSelectionRange(el.value.length, el.value.length);
     } else if (item.kind === 'keyed') {
-        el.value = `${item.key}: ${item.phrase}`;  // 一括入力は1行
+        el.value = `${item.key}: ${item.phrase}`;  // 1行の欄は「キー: 語句」の1行
     } else {
         const text = {
             key: () => `${item.key}: `,
@@ -743,7 +744,6 @@ function applyDictionary(body) {
         state.fixedSections = body.fixed_sections;
         state.autoKeys = body.auto_keys;
     }
-    fillBulkKeys();
     fillMoveKeys();
     if (groupsChanged && state.loaded) rerenderRows();
     document.dispatchEvent(new CustomEvent('pictag:dictionary'));
@@ -1522,11 +1522,7 @@ function renderTable() {
     $('gridBody').innerHTML = state.rows.map(rowHtml).join('');
     fitColumns();
     fitHints($('gridBody'));
-    const bulkSection = $('bulkSection').value;  // 描き直しても一括入力の段落は選んだままにする
-    $('bulkSection').innerHTML = state.sections.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
-    if (state.sections.includes(bulkSection)) $('bulkSection').value = bulkSection;
-    fillBulkKeys();
-    fillMoveSections();
+    fillMoveSections();  // 描き直しても、語句の操作の段落・キーは選んだままにする
     $('emptyNote').hidden = state.loaded;
     $('tools').hidden = !state.loaded || state.view !== 'images';
     $('markTools').hidden = !state.loaded || state.view !== 'images';
@@ -1578,7 +1574,8 @@ async function refreshTable() {
     state.markChoices = body.mark_choices;
     state.autoMarks = body.auto_marks;
     paintMarkFilters();
-    state.selected = new Set([...state.selected].filter(i => state.byIndex.has(i)));
+    // 全選択なら、読み直しても全行を選んだまま（増えた行も）
+    state.selected = new Set(state.allSelected ? selectableIndexes() : [...state.selected].filter(i => state.byIndex.has(i)));
     if (!state.byIndex.has(state.anchor)) state.anchor = null;
     state.loaded = true;
     renderTable();
@@ -1587,8 +1584,8 @@ async function refreshTable() {
 
 // ---- 英字だけ（キャプションや辞書に入る欄。全角は半角に、日本語などは消す） ----
 
-// キャプションや辞書に入る欄（表の入力欄・一括入力・キーを移す・単語のマークの語句・段落を追加・共用辞書の足す語句と改名）
-const ENGLISH_FIELDS = 'td.cell textarea, #bulkText, #movePhrase, #moveNew, #autoMarkPhrase, #sectionName, #dictAddText, .rename-input, #groupName';
+// キャプションや辞書に入る欄（表の入力欄・語句の操作・単語のマークの語句・段落を追加・共用辞書の足す語句と改名）
+const ENGLISH_FIELDS = 'td.cell textarea, #movePhrase, #moveNew, #autoMarkPhrase, #sectionName, #dictAddText, .rename-input, #groupName';
 // 英字の記号にそろえる文字（全角の英数字・記号・空白は NFKD で半角になる）
 const ENGLISH_MARKS = {'、': ',', '。': '.', '‘': "'", '’': "'", '“': '"', '”': '"', '–': '-', '—': '-', '\t': ' '};
 
@@ -1789,6 +1786,7 @@ function activate(opened) {
     state.editor = opened;
     if (!state.selected.has(opened.index)) {
         state.selected = new Set([opened.index]);
+        state.allSelected = false;
         state.anchor = opened.index;
         paintSelection();
     }
@@ -1934,6 +1932,20 @@ function visibleIndexes() {
 
 function selectVisible() {
     state.selected = new Set(visibleIndexes());
+    state.allSelected = false;
+    paintSelection();
+}
+
+// 全選択で選ぶ行: 絞り込みに関わらず全行（削除済みの行は、削除済みを見せているときだけ）
+function selectableIndexes() {
+    const showDead = $('showDead').checked;
+    return state.rows.filter(r => showDead || !r.is_dead).map(r => r.index);
+}
+
+// 全選択（3段目の帯の「表示中を選択」の右）: 全行を選び、行の選び方を変えるまで押された見た目にする
+function selectAll() {
+    state.selected = new Set(selectableIndexes());
+    state.allSelected = true;
     paintSelection();
 }
 
@@ -1946,6 +1958,7 @@ function dropHiddenFromSelection() {
 
 function selectRow(index, event) {
     const additive = event.ctrlKey || event.metaKey;
+    state.allSelected = false;
     if (event.shiftKey && state.anchor !== null) {
         const order = visibleIndexes();
         const from = order.indexOf(state.anchor);
@@ -1965,39 +1978,39 @@ function selectRow(index, event) {
 }
 
 function paintSelection() {
+    // 全選択は、選べる行がすべて選ばれている間だけ（削除済みを見せたなどで欠けたら外す）
+    state.allSelected &&= selectableIndexes().every(i => state.selected.has(i));
     for (const tr of $('gridBody').rows) tr.classList.toggle('selected', state.selected.has(Number(tr.dataset.index)));
     updateSelectionInfo();
 }
 
 function updateSelectionInfo() {
-    $('selectionInfo').textContent = `選択 ${state.selected.size} 行`;
-    $('bulkForm').classList.toggle('idle', state.selected.size === 0);  // 行を選んでいる間だけ、一括入力と選択解除を出す
-    $('deselectButton').hidden = state.selected.size === 0;
+    $('selectionInfo').textContent = `選択${state.selected.size}行`;
+    $('selectAllButton').classList.toggle('on', state.allSelected);
+    $('selectAllButton').setAttribute('aria-pressed', String(state.allSelected));
+    $('deselectButton').hidden = state.selected.size === 0;  // 行を選んでいる間だけ、選択解除を出す
     $('deleteImagesButton').disabled = state.selected.size === 0;  // 画像削除は場所を取ったまま、押せなくする（帯がずれない）
     paintDraftBatch();
 }
 
 // ---- 操作 ----
 
-async function bulkEdit(op) {
-    commitEdit();
-    const rows = visibleIndexes().filter(i => state.selected.has(i));
-    const phrases = $('bulkText').value.trim();
-    const key = $('bulkKey').value;
-    if (!rows.length) return setStatus('行を選んでください', 'error');
+// 語句の操作の追加・削除: 選んだ行（rows）の段落のキーに、語句を足す・消す（消す語句の無い行は何もしない）
+async function bulkEdit(op, rows) {
+    const phrases = $('movePhrase').value.trim();
+    const key = $('moveFrom').value;
     if (!phrases) return setStatus('語句を入力してください', 'error');
     const text = key ? `${key}: ${spacesToCommas(phrases)}` : phrases;
-    await settled();
-    const res = await postJson(op === 'add' ? '/add_phrase' : '/remove_phrase', {rows, section: $('bulkSection').value, text});
-    if (!res.success) return setStatus(res.message || '一括入力できませんでした', 'error');
+    const res = await postJson(op === 'add' ? '/add_phrase' : '/remove_phrase', {rows, section: $('moveSection').value, text});
+    if (!res.success) return setStatus(res.message || `${op === 'add' ? '追加' : '削除'}できませんでした`, 'error');
     res.rows.forEach(replaceRow);
-    $('bulkText').value = '';
-    paintWhitespace($('bulkText'));
+    $('movePhrase').value = '';
+    paintWhitespace($('movePhrase'));
     hideSuggestions();
     setDirty(true);
     refreshWords();
-    const done = `${rows.length} 行${op === 'add' ? 'に追加' : 'から削除'}しました`;
-    if (res.skipped) return setStatus(`${done}（${res.skipped} 行は、排他制限の kind の別の語句があるので足していません）`, 'warn');
+    const done = `${rows.length}行${op === 'add' ? 'に追加' : 'から削除'}しました`;
+    if (res.skipped) return setStatus(`${done}（${res.skipped}行は、排他制限のkindの別の語句があるので足していません）`, 'warn');
     setStatus(done, 'ok');
 }
 
@@ -2073,6 +2086,7 @@ async function opened(name, report = {}) {
     state.sideFolded = loadSideFolded();
     state.thumbZoomed = loadThumbZoom();
     state.selected = new Set();
+    state.allSelected = false;
     state.anchor = null;
     state.dirty = false;
     await refreshTable();
@@ -2397,12 +2411,13 @@ async function clearMarks(column) {
 
 async function deselectAll() {
     state.selected = new Set();
+    state.allSelected = false;
     state.anchor = null;
     paintSelection();
     setStatus('選択を解除しました', 'ok');
 }
 
-// 一括入力のキー: 段落の確定タグ、辞書でその段落に使われたキー、（キーなし）
+// 語句の操作の追加・削除のキー（共用辞書の画面の足す欄も）: 段落の確定タグ、辞書でその段落に使われたキー、（キーなし）
 function bulkKeys(section) {
     const template = editKeys(section);
     const used = [...new Set(state.phrases.filter(p => p.section === section && p.key).map(p => p.key))];
@@ -2410,18 +2425,10 @@ function bulkKeys(section) {
     return template.length ? [...keys, ''] : ['', ...keys];
 }
 
-function fillBulkKeys() {
-    // 前に選んでいたキーが新しい段落にもあれば残す（最初の1回は先頭のキー）
-    const keep = $('bulkKey').options.length ? $('bulkKey').value : null;
-    const keys = bulkKeys($('bulkSection').value);
-    $('bulkKey').innerHTML = keys.map(k => `<option value="${escapeHtml(k)}">${k ? escapeHtml(k) : '（キーなし）'}</option>`).join('');
-    if (keys.includes(keep)) $('bulkKey').value = keep;
-}
-
-// 一括入力の語句の欄の文脈: キーは選んだもの。キーなしなら文と単語
+// 語句の操作の追加・削除の語句の欄の文脈: キーは選んだもの。キーなしなら文と単語
 // 入力欄と同じく、選んだ範囲は無いものとして見る
 function bulkContext(el) {
-    const key = $('bulkKey').value;
+    const key = $('moveFrom').value;
     const caret = el.selectionStart;
     const end = el.selectionEnd;
     const value = el.value.slice(0, caret) + el.value.slice(end);
@@ -2444,7 +2451,7 @@ function bulkContext(el) {
     return {...base, mode: 'keyless', key: null, query, queryStart, typed: query, sentenceStart: queryStart};
 }
 
-// ---- 段落（A, B を除いた名前）・キー・語句を選ぶ欄（キーを移す・単語のマークの設定） ----
+// ---- 段落（A, Bを除いた名前）・キー・語句を選ぶ欄（語句の操作の移す・置換・単語のマークの設定） ----
 
 // 選択肢を入れ直す（prefer か、前に選んでいたものが新しい選択肢にもあれば残す）
 function fillOptions(select, list, prefer = null, label = v => v) {
@@ -2483,78 +2490,106 @@ function keyPhraseContext(el, key) {
 
 const autoMarkContext = el => keyPhraseContext(el, $('autoMarkKey').value);
 
-// ---- キーを移す（帯の「共用辞書へ」の右。段落（A, B も）のキーの語句を、ほかのキーへ。開いているプロジェクトの全行と共用辞書） ----
+// ---- 語句の操作（帯の「共用辞書へ」の右）: 選んだ行の段落のキーの語句を、移す・置換・追加・削除する。全選択のときは、
+// 移す・置換は今までどおり開いているプロジェクトの全行と共用辞書（移すは、ほかの保存済みのプロジェクトも）、追加・削除は全行 ----
 
+// 移す・置換は、段落のA, Bをまとめる（girl＝girl A・girl B）
+const joinsSections = () => ['move', 'replace'].includes($('moveMode').value);
+
+// 段落の選択肢: 移す・置換はA, Bを除いた名前、追加・削除は段落ごと。モードを変えたときは、選んでいた段落の名前に合わせる
+// （girl B → girl → girl A）
 function fillMoveSections() {
-    fillOptions($('moveSection'), baseSections());
+    const current = $('moveSection').value;
+    const list = joinsSections() ? baseSections() : state.sections;
+    const prefer = list.includes(current) ? current : joinsSections() ? baseName(current) : state.sections.find(s => baseName(s) === current);
+    fillOptions($('moveSection'), list, prefer);
     fillMoveKeys();
 }
 
-// 移す元・移す先のキー: 段落のキー。actionはキーが無いので「（キーなし）」だけ（移す先も同じキーなので、いつも置換）
+// 移す・置換のキー: 段落のキー。actionはキーが無いので「（キーなし）」だけ（文の置き換えは置換で）
 const moveKeys = section => (section === 'action' ? [''] : sectionKeys(section));
 
-// 移す先は、移す元と同じキーも選べる（同じキーなら置換）。段落・移す元を選び直して同じキーになるときは、別のキーにする
-function fillMoveKeys(reselected = false) {
-    const keys = moveKeys($('moveSection').value);
+// キーの選択肢（移す・置換は段落のキー、追加・削除は確定タグ・使ったキー・（キーなし））。移す先は、移す元のほかのキー
+function fillMoveKeys() {
+    const section = $('moveSection').value;
+    const keys = joinsSections() ? moveKeys(section) : bulkKeys(section);
     fillOptions($('moveFrom'), keys, null, keyLabel);
-    const [from, to] = [$('moveFrom').value, $('moveTo').value];
-    const keep = keys.includes(to) && !(reselected && to === from);
-    fillOptions($('moveTo'), keys, keep ? to : keys.find(k => k !== from) ?? from, keyLabel);
-    showReplace();
+    fillOptions($('moveTo'), keys.filter(k => k !== $('moveFrom').value), null, keyLabel);
 }
 
-// 移す先が移す元と同じキー（置換）。キーの選択肢が無い段落（キーを使っていないelseなど）は、置換にしない
-const replacingMove = () => $('moveFrom').selectedIndex >= 0 && $('moveTo').value === $('moveFrom').value;
-
-// 置換なら、置換後の語句の欄を出し、ボタンを「置換」にする
-function showReplace() {
-    $('moveNewField').hidden = !replacingMove();
-    $('moveButton').textContent = replacingMove() ? '置換' : '移す';
+// モードに無い欄（移す先のキー・置換後の語句・→）は、場所を取ったまま隠す（style.cssのdata-mode）
+function paintMoveMode() {
+    $('moveForm').dataset.mode = $('moveMode').value;
 }
 
 const moveContext = el => keyPhraseContext(el, $('moveFrom').value);
 
-async function movePhrases() {
-    const [section, from, to] = [$('moveSection').value, $('moveFrom').value, $('moveTo').value];
-    const phrases = splitPhrases($('movePhrase').value);
+// 実行: 全選択なら、移す・置換は全体、追加・削除は全行。そうでなければ、選んだ行のうち表に見えている行
+async function runPhraseOp() {
     commitEdit();
+    const mode = $('moveMode').value;
+    const rows = state.allSelected ? [...state.selected] : visibleIndexes().filter(i => state.selected.has(i));
+    if (!rows.length) return setStatus('行を選んでください', 'error');
     await settled();
-    const res = await postJson('/move_phrases', {section, from_key: from, to_key: to, phrases});
+    if (mode === 'add' || mode === 'remove') return bulkEdit(mode, rows);
+    const scope = state.allSelected ? null : rows;
+    return mode === 'move' ? movePhrases(scope) : replacePhrases(scope);
+}
+
+// 選んだ行だけを書き換えたあと（移す・置換で、全選択でないとき）: その行を描き直す（共用辞書は変えないので、候補の数だけ読み直す）
+function rowsRewritten(res) {
+    res.rows.forEach(replaceRow);
+    setDirty(true);
+    refreshWords();
+}
+
+// 移す: rowsは選んだ行（全選択ならnullで、開いているプロジェクトの全行・ほかの保存済みのプロジェクト・共用辞書）
+async function movePhrases(rows) {
+    const [section, from, to] = [$('moveSection').value, $('moveFrom').value, $('moveTo').value];
+    if (!to) return setStatus(section === 'action' ? 'actionはキーが無いので、置換を使ってください' : '移す先のキーがありません', 'error');
+    const phrases = splitPhrases($('movePhrase').value);
+    const res = await postJson('/move_phrases', {section, from_key: from, to_key: to, phrases, ...(rows && {rows})});
     if (!res.success) return setStatus(res.message, 'error');
     $('movePhrase').value = '';
     paintWhitespace($('movePhrase'));
+    const what = `${section}の${from}の${phrases.join('・')}を${to}に移しました`;
+    if (rows) {
+        rowsRewritten(res);
+        return setStatus(`${what}（選んだ行のうち${res.changed}行。保存はまだです）`, 'ok');
+    }
     if (res.changed) {
         setDirty(true);
         await refreshTable();
     }
     applyDictionary(res.dictionary);
-    const where = [res.changed ? `開いているプロジェクトの ${res.changed} 行。保存はまだです` : '',
-        res.other_rows ? `ほかの ${res.other_projects} プロジェクトの ${res.other_rows} 行は書き換えて保存しました` : ''].filter(Boolean).join('。');
-    setStatus(`${section} の ${from} の ${phrases.join('・')} を ${to} に移しました（${where || '共用辞書だけ'}）`, 'ok');
+    const where = [res.changed ? `開いているプロジェクトの${res.changed}行。保存はまだです` : '',
+        res.other_rows ? `ほかの${res.other_projects}プロジェクトの${res.other_rows}行は書き換えて保存しました` : ''].filter(Boolean).join('。');
+    setStatus(`${what}（${where || '共用辞書だけ'}）`, 'ok');
 }
 
 // 置換: その段落（A, B も）のキーの語句を、置換後の語句 1つにする（今ある語句でもよい）。候補を選ぶと行末に付く「, 」は外して送る
-// actionはキーなしの文の語句（文末の「.」はサーバーで外して比べ、置き換えた行の文は並べ直す）
-async function replacePhrases() {
+// actionはキーなしの文の語句（文末の「.」はサーバーで外して比べ、置き換えた行の文は並べ直す）。rowsは移すと同じ
+async function replacePhrases(rows) {
     const [section, key] = [$('moveSection').value, $('moveFrom').value];
     const phrases = splitPhrases($('movePhrase').value);
     const to = $('moveNew').value.replace(/[\s,]+$/, '').trim();
-    commitEdit();
-    await settled();
-    const res = await postJson('/replace_phrases', {section, key, phrases, to_phrase: to});
+    const res = await postJson('/replace_phrases', {section, key, phrases, to_phrase: to, ...(rows && {rows})});
     if (!res.success) return setStatus(res.message, 'error');
     for (const el of [$('movePhrase'), $('moveNew')]) {
         el.value = '';
         paintWhitespace(el);
     }
+    const what = `${key ? `${section}の${key}` : section}の${phrases.join('・')}を${to}に置き換えました`;  // actionはキーなし
+    if (rows) {
+        rowsRewritten(res);
+        return setStatus(`${what}（選んだ行のうち${res.changed}行。保存はまだです）`, 'ok');
+    }
     if (res.changed) {
         setDirty(true);
         await refreshTable();
     }
     applyDictionary(res.dictionary);
-    const where = res.changed ? `開いているプロジェクトの ${res.changed} 行。保存はまだです` : '共用辞書だけ';
-    const target = key ? `${section} の ${key}` : section;  // actionはキーなし
-    setStatus(`${target} の ${phrases.join('・')} を ${to} に置き換えました（${where}）`, 'ok');
+    setStatus(`${what}（${res.changed ? `開いているプロジェクトの${res.changed}行。保存はまだです` : '共用辞書だけ'}）`, 'ok');
 }
 
 // ---- 動詞の形をそろえる（action の見出しの ⇄） ----
@@ -2677,26 +2712,6 @@ function wire() {
         event.preventDefault();
         guarded(addSection)();
     });
-    $('bulkForm').addEventListener('submit', event => {
-        event.preventDefault();
-        guarded(bulkEdit)(event.submitter ? event.submitter.value : 'add');
-    });
-    withWhitespaceMarks($('bulkText'));
-    // 一括入力: 「.」で終えた所（文を書き終えた所）では候補を出さない。Enter では行に足さない（追加・削除はボタンだけ。候補が出ていれば Enter で選ぶ）
-    $('bulkText').addEventListener('input', () => {
-        const el = $('bulkText');
-        if (el.value.slice(0, el.selectionStart).endsWith('.')) hideSuggestions();
-        else showSuggestions(el, $('bulkSection').value, bulkContext);
-    });
-    $('bulkSection').addEventListener('change', () => {
-        fillBulkKeys();
-        hideSuggestions();
-    });
-    $('bulkKey').addEventListener('change', hideSuggestions);
-    $('bulkText').addEventListener('keydown', event => {
-        if (!handleSuggestKey(event) && event.key === 'Enter') event.preventDefault();
-    });
-    $('bulkText').addEventListener('blur', hideSuggestions);
     // キャプションや辞書に入る欄は英字だけ。欄の input より先に直す（候補・高さ・印は直した文字で描く）。IME の変換中は待ち、確定したら直す
     document.addEventListener('input', event => {
         if (!event.isComposing && event.target instanceof Element && event.target.matches(ENGLISH_FIELDS)) keepEnglish(event.target);
@@ -2708,24 +2723,34 @@ function wire() {
     }, true);
     $('moveForm').addEventListener('submit', event => {
         event.preventDefault();
-        guarded(replacingMove() ? replacePhrases : movePhrases)();
+        guarded(runPhraseOp)();
     });
-    // 移す語句と置換後の語句の欄: 候補はどちらも、その段落のそのキーの語句
+    // 語句の欄と置換後の語句の欄: 移す・置換の候補は、その段落（A, Bも）のそのキーの語句。追加・削除は入力欄と同じ候補
+    // （「.」で終えた所（文を書き終えた所）では出さない）。追加・削除はEnterで実行しない（実行のボタンだけ。候補が出ていればEnterで選ぶ）
     for (const el of [$('movePhrase'), $('moveNew')]) {
         withWhitespaceMarks(el);
-        el.addEventListener('input', () => showSuggestions(el, $('moveSection').value, moveContext));
-        el.addEventListener('keydown', handleSuggestKey);
+        el.addEventListener('input', () => {
+            if (joinsSections()) showSuggestions(el, $('moveSection').value, moveContext);
+            else if (el.value.slice(0, el.selectionStart).endsWith('.')) hideSuggestions();
+            else showSuggestions(el, $('moveSection').value, bulkContext);
+        });
+        el.addEventListener('keydown', event => {
+            if (!handleSuggestKey(event) && event.key === 'Enter' && !joinsSections()) event.preventDefault();
+        });
         el.addEventListener('blur', hideSuggestions);
     }
-    $('moveSection').addEventListener('change', () => {
-        fillMoveKeys(true);
+    $('moveMode').addEventListener('change', () => {
+        fillMoveSections();
+        paintMoveMode();
         hideSuggestions();
     });
-    $('moveFrom').addEventListener('change', () => {
-        fillMoveKeys(true);
-        hideSuggestions();
-    });
-    $('moveTo').addEventListener('change', showReplace);
+    paintMoveMode();
+    for (const select of [$('moveSection'), $('moveFrom')]) {
+        select.addEventListener('change', () => {
+            fillMoveKeys();
+            hideSuggestions();
+        });
+    }
 
     // 絞り込みのボタン: 押すとその印の行だけ（☓ はその印の無い行だけ）、もう一度押すと外す
     // （設定の無い単語の①〜㉔と、その下の ☓ は、絞り込まずに案内だけ）
@@ -2769,6 +2794,7 @@ function wire() {
     $('autoMarkPhrase').addEventListener('keydown', handleSuggestKey);
     $('autoMarkPhrase').addEventListener('blur', hideSuggestions);
     $('selectVisibleButton').addEventListener('click', selectVisible);
+    $('selectAllButton').addEventListener('click', selectAll);
     document.querySelectorAll('.clear-marks .hold').forEach(button =>
         holdToRun(button, () => clearMarks(button.dataset.column), '1秒長押しすると、全行のマークを消します'));
     holdToRun($('deselectButton'), deselectAll, '1秒長押しすると、選択を解除します');

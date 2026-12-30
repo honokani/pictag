@@ -32,7 +32,7 @@
 
     <section id="tools" class="bar tools" hidden>
         <!-- 画像を消す組（左端）: 画像削除（1秒長押しで、選んだ行の画像をごみ箱へ移し、その行を削除済みに。行を選んでいないときは押せない）・
-             削除済み画像の表示・削除済みの行を表から消す。その右はタグの組（段落を追加・共用辞書へ・キーを移す・一括入力・📍） -->
+             削除済み画像の表示・削除済みの行を表から消す。その右はタグの組（段落を追加・共用辞書へ・語句の操作・📍） -->
         <span class="group">
             <button id="deleteImagesButton" type="button" class="hold" disabled title="1秒長押しで、選んだ行の画像をごみ箱へ移す（行は削除済みになり、入力は残る）">画像削除</button>
             <label class="group"><input id="showDead" type="checkbox" checked> 削除済み表示</label>
@@ -43,30 +43,29 @@
             <button type="submit">追加</button>
         </form>
         <button id="freezeButton" type="button" title="今使っている語句・単語を共用辞書に入れます（使われなくなっても候補に残ります）">共用辞書へ</button>
-        <!-- キーを移す: 段落（girl A・girl B も）のキーの語句を、ほかのキーへ（開いているプロジェクトの全行と共用辞書）。移す先が同じキーなら置換。
-             actionはキーが無いので「（キーなし）」だけで、いつも置換 -->
-        <form id="moveForm" class="group" title="段落（A, B も）のキーの語句を、ほかのキーへ移します。移す先に同じキーを選ぶと、ほかの語句に置き換えます（開いているプロジェクトの全行と共用辞書。保存はまだ）。actionはキーが無いので、いつも置き換えます">
-            <select id="moveSection" aria-label="移す段落"></select>
-            <select id="moveFrom" aria-label="移す元のキー"></select>
-            <input id="movePhrase" type="text" placeholder="語句" autocomplete="off" aria-label="移す語句">
-            →
-            <select id="moveTo" aria-label="移す先のキー"></select>
-            <!-- 置換後の語句: 移す先が同じキーのときだけ出す（空白の印の包みごと） -->
-            <span id="moveNewField" hidden><input id="moveNew" type="text" placeholder="置換後の語句" autocomplete="off" aria-label="置換後の語句"></span>
-            <button id="moveButton" type="submit">移す</button>
-        </form>
-        <!-- 一括入力: 行を選んでいる間だけ見せる（選んでいないときも場所は取っておき、帯の高さを変えない）。2段に積む -->
-        <form id="bulkForm" class="group bulk idle">
-            <span class="bulk-row">
-                <span id="selectionInfo">選択 0 行</span>
-                <select id="bulkSection" aria-label="一括入力の段落"></select>
-                <select id="bulkKey" aria-label="一括入力のキー"></select>
+        <!-- 語句の操作: 選んだ行（表に見えている行）の、段落のキーの語句を、移す（ほかのキーへ）・置換（置換後の語句1つへ）・追加・削除する
+             （保存はまだ）。移す・置換の段落はA, Bを除いた名前（girl＝girl A・girl B）、追加・削除は段落ごと。全選択のときは、移す・置換は
+             開いているプロジェクトの全行と共用辞書（移すは、ほかの保存済みのプロジェクトも）、追加・削除は全行（絞り込みで隠れた行も）。
+             移す先のキー（移す）と置換後の語句（置換）は同じ場所に出し、モードに無い欄も場所は取る（実行の位置を変えない）。
+             actionはキーが無いので「（キーなし）」だけ（文の置き換えは置換で） -->
+        <form id="moveForm" class="group" data-mode="move" title="選んだ行の段落のキーの語句を、移す・置換・追加・削除します（保存はまだ）。全選択のときは、移す・置換は開いているプロジェクトの全行と共用辞書（移すは、ほかの保存済みのプロジェクトも）、追加・削除は全行に効きます">
+            <span id="selectionInfo">選択0行</span>
+            <select id="moveMode" aria-label="語句の操作">
+                <option value="move">移す</option>
+                <option value="replace">置換</option>
+                <option value="add">追加</option>
+                <option value="remove">削除</option>
+            </select>
+            <select id="moveSection" aria-label="段落"></select>
+            <select id="moveFrom" aria-label="キー"></select>
+            <input id="movePhrase" type="text" placeholder="語句" autocomplete="off" aria-label="語句">
+            <span id="moveArrow">→</span>
+            <span id="moveTarget">
+                <select id="moveTo" aria-label="移す先のキー"></select>
+                <!-- 置換後の語句（空白の印の包みごと、移す先のキーと同じ場所） -->
+                <span id="moveNewField"><input id="moveNew" type="text" placeholder="置換後の語句" autocomplete="off" aria-label="置換後の語句"></span>
             </span>
-            <span class="bulk-row">
-                <input id="bulkText" type="text" placeholder="語句（例: standing）" autocomplete="off" aria-label="一括入力の語句">
-                <button type="submit" value="add" title="選択行に追加">追加</button>
-                <button type="submit" value="remove" title="選択行から削除">削除</button>
-            </span>
+            <button id="moveButton" type="submit">実行</button>
         </form>
         <!-- 📍 続きへ: 最後に書き換えた行（書き換えた時刻がいちばん新しい行）を、列の見出しのすぐ下に見せる。説明は表を読んだときに入れる -->
         <button id="resumeButton" type="button" disabled>📍</button>
@@ -95,6 +94,8 @@
             <span id="autoMarks" class="filter-group" data-kind="auto" data-label="単語"></span>
         </span>
         <button id="selectVisibleButton" type="button" title="見えている行をすべて選ぶ（Ctrl+A）">表示中を選択</button>
+        <!-- 全選択: 絞り込みで隠れた行も選ぶ。押された見た目の間（行の選び方を変えるまで）、語句の操作の移す・置換は全体に効く -->
+        <button id="selectAllButton" type="button" aria-pressed="false" title="絞り込みで隠れた行も含めて、全行を選ぶ（押されている間、語句の操作の移す・置換は、開いているプロジェクトの全行と共用辞書に効く）">全選択</button>
         <!-- 行を選んでいる間だけ出す -->
         <button type="button" id="deselectButton" class="hold" title="1秒長押しで、選択を解除" hidden>選択解除</button>
         <!-- マークのクリア（右端）。名前（A〜Lなど）は表を読んだときにmarks.pyの記号の表から入れる -->
