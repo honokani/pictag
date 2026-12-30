@@ -18,7 +18,7 @@ from collections import Counter
 from PIL import Image
 
 from caption_format import SENTENCE_END, parse_line, parse_lines, phrases_of, render_line, with_line
-from marks import auto_marks_of, matches_pattern
+from marks import auto_marks_of, mark_hits
 from subjects import CAMERA_GROUPS, FEMALE, MALE, OTHERS, TARGETED, base_name
 from verbs import PRESENT, PROGRESSIVE
 from words import AUTO_KEYS
@@ -459,8 +459,7 @@ def keep_word_marks(before, after, auto_marks, keys):
     lost = [auto_marks[i] for i in set(auto_marks_of(before, auto_marks)) - set(auto_marks_of(after, auto_marks))]
 
     def hits(section, key, phrases):
-        return [phrase for phrase in phrases
-                if any(base_name(section) == m['section'] and key == m['key'] and matches_pattern(m['phrase'], phrase) for m in lost)]
+        return [phrase for phrase in phrases if any(mark_hits(m, section, key, phrase) for m in lost)]
 
     def restored(section):
         text = after[section]

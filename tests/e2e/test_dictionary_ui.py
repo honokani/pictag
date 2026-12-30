@@ -450,7 +450,7 @@ def test_choosing_a_phrase_shows_its_images_and_a_click_shows_the_row_of_the_ima
     expect(view.locator("thead th")).to_have_count(5)  # サムネイルと、段落4つ
     expect(view.locator("thead th")).to_contain_text(["サムネイル", "picture", "action", "girl", "guy"])
     expect(shown.locator("td")).to_have_count(5)
-    expect(view.locator("td.meta, td.marks, td.hint, th.hint-head")).to_have_count(0)  # token・マーク・hint の列は出さない
+    expect(view.locator("td.marks, td.hint, th.hint-head, .thumb-line")).to_have_count(0)  # 上の1行（トークン数と🤖🔖🔄🎲）・マーク・hintは出さない
 
     dict_row(page, "looks", "dancing").locator(".dict-phrase").click()  # 別の語句を選んでも残す
     expect(thumbs).to_have_count(1)

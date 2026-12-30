@@ -456,6 +456,15 @@ def test_keep_word_marks_adds_nothing_when_the_answer_keeps_the_mark():
     assert keep_word_marks(before, after, WORD_MARKS, KEYS) == after
 
 
+def test_keep_word_marks_puts_back_words_of_an_any_mark_where_they_were():
+    # anyの単語のマークで外れた語句は、押す前にあった段落・キーへ足し直す（どの段落でも当たるので）
+    marks = [{"section": "any", "key": "", "phrase": "ponytail"}]
+    before = {"picture": "", "action": "", "girl A": "looks: ponytail, smile"}
+    after = {"picture": "", "action": "girl waves.", "girl A": "looks: long hair"}
+    assert keep_word_marks(before, after, marks, KEYS) == {
+        "picture": "", "action": "girl waves.", "girl A": "looks: long hair, ponytail"}
+
+
 def test_overlaps_when_either_phrase_contains_the_other_by_words():
     # どちらかがもう片方を、語の単位で含めば重なり（大文字・小文字は問わない）。語の途中で合うだけ（paneとpanel）や、
     # 語が同じでも並びが続いていないもの（floor lampとtiled floor）は重ならない
@@ -885,7 +894,7 @@ def test_draft_fill_random_takes_samples_from_the_whole_project(comfyui_api, com
 
 
 def test_draft_fill_mark_takes_rows_with_the_same_marks_first(comfyui_api, comfy):
-    # 🔖: 複数のマーク（★●▲■…）を共有する行 → 排他のマーク（A〜H）が同じ行 → ほかの行からランダム、の順に32個
+    # 🔖: 複数のマーク（★●▲■…）を共有する行 → 排他のマーク（A〜L）が同じ行 → ほかの行からランダム、の順に32個
     # （複数のマークを共有する行が頼む文の直前）。マークは番号（0 = A・★、1 = B）
     write_sample(comfyui_api, SPARE, f"pose{SAMPLE_COUNT + 1}")  # その行のほかに33行
     index = {i: comfyui_api.row_index(f"r{i:02}.png") for i in range(SAMPLE_COUNT)}
@@ -902,8 +911,8 @@ def test_draft_fill_mark_takes_rows_with_the_same_marks_first(comfyui_api, comfy
 
 @pytest.mark.parametrize("mode", ["mark", "overwrite"])  # 🔄 も 🔖 と同じ見本
 def test_draft_fill_mark_orders_word_and_many_marks_before_the_one_mark(comfyui_api, comfy, mode):
-    # 🔖: 単語のマーク（①〜⑯。設定した語句が入力にある）と複数のマーク（★●▲■…）の両方を共有する行 → 単語だけ・複数だけを
-    # 共有する行を同じ数ずつ → 単語の残り → 複数の残り → 排他のマーク（A〜H）が同じ行 → ほかの行（先の段ほど頼む文の近く）
+    # 🔖: 単語のマーク（①〜㉔。設定した語句が入力にある）と複数のマーク（★●▲■…）の両方を共有する行 → 単語だけ・複数だけを
+    # 共有する行を同じ数ずつ → 単語の残り → 複数の残り → 排他のマーク（A〜L）が同じ行 → ほかの行（先の段ほど頼む文の近く）
     index = {i: comfyui_api.row_index(f"r{i:02}.png") for i in range(SAMPLE_COUNT)}
     ask = comfyui_api.row_index(ASK)
     comfyui_api.write(ask, "looks: pose1x")

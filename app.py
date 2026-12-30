@@ -27,8 +27,8 @@ import muse
 from public_samples import SCENES
 from subjects import (CAMERA_EMOJI, CAMERA_GROUPS, CANDIDATE_GROUPS, OTHERS, TARGETED, base_name, characters_of, display_names,
                       insert_position, name_for_new, pov_choices, pov_names, template_keys)
-from marks import (AUTO, AUTO_COUNT, MANY, ONE, auto_marks_from_file, auto_marks_of, check_number, check_one, many_from_file,
-                   many_numbers, many_text, marks_to_file, matches_pattern, moved_mark_key, one_from_file, one_number, one_text,
+from marks import (ANY, AUTO, AUTO_COUNT, MANY, ONE, auto_marks_from_file, auto_marks_of, check_number, check_one, many_from_file,
+                   many_numbers, many_text, mark_hits, marks_to_file, moved_mark_key, one_from_file, one_number, one_text,
                    renamed_mark_key, toggle_many)
 from tokens import TOKEN_LIMIT, TokenCounter
 from verbs import PRESENT, PROGRESSIVE, convert, count_forms, majority, survey
@@ -1235,11 +1235,11 @@ class CaptionTool:
         return True
 
     def set_mark(self, rows, mark):
-        """排他のマーク（番号 0〜7。None なら外す）を複数行に付ける"""
+        """排他のマーク（番号0〜11。Noneなら外す）を複数行に付ける"""
         return self.mark_rows(rows, 'mark', lambda _: one_text(mark), lambda: check_one(mark))
 
     def set_marks(self, rows, mark, on):
-        """複数のマーク（番号 0〜7）を複数行に付ける・外す"""
+        """複数のマーク（番号0〜11）を複数行に付ける・外す"""
         def check():
             check_number(mark)
             if not isinstance(on, bool):
@@ -1256,7 +1256,8 @@ class CaptionTool:
         return True
 
     def set_auto_mark(self, index, mark):
-        """単語のマーク（番号 0〜15）の設定を {section（A, B を除いた段落の名前）, key（キーなしは空）, phrase（* は何文字でも）} にする
+        """単語のマーク（番号0〜23）の設定を{section（A, Bを除いた段落の名前。anyはどの段落でも）, key（キーなしは空。anyは空）,
+        phrase（*は何文字でも）}にする
 
         None なら外す。行には持たない（画面とサーバーが入力から付ける）。保存で table.json に書く。設定の一覧を返す（失敗は None）
         """
@@ -1266,8 +1267,13 @@ class CaptionTool:
             if mark is not None:
                 if not isinstance(mark, dict):
                     raise ValueError('単語のマークの設定が正しくありません')
-                key = check_key(mark.get('key'))
-                mark = {'section': check_section_name(mark.get('section')), 'key': key, 'phrase': check_phrase(key, mark.get('phrase'))}
+                section = mark.get('section')
+                if isinstance(section, str) and section.strip() == ANY:
+                    # anyはどのキーの語句にも合わせるので、キーは空で持つ（anyは段落の名前に使えないので、名前の検証より先に）
+                    mark = {'section': ANY, 'key': '', 'phrase': check_phrase('', mark.get('phrase'))}
+                else:
+                    key = check_key(mark.get('key'))
+                    mark = {'section': check_section_name(section), 'key': key, 'phrase': check_phrase(key, mark.get('phrase'))}
         except ValueError as e:
             self.fail(str(e))
             return None
@@ -1282,7 +1288,7 @@ class CaptionTool:
             return mark['phrase']
 
         def fits(section, key, phrase):
-            return base_name(section) == mark['section'] and key == mark['key'] and matches_pattern(mark['phrase'], phrase)
+            return mark_hits(mark, section, key, phrase)
 
         usage, _ = self.usage()
         counts = Counter()
@@ -1295,10 +1301,10 @@ class CaptionTool:
         return min(counts, key=lambda p: (-counts[p], p)) if counts else None
 
     def add_word_mark(self, rows, index):
-        """行の ①〜⑯ を押す: 単語のマーク（番号 index）の語句（word_mark_phrase）を、その段落のそのキーに足す（キーなしは文の行）
+        """行の①〜㉔を押す: 単語のマーク（番号index）の語句（word_mark_phrase）を、その段落のそのキーに足す（キーなしは文の行）
 
         入れる段落は、その段落（A, B を除いた名前）のうち、その行で入力のあるものが1つならそれ、ほかは表で先のもの
-        （下書きの答えの当て方と同じ）。付いている行と、排他制限の kind の別の語句がある行には入れない。
+        （下書きの答えの当て方と同じ）。付いている行と、排他制限のkindの別の語句がある行には入れない。段落がanyなら入れない。
         1行だけに入れたときは、その行の書き換えとして時刻を付ける。(入れた語句, 入れなかった行の数) を返す（失敗は False）
         """
         self.last_error = ''
@@ -1311,6 +1317,8 @@ class CaptionTool:
         mark = self.auto_marks[index]
         if mark is None:
             return self.fail(f'{AUTO[index]} の語句が決まっていません（帯の {AUTO[index]} を右クリックで決めます）')
+        if mark['section'] == ANY:
+            return self.fail(f'{AUTO[index]}の段落はanyで、入れる段落が決まらないので、行には入れません')
         sections = section_names(self.df)
         if not any(base_name(s) == mark['section'] for s in sections):
             return self.fail(f'段落「{mark["section"]}」がありません')
@@ -1896,7 +1904,7 @@ def set_choice_on_rows():
 
 @app.route('/set_mark', methods=['POST'])
 def set_mark():
-    """排他のマーク（{rows, mark}。mark は番号 0〜7（記号は marks.py の ONE）、null なら外す）"""
+    """排他のマーク（{rows, mark}。markは番号0〜11（記号はmarks.pyのONE）、nullなら外す）"""
     data = request.get_json() or {}
     rows = data.get('rows')
     if not caption_tool.set_mark(rows, data.get('mark')):
@@ -1905,7 +1913,7 @@ def set_mark():
 
 @app.route('/set_marks', methods=['POST'])
 def set_marks():
-    """複数のマーク（{rows, mark, on}。mark は番号 0〜7（記号は marks.py の MANY））"""
+    """複数のマーク（{rows, mark, on}。markは番号0〜11（記号はmarks.pyのMANY））"""
     data = request.get_json() or {}
     rows = data.get('rows')
     if not caption_tool.set_marks(rows, data.get('mark'), data.get('on')):
@@ -1921,7 +1929,9 @@ def clear_marks():
 
 @app.route('/set_auto_mark', methods=['POST'])
 def set_auto_mark():
-    """単語のマークの設定（{index: 0〜15, mark: {section, key（キーなしは空）, phrase} か null}）。プロジェクトごと（保存で table.json に書く）"""
+    """単語のマークの設定（{index: 0〜23, mark: {section（anyはどの段落でも）, key（キーなしは空）, phrase}かnull}）。プロジェクトごと
+    （保存でtable.jsonに書く）
+    """
     data = request.get_json() or {}
     marks = caption_tool.set_auto_mark(data.get('index'), data.get('mark'))
     if marks is None:
@@ -1930,7 +1940,7 @@ def set_auto_mark():
 
 @app.route('/add_word_mark', methods=['POST'])
 def add_word_mark():
-    """行の ①〜⑯ を押す（{rows, index}）: その番号の語句を行に入れる。入れた語句・入れなかった行の数と、行を返す"""
+    """行の①〜㉔を押す（{rows, index}）: その番号の語句を行に入れる。入れた語句・入れなかった行の数と、行を返す"""
     data = request.get_json() or {}
     rows = data.get('rows')
     result = caption_tool.add_word_mark(rows, data.get('index'))
