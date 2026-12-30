@@ -146,7 +146,8 @@ def test_load_shows_rows_sections_and_template_keys(page, imgs):
     expect(page.locator('#projectSelect option[value="proj"]')).to_be_attached()
 
     # 確定タグのキーは空の欄にも薄く出る（action は確定タグなし）
-    expect(cell(page, "a.png", "picture").locator(".ln.empty")).to_have_text(["place:", "characters:", "vibes:", "view:", "extra:"])
+    expect(cell(page, "a.png", "picture").locator(".ln.empty")).to_have_text(["place:", "characters:", "vibes:", "view:", "extra:",
+                                                                               "overlay:"])
     expect(cell(page, "a.png").locator(".ln.empty")).to_have_text(["looks:", "head:", "clothes:", "body:"])  # head は girl だけ
     expect(cell(page, "a.png", "guy").locator(".ln.empty")).to_have_text(["looks:", "clothes:", "body:"])
     expect(cell(page, "a.png", "action").locator(".ln")).to_have_count(0)
@@ -231,7 +232,7 @@ def test_picture_editor_has_no_other_field_because_of_extra(page, imgs):
     # 確定タグに extra のある段落（picture）は「その他」の欄を出さない。前に書いたほかの行があるときだけ、消えないように出す
     load_dir(page, imgs)
     open_editor(page, "a.png", "picture")
-    expect(cell(page, "a.png", "picture").locator(".field-key")).to_have_text(["place:", "vibes:", "view:", "extra:"])
+    expect(cell(page, "a.png", "picture").locator(".field-key")).to_have_text(["place:", "vibes:", "view:", "extra:", "overlay:"])
     expect(field(page, "a.png", "", "picture")).to_have_count(0)
     expect(field(page, "a.png", "place", "picture")).to_be_focused()
     page.keyboard.press("Escape")
@@ -1882,7 +1883,7 @@ def test_bulk_keys_follow_the_section(page, imgs):
     row(page, "a.png").locator("td.thumb .tokens").click()
     expect(page.locator("#bulkKey")).to_have_value("place")  # 最初は先頭のキー
     page.select_option("#bulkSection", "picture")
-    assert option_values(page, "#bulkKey") == ["place", "vibes", "view", "extra", ""]
+    assert option_values(page, "#bulkKey") == ["place", "vibes", "view", "extra", "overlay", ""]
     page.select_option("#bulkSection", "girl")
     assert option_values(page, "#bulkKey") == ["looks", "head", "clothes", "body", ""]
     page.select_option("#bulkSection", "guy")

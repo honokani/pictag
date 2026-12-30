@@ -127,7 +127,8 @@ def select(page, *names):
 
 def test_draft_buttons_sit_right_of_the_tokens_above_the_thumbnail(page, project, comfyui_mode):
     # tokenと🤖の列は無く、サムネイルの欄の上の1行に「トークン数/上限 | 🤖🔖🔄🎲」（ボタンは横に並べる）。空いた幅（tokenの56pxと
-    # 🤖の28px）は、girlからelseまでの畳んでいない列に等分する（1行がサムネイルより広い分は、サムネイルの欄が使う）
+    # 🤖の28px）は、actionの空けた30%と一緒に、girlからelseまでの畳んでいない列に等分する（1行がサムネイルより広い分は、
+    # サムネイルの欄が使う）
     open_project(page)
     open_side(page)  # 右端の列を開く（畳んでいると、残りの幅も段落の列へ配るため）
     head = page.locator("#gridHead th")
@@ -151,14 +152,17 @@ def test_draft_buttons_sit_right_of_the_tokens_above_the_thumbnail(page, project
     width = "el => el.getBoundingClientRect().width"
     thumb = row(page, ASK).locator("td.thumb").evaluate(width)
     girl, guy = (row(page, ASK).locator(f'td.cell[data-section="{s}"]').evaluate(width) for s in ("girl", "guy"))
+    action = row(page, ASK).locator('td.cell[data-section="action"]').evaluate(width)
+    share = action / 0.7 - action  # actionの空けた30%（actionは元の幅の70%）
     assert abs(girl - guy) <= 1
-    assert abs((girl - 220) + (guy - 220) + (thumb - (img["width"] + 13)) - (56 + 28)) <= 2
+    assert abs((girl - 220) + (guy - 220) + (thumb - (img["width"] + 13)) - (56 + 28 + share)) <= 2
     expect(dice(page, LAST)).to_be_enabled()  # ほかのキャプションのある行は31行
 
 
 def test_a_line_wider_than_the_thumbnail_takes_its_overflow_from_the_spare(page, project, comfyui_mode):
     # pictureを畳んだまま開くと、サムネイルは既定の96pxで、上の1行（トークン数/上限 | 🤖🔖🔄🎲）の方が広い。サムネイルの欄は
-    # 1行の幅に広がり、空いた幅（56 + 28px）からその分を引いた残りを、girlからelseまでの畳んでいない列に等分する
+    # 1行の幅に広がり、空いた幅（56 + 28px）からその分を引いた残りを、girlからelseまでの畳んでいない列に等分する（actionは
+    # pictureが測れていないので220pxの70%で、空けた30%も一緒に配る）
     open_project(page)
     page.locator('#gridHead th[data-section="picture"] .fold-section').click()  # 畳んだ列はブラウザに覚える
     open_project(page)
@@ -168,8 +172,10 @@ def test_a_line_wider_than_the_thumbnail_takes_its_overflow_from_the_spare(page,
     assert img == 96 and line > img + 20  # 1行の方が広い
     assert abs(thumb - (line + 13)) <= 1  # サムネイルの欄は1行の幅（と左右の余白・枠線）
     girl, guy = (row(page, ASK).locator(f'td.cell[data-section="{s}"]').evaluate(width) for s in ("girl", "guy"))
+    action = row(page, ASK).locator('td.cell[data-section="action"]').evaluate(width)
+    assert abs(action - 220 * 0.7) <= 0.5
     assert abs(girl - guy) <= 1
-    assert abs((girl - 220) + (guy - 220) + (thumb - (img + 13)) - (56 + 28)) <= 2
+    assert abs((girl - 220) + (guy - 220) + (thumb - (img + 13)) - (56 + 28 + 220 * 0.3)) <= 2
 
 
 def test_buttons_fill_up_with_public_samples_when_short(page, project, comfyui_mode):
