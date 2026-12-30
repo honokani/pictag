@@ -103,9 +103,11 @@ def test_hint_takes_the_rest_of_the_width(page, imgs):
     assert overflow(page) == 0
     picture, line = picture_widths(page)
     assert abs(picture - line * 0.66) <= 1.5
-    assert abs(width(td(page, 'td.cell[data-section="action"]')) - (220 + line - picture)) <= 1.5  # picture が空けた幅は action へ
-    for section in ["girl", "guy"]:  # ほかの段落は、tokenの欄（56px）をサムネイルの欄にまとめて空いた幅を、等分して受け取る
-        assert round(width(td(page, f'td.cell[data-section="{section}"]'))) == 220 + 28, section
+    natural = 220 + line - picture  # pictureが空けた幅を足したactionの幅
+    action = width(td(page, 'td.cell[data-section="action"]'))
+    assert abs(action - natural * 0.7) <= 1.5  # actionはその70%
+    for section in ["girl", "guy"]:  # ほかの段落は、tokenの欄（56px）をサムネイルの欄にまとめて空いた幅と、actionの空けた30%を等分して受け取る
+        assert abs(width(td(page, f'td.cell[data-section="{section}"]')) - (220 + (56 + natural - action) / 2)) <= 1.5, section
     assert abs(width(td(page, "td.thumb")) - (width(td(page, "td.thumb img")) + 13)) <= 0.5  # 上の1行はサムネイルの幅に収まる
     assert width(td(page, "td.hint")) > 400  # 残りは hint（最小は 220）
 
@@ -134,14 +136,17 @@ def test_clicking_the_thumbnail_cell_outside_the_image_selects_the_row(page, img
     expect(page.locator("#gridBody tr.selected")).to_have_count(1)
 
 
-def test_thumbnail_is_a_square_as_tall_as_the_picture_cell(page, imgs):
-    # picture の欄の中身（キーの名前の行からボタンの下まで）と同じ高さの正方形。マークの列（8 段）の方が高い行では、行はサムネイルより高い
+def test_thumbnail_is_a_square_as_tall_as_the_picture_cell_but_the_overlay_line(page, imgs):
+    # pictureの欄の中身（キーの名前の行からボタンの下まで）から、overlayの行を除いた高さの正方形（overlayは多くの行で空なので、
+    # その1行ではサムネイルの欄を広げない）。マークの列（12段）の方が高い行では、行はサムネイルより高い
     load_dir(page, imgs)
     img = td(page, "td.thumb img").bounding_box()
     text = td(page, 'td.cell[data-section="picture"] .text').bounding_box()
     choices = td(page, 'td.cell[data-section="picture"] .choices').bounding_box()
+    overlay = td(page, 'td.cell[data-section="picture"] .text .key[data-key="overlay"]')
+    expect(overlay).to_contain_text("overlay:")
     assert abs(img["width"] - img["height"]) < 0.5
-    assert abs(img["height"] - (choices["y"] + choices["height"] - text["y"])) <= 1.5
+    assert abs(img["height"] - (choices["y"] + choices["height"] - text["y"] - overlay.bounding_box()["height"])) <= 1.5
 
 
 def test_thumbnail_keeps_its_size_when_picture_values_are_written(page, imgs):
@@ -164,9 +169,11 @@ def test_without_hint_the_preview_takes_the_rest_of_the_width(page, imgs):
     open_side(page)
     assert overflow(page) == 0
     picture, line = picture_widths(page)
-    assert abs(width(td(page, 'td.cell[data-section="action"]')) - (220 + line - picture)) <= 1.5  # hint があるときと同じ
+    natural = 220 + line - picture
+    action = width(td(page, 'td.cell[data-section="action"]'))
+    assert abs(action - natural * 0.7) <= 1.5  # hintがあるときと同じ
     for section in ["girl", "guy"]:
-        assert round(width(td(page, f'td.cell[data-section="{section}"]'))) == 220 + 28, section
+        assert abs(width(td(page, f'td.cell[data-section="{section}"]')) - (220 + (56 + natural - action) / 2)) <= 1.5, section
     assert width(td(page, "td.hint")) > 400  # 残りは preview
     assert abs(picture - line * 0.66) <= 1.5  # picture は広げない
 
@@ -190,16 +197,28 @@ def test_side_column_starts_folded_as_narrow_as_hint_and_gives_the_rest_to_colum
     assert width(head) <= width(head.locator(".fold-side")) + 20  # 「hint ▶」と左右の余白（と等分の端数）だけ
     assert page.evaluate(FILLED)
     girl, guy = (width(td(page, f'td.cell[data-section="{s}"]')) for s in ["girl", "guy"])
-    give = girl - 220 - 28  # tokenの欄をまとめて空いた幅（56pxをgirlとguyで等分）の上に
+    action = width(td(page, 'td.cell[data-section="action"]'))
+    share = action / 0.7 - action  # actionの空けた30%（actionは元の幅の70%）
+    give = girl - 220 - (56 + share) / 2  # tokenの欄をまとめて空いた幅（56px）とactionの空けた幅を、girlとguyで等分した上に
     assert give > 100 and abs(guy - girl) <= 1  # girl と guy に同じだけ
     picture, line = picture_widths(page)
     assert abs(picture - give - line * 0.66) <= 1.5  # picture にも同じだけ
-    assert abs(width(td(page, 'td.cell[data-section="action"]')) - (220 + line - (picture - give))) <= 1.5  # action には渡さない
+    assert abs(action - (220 + line - (picture - give)) * 0.7) <= 1.5  # actionには渡さない（元の幅の70%のまま）
 
     page.locator('#gridHead th[data-section="guy"] .fold-section').click()  # 畳んだ列には渡さず、picture と girl で分ける
     expect(page.locator('#gridHead th[data-section="guy"]')).to_have_class("folded")
     assert page.evaluate(FILLED)
-    assert width(td(page, 'td.cell[data-section="girl"]')) - 220 - 56 > give + (220 - 28) / 2 - 1.5  # まとめて空いた幅はgirlだけに
+    assert width(td(page, 'td.cell[data-section="girl"]')) - 220 - 56 - share > give + (220 - 28) / 2 - 1.5  # まとめて空いた幅はgirlだけに
+
+
+def test_folded_action_gives_none_of_its_share(page, imgs):
+    # actionを畳んでいるときは、actionの空けた30%は配らない（girlとguyは、tokenの欄をまとめて空いた幅だけを受け取る）
+    load_dir(page, imgs)
+    open_side(page)
+    page.locator('#gridHead th[data-section="action"] .fold-section').click()
+    expect(page.locator('#gridHead th[data-section="action"]')).to_have_class("folded")
+    for section in ["girl", "guy"]:
+        assert round(width(td(page, f'td.cell[data-section="{section}"]'))) == 220 + 28, section
 
 
 def test_folded_side_column_shares_the_rest_again_when_the_width_changes(page, imgs):

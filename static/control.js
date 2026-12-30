@@ -1355,8 +1355,9 @@ function choicesHtml(row) {
         `<div class="choice-row pov"><span class="choice-label">👀</span>${pov}</div></div>`;
 }
 
-// picture の列幅: 🎥 の行を1行に並べた幅（最後のボタンの右端 + 10px）の 66%。🎥 のボタンは2段に折り返し、空けた幅は action に足す（--action-extra）
-// 1行の幅は、行の中身（🎥 と組）の幅と間を足して出す（折り返していても同じ）。ボタンは固定なので、表が見えているときに1回だけ測る
+// pictureの列幅: 🎥の行を1行に並べた幅（最後のボタンの右端 + 10px）の66%。🎥のボタンは2段に折り返し、空けた幅は--picture-freeに
+// 入れる（actionの幅はgiveSpareWidthが決める）。1行の幅は、行の中身（🎥と組）の幅と間を足して出す（折り返していても同じ）。
+// ボタンは固定なので、表が見えているときに1回だけ測る
 const PICTURE_SPARE = 10;
 const PICTURE_SHARE = 0.66;
 
@@ -1372,17 +1373,19 @@ function fitPictureColumn() {
     const full = Math.ceil(left + line + PICTURE_SPARE + border);
     const width = Math.round(full * PICTURE_SHARE);
     $('grid').style.setProperty('--picture-width', `${width}px`);
-    $('grid').style.setProperty('--action-extra', `${full - width}px`);
+    $('grid').style.setProperty('--picture-free', `${full - width}px`);
 }
 
 // サムネイルは正方形で、picture の欄のキーの名前の行とボタンの高さ（見えている行でいちばん低いもの）に合わせる。表を描くたびに測る
-// 値の行（キーの名前の下）の分では大きくしない（列を広げない）。picture を畳んでいるときは測らない（畳む前の大きさのまま）。
-// 大きさが変わると表の素の幅が変わるので、そのあと空いた幅を配り直す
+// 値の行（キーの名前の下）と、多くの行で空のキーの行（THUMB_UNCOUNTED_KEYS）の分では大きくしない（列を広げない）。pictureを
+// 畳んでいるときは測らない（畳む前の大きさのまま）。大きさが変わると表の素の幅が変わるので、そのあと空いた幅を配り直す
+const THUMB_UNCOUNTED_KEYS = ['overlay'];  // 0.6.18で足した、画像の上に描いた物のキー（数えるとサムネイルの欄が1行分広がる）
 function fitThumbnails() {
     if (!state.foldedSections.has('picture')) {
         const heights = [...$('gridBody').querySelectorAll('td.cell[data-section="picture"]')]
             .filter(td => td.getBoundingClientRect().height > 0)
-            .map(td => [...td.querySelectorAll('.text .key'), ...td.querySelectorAll(':scope > .choices')]
+            .map(td => [...[...td.querySelectorAll('.text .key')].filter(el => !THUMB_UNCOUNTED_KEYS.includes(el.dataset.key)),
+                ...td.querySelectorAll(':scope > .choices')]
                 .reduce((sum, el) => sum + el.getBoundingClientRect().height + parseFloat(getComputedStyle(el).marginTop), 0));
         if (heights.length) state.thumbBase = Math.floor(Math.min(...heights));
     }
@@ -1408,17 +1411,25 @@ function zoomThumbnails() {
 // サムネイルの欄にまとめた、tokenの欄と下書きの欄（qwen版・muse版だけ）の幅
 const TOKEN_COLUMN = 56;
 const DRAFT_COLUMN = 28;
+// actionの列: 220pxにpictureの空けた幅（--picture-free。測れていなければ0）を足した幅の70%（--action-extra = その幅 − 220px）
+const ACTION_BASE = 220;
+const ACTION_SHARE = 0.7;
 
-// まとめて空いた幅を、girl Aからelseまで（固定の段落を除く）の畳んでいない列に等分して渡す（--spare）。上の1行がサムネイルより
-// 広ければ、サムネイルの欄がその分広がるので、その分を引く（1行の幅は、描いた行でいちばん広いもの）。サムネイルの大きさを
-// 変えたときも配り直す（大きくなって1行が収まれば、その分も渡すので、表の幅は変わらない）。画像の画面を隠している間は測らない
+// まとめて空いた幅と、actionの空けた30%を、girl Aからelseまで（固定の段落を除く）の畳んでいない列に等分して渡す（--spare）。
+// 上の1行がサムネイルより広ければ、サムネイルの欄がその分広がるので、その分を引く（1行の幅は、描いた行でいちばん広いもの）。
+// サムネイルの大きさを変えたときも配り直す（大きくなって1行が収まれば、その分も渡すので、表の幅は変わらない）。actionを
+// 畳んでいるときは、actionの分は配らない。画像の画面を隠している間は測らない
 function giveSpareWidth() {
     if ($('imagesView').hidden) return;
     const grid = $('grid');
+    const natural = ACTION_BASE + (parseFloat(grid.style.getPropertyValue('--picture-free')) || 0);
+    const action = Math.round(natural * ACTION_SHARE);
+    grid.style.setProperty('--action-extra', `${action - ACTION_BASE}px`);
     const receivers = state.sections.filter(s => !state.fixedSections.includes(s) && !state.foldedSections.has(s)).length;
     const size = parseFloat(grid.style.getPropertyValue('--thumb-size')) || THUMB_DEFAULT;
     const line = Math.max(0, ...[...$('gridBody').querySelectorAll('td.thumb .thumb-line')].map(el => el.getBoundingClientRect().width));
-    const spare = TOKEN_COLUMN + (state.canDraft ? DRAFT_COLUMN : 0) - Math.max(0, Math.ceil(line) - size);
+    const fromAction = state.foldedSections.has('action') ? 0 : natural - action;
+    const spare = TOKEN_COLUMN + (state.canDraft ? DRAFT_COLUMN : 0) + fromAction - Math.max(0, Math.ceil(line) - size);
     grid.style.setProperty('--spare', `${receivers && spare > 0 ? Math.floor(spare / receivers) : 0}px`);
 }
 
@@ -1475,8 +1486,10 @@ function cellHtml(section, row) {
         `${keys.includes('view') ? choicesHtml(row) : ''}`;
 }
 
-// キーの名前の行と、その下の値の行（名前の後ろの空白は、文字として読んだときに「key: value」になるように）
-const keyValueHtml = (key, value) => `<div class="key">${escapeHtml(key)}: </div>${value ? `<div class="val">${escapeHtml(value)}</div>` : ''}`;
+// キーの名前の行と、その下の値の行（名前の後ろの空白は、文字として読んだときに「key: value」になるように。data-keyは、
+// サムネイルの大きさを測るときに使う）
+const keyValueHtml = (key, value) => `<div class="key" data-key="${escapeHtml(key)}">${escapeHtml(key)}: </div>` +
+    `${value ? `<div class="val">${escapeHtml(value)}</div>` : ''}`;
 
 // 自動のキー（characters）の行。表示中の欄にも入力欄にも、同じ所に出す（書けない）
 function autoLineHtml(key, row) {

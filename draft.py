@@ -62,10 +62,17 @@ KEYLESS_EXAMPLES = {OTHERS: '(only main characters that are not people, such as 
                             'e.g. dog: brown fur, long ears)'}
 # pictureのextra。ひな形に書くもの（KEY_NOTES）を添え、答えからは、キャプションのほかの所と重なる語句を外す（drop_overlaps）
 EXTRA = ('picture', 'extra')
+# pictureのoverlay（0.6.18でextraから分けた、画像の上に描いた物）。ひな形に書くもの（KEY_NOTES）を添える
+OVERLAY = ('picture', 'overlay')
 # ひな形のキーの行に添える、そのキーに書くもの（段落, キー）→ 説明。pictureのextraは名前だけだと「おまけ」と読まれ、
-# 人物の服や見た目（white socks・muscular warrior）まで入るので、placeに書かない目に付く物で、人物のことは書かないと添える
-KEY_NOTES = {EXTRA: ('(other notable things that place does not name, such as speech bubbles, text or objects; '
-                     'nothing about the characters)')}
+# 人物の服や見た目（white socks・muscular warrior）まで入るので、placeに書かない場面の目に付く物で、人物のことは書かないと添える。
+# 吹き出し・文字・隠しは、場面の物でなく画像の上に描いた物なのでoverlayへ（extraにも、overlayへと添える）。人物に描いた汗などは、
+# その人物のlooks
+KEY_NOTES = {EXTRA: ('(other notable things in the scene that place does not name, such as objects; '
+                     'speech bubbles, text and censoring go to overlay; nothing about the characters)'),
+             OVERLAY: ('(what is drawn over the picture rather than in the scene, such as speech bubbles, text, '
+                       'sound effects or censoring such as a mosaic; a mark drawn on a character, such as a sweat drop, '
+                       "goes to that character's looks)")}
 # 人物の段落（pictureのほかで確定タグのある段落）のキーに添える、書くもの: looksは一時的なもの（表情）、clothes・bodyは
 # 普遍的なもの（smileはlooks、hair tieはclothes、dark skinはbody）。headはgirlだけで、顔と髪の、変わらないもの（eye color・
 # long hair）と部位の今の状態（closed eyes・open mouth）を書く（head tiltはaction、hatやhair tieのような髪の飾りはclothes）。
@@ -103,7 +110,7 @@ VAGUE_THINGS = re.compile(rf'no(?: {VAGUE})* (?:element|detail|feature|object|it
 # ---- 送る文面 ----
 
 def skeleton(sections, sentence_example=SENTENCE_EXAMPLE, view=''):
-    """[(段落, 確定タグのキー)]から、値を書かないひな形を作る。キーの無い段落には書くものと書き方の例を、pictureのextraには
+    """[(段落, 確定タグのキー)]から、値を書かないひな形を作る。キーの無い段落には書くものと書き方の例を、pictureのextra・overlayには
     書くもの（KEY_NOTES）を、人物の段落のキーには書くもの（CHARACTER_KEY_NOTES）を添え、pictureのviewには
     選び方view（view_rule。渡したときだけ）を書く"""
     def line(name, key):

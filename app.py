@@ -32,9 +32,10 @@ from marks import (ANY, AUTO, AUTO_COUNT, MANY, ONE, auto_marks_from_file, auto_
                    renamed_mark_key, toggle_many)
 from tokens import TOKEN_LIMIT, TokenCounter
 from verbs import PRESENT, PROGRESSIVE, convert, count_forms, majority, survey
-from words import (AUTO_KEYS, PART_STATE_KEYS, RENAMED_KEY, add_phrase, check_group_traits, check_key, check_phrase, check_section_name,
-                   count_sentence_words, count_words, delete_group, empty_shared, freeze, group_phrases, merge_key, move_head_parts,
-                   move_phrases, move_registered, name_group, names_head_part, phrase_entries, register_phrases,
+from words import (AUTO_KEYS, OVERLAY_KEYS, PART_STATE_KEYS, RENAMED_KEY, add_phrase, add_template_key, check_group_traits, check_key,
+                   check_phrase, check_section_name, count_sentence_words, count_words, delete_group, empty_shared, freeze,
+                   group_phrases, merge_key, move_named, move_phrases, move_registered, name_group, names_head_part, names_overlay,
+                   phrase_entries, register_phrases,
                    register_words, remove_phrase, rename_phrase, rename_registered, rename_shared_key, replace_phrases, replace_registered,
                    replace_registered_sentences, replace_sentences, sentence_entries, set_choice, ungroup_phrases, unregister_phrases,
                    unregister_words, without_period, word_entries)
@@ -54,6 +55,9 @@ TABLE_FILE = 'table.json'  # data_out/<フォルダ名>/ 直下。画像 × 段�
 SHARED_FILE = 'shared.json'  # data_work/ 直下。共用辞書（freeze した語句・単語と確定タグ）
 # data_work/直下。起動時に、顔と髪の部位の今の状態をlooksからheadへ移し終えたしるし（あれば、2回目からは移さない）
 PART_STATES_FILE = 'part_states_moved'
+# data_work/直下。起動時に、pictureのextraの画像の上に描いた物（吹き出し・文字・隠しなど）をoverlayへ移し終えたしるし
+# （あれば、2回目からは移さない）
+OVERLAYS_FILE = 'overlays_moved'
 SDXL_DUMP = 'df_isflaged.dump'  # SDXL 版の表。これだけがあるフォルダは SDXL 版のプロジェクト
 CAPTION_EXT = '.caption'  # 書き出すキャプションの拡張子（captions/<画像名>.caption）
 HINT_EXT = '.txt'  # 画像フォルダの、画像と同じ名前のこの拡張子のファイルは hint（読むだけ）
@@ -648,39 +652,52 @@ class CaptionTool:
     def move_head_part_states(self):
         """起動時に1回だけ: 確定タグにheadのある段落（girl・girl Bなど）のlooksの語句のうち、顔と髪の部位を名指しするもの
         （names_head_part。飾り・手・視線の語句は除く）をheadへ移す（PART_STATE_KEYS。0.6.14で部位の今の状態をheadにした）。
-        共用辞書の語句と、保存済みの全プロジェクトの表・キャプション・単語のマークの設定（前の表はtable.json.bakに控える）。
-        移すものの無いプロジェクトは書かない。終えたらdata_workにしるし（PART_STATES_FILE）を書き、2回目の起動からは何もしない
-        （そのあとlooksに書いた語句は、書いたとおりに残す）。書き直したプロジェクトの数を返す（書けなかったものがあれば、
-        しるしは書かず、次の起動でまた移す）"""
-        done = self.data_work_dir / PART_STATES_FILE
+        移し方・しるし（PART_STATES_FILE）・返す数はmove_named_onceと同じ"""
+        src, dst = PART_STATE_KEYS
+        has_head = lambda s: dst in template_keys(s, self.shared['templates'], FIXED_SECTIONS)
+        return self.move_named_once(PART_STATES_FILE, has_head, src, dst, names_head_part, self.shared, 'part states')
+
+    def move_overlays(self):
+        """起動時に1回だけ: 共用辞書の確定タグのpictureにoverlayを足し（extraの次に）、pictureのextraの語句のうち、画像の上に
+        描いた物を名指しするもの（names_overlay。吹き出し・文字・効果音・隠しなど）をoverlayへ移す（OVERLAY_KEYS。0.6.18で、
+        場面の物と画像の上に描いた物を分けた）。移し方・しるし（OVERLAYS_FILE）・返す数はmove_named_onceと同じ"""
+        src, dst = OVERLAY_KEYS
+        shared = add_template_key(self.shared, 'picture', src, dst)
+        return self.move_named_once(OVERLAYS_FILE, lambda s: s == 'picture', src, dst, names_overlay, shared, 'overlays')
+
+    def move_named_once(self, done_name, belongs, src, dst, names, shared, label):
+        """起動時に1回だけ: belongs(段落)が真の段落のキーsrcの語句のうち、names(語句)が真のものをdstへ移す。共用辞書（shared。
+        確定タグを足したものなど）の語句と、保存済みの全プロジェクトの表・キャプション・単語のマークの設定（前の表は
+        table.json.bakに控える）。移すものの無いプロジェクトは書かない。終えたらdata_workにしるし（done_name）を書き、2回目の
+        起動からは何もしない（そのあとsrcに書いた語句は、書いたとおりに残す）。書き直したプロジェクトの数を返す（書けなかった
+        ものがあれば、しるしは書かず、次の起動でまた移す）"""
+        done = self.data_work_dir / done_name
         if done.exists():
             return 0
-        src, dst = PART_STATE_KEYS
-        keys = lambda s: template_keys(s, self.shared['templates'], FIXED_SECTIONS)
-        has_head = lambda s: dst in keys(s)
-        phrases = [p['phrase'] for p in self.shared['phrases']
-                   if has_head(p['section']) and p['key'] == src and names_head_part(p['phrase'])]
+        phrases = [p['phrase'] for p in shared['phrases'] if belongs(p['section']) and p['key'] == src and names(p['phrase'])]
+        shared = move_registered(shared, belongs, src, dst, phrases) if phrases else shared
         failed = False
-        if phrases:
-            self.shared = move_registered(self.shared, has_head, src, dst, phrases)
+        if shared != self.shared:
+            self.shared = shared
             try:
                 self.save_shared()
             except OSError as e:
-                logger.warning(f"Failed to move part states from {src} to {dst} in the shared dictionary: {e}")
+                logger.warning(f"Failed to move {label} from {src} to {dst} in the shared dictionary: {e}")
                 failed = True
+        keys = lambda s: template_keys(s, self.shared['templates'], FIXED_SECTIONS)
         projects = 0
         for path, table in self.other_tables():
-            old, new = rewritten(table, has_head, lambda s, text: move_head_parts(text, src, dst, keys(s)))
+            old, new = rewritten(table, belongs, lambda s, text: move_named(text, src, dst, keys(s), names))
             rows = (old != new).any(axis=1)
             marks = read_auto_marks(path)
-            moved = moved_mark_key(marks, has_head, src, dst, names_head_part)
+            moved = moved_mark_key(marks, belongs, src, dst, names)
             if not rows.any() and moved == marks:
                 continue
             table[list(new.columns)] = new
             try:
                 self.rewrite_saved(path, table, rows, moved)
             except OSError as e:
-                logger.warning(f"Failed to move part states from {src} to {dst}: {path} ({e})")
+                logger.warning(f"Failed to move {label} from {src} to {dst}: {path} ({e})")
                 failed = True
                 continue
             projects += 1
@@ -690,7 +707,7 @@ class CaptionTool:
                 done.write_text(f'{src} -> {dst}\n', encoding='utf-8')
             except OSError as e:
                 logger.warning(f"Failed to write {done}: {e}")
-        logger.info(f"Moved part states: {src} -> {dst} (projects: {projects})")
+        logger.info(f"Moved {label}: {src} -> {dst} (projects: {projects})")
         return projects
 
     def rewrite_saved(self, path, table, rows, auto_marks=None):
@@ -2057,15 +2074,22 @@ def drafter_urls(argv):
     return {'COMFYUI_URL': args.comfyui_url.rstrip('/') if args.qwen else None,
             'MUSE_URL': muse.DEFAULT_URL if args.muse else None}
 
+
+def migrate_saved_data(tool):
+    """起動したときに、前のデータを今の形にする: 前のキーfaceをheadへまとめ、顔と髪の部位の今の状態をlooksからheadへ、
+    pictureのextraの画像の上に描いた物をoverlayへ移し（どちらも1回だけ）、仲間の語句が1つも無いkind（オーファン）は消す"""
+    tool.merge_renamed_key()
+    tool.move_head_part_states()
+    tool.move_overlays()
+    tool.drop_orphan_kinds()
+
+
 if __name__ == '__main__':
     app.config.update(drafter_urls(sys.argv[1:]))
     options = server_options(os.environ)
-    # トークナイザーは裏で取得し、前のキー face を head へまとめ、顔と髪の部位の今の状態をlooksからheadへ移し（1回だけ）、
-    # 仲間の語句が1つも無い kind（オーファン）は消す。debug のリローダーでは親プロセスでしない
+    # トークナイザーは裏で取得し、前のデータを今の形にする（migrate_saved_data）。debugのリローダーでは親プロセスでしない
     # （子プロセスと二重になるため）
     if not options['debug'] or os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
         token_counter.start_once(caption_tool.data_work_dir / TOKENIZER_FILE)
-        caption_tool.merge_renamed_key()
-        caption_tool.move_head_part_states()
-        caption_tool.drop_orphan_kinds()
+        migrate_saved_data(caption_tool)
     app.run(**options)
