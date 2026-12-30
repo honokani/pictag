@@ -12,8 +12,10 @@ from functools import reduce
 
 from caption_format import SENTENCE_END, parse_line, phrases_of, with_line
 from groups import assigned, group_of, in_group, naming, normalize_groups
+from marks import ANY
 
-RESERVED_SECTIONS = {'サムネイル', 'is_dead', 'mark', 'marks', 'edited_at'}  # 表の固定列と同じ名前は使えない
+# 表の固定列と同じ名前と、単語のマークの「どの段落でも」（any）は、段落の名前に使えない
+RESERVED_SECTIONS = {'サムネイル', 'is_dead', 'mark', 'marks', 'edited_at', ANY}
 
 # 確定タグ: 段落ごとのキーの並び（空の欄にも出す）。段落の名前（A, B を除いた名前でも）の組が無い人物などの段落
 # （guy / dog …）にはsubjectを使う。girlだけhead（顔と髪。変わらないものも、部位の今の状態（closed eyesなど）も。looksは人物全体の一時的なもの）をlooksの次に置く

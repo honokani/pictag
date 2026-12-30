@@ -107,8 +107,15 @@ th {
 th .section-name { cursor: text; font-weight: 600; }
 th .remove-section { border: none; background: none; padding: 0 4px; color: #888; }
 
-/* サムネイルは正方形。大きさは JS が picture の欄の高さを測って --thumb-size に入れる（幅 = 大きさ + 左右の余白 12px + 枠線 1px） */
+/* サムネイルの欄: 上の1行（トークン数/上限と、qwen版・muse版なら | 🤖🔖🔄🎲）とサムネイル。画像とボタンの外を押すと行を選ぶ。
+   サムネイルは正方形。大きさはJSがpictureの欄の高さを測って--thumb-sizeに入れる（幅 = 大きさ + 左右の余白12px + 枠線1px。
+   上の1行の方が広ければ、その幅） */
 td.thumb { width: calc(var(--thumb-size, 96px) + 13px); }
+#gridBody td.thumb { cursor: pointer; user-select: none; }  /* 辞書の画面の簡易表示では押しても行を選ばない */
+.thumb-line { display: flex; align-items: center; gap: 4px; width: max-content; margin-bottom: 2px; font-size: 12px; line-height: 1.6; white-space: nowrap; }
+.thumb-line .tokens { min-width: 7ch; text-align: right; color: #666; font-variant-numeric: tabular-nums; }  /* 3桁までは同じ幅 */
+.thumb-line .tokens.over { color: #c62828; font-weight: 700; }
+.thumb-sep { color: #bbb; }
 td.thumb img {
     display: block;
     width: var(--thumb-size, 96px);
@@ -118,22 +125,19 @@ td.thumb img {
     cursor: zoom-in;
 }
 
-/* token の欄（クリックで行を選ぶ）。hint が残りを取っても縮めない */
-td.meta { width: 56px; min-width: 56px; cursor: pointer; user-select: none; }
-td.meta .tokens { white-space: pre-line; text-align: right; color: #666; font-variant-numeric: tabular-nums; }
-td.meta .tokens.over { color: #c62828; font-weight: 700; }
-
-/* 下書きの欄（qwen版・muse版だけ）: token の欄の半分の幅。ボタン（上から 🤖🔖🔄🎲）は横に並べず縦に積む。見本が足りない行・書いている行のボタンは押せない */
-th.draft-head, td.draft { width: 28px; min-width: 28px; padding: 4px 0; text-align: center; }
-.draft-btn { display: block; width: 26px; margin: 0 auto; padding: 0; border: none; background: none; font-size: 15px; line-height: 1.6; }
-.draft-btn + .draft-btn { margin-top: 2px; }
+/* 下書きのボタン（qwen版・muse版だけ。上の1行の | の右）: 🤖🔖🔄🎲を横に並べる。見本が足りない行・書いている行のボタンは押せない */
+.draft-buttons { display: inline-flex; gap: 1px; }
+.draft-btn { width: 18px; padding: 0; border: none; background: none; font-size: 13px; line-height: 1.6; }
 .draft-btn:disabled { opacity: .3; }
 
 /* --lend: サムネイルを広げたときに、picture より右の畳んでいない列と開いている右端の列から借りる幅（JS が入れる。picture と畳んだ列は
    自分の幅が優先）。--give: 右端の列を畳んでいるときに、空いた幅を picture から else までの畳んでいない列（action を除く）に等分して
-   渡す幅（JS が表の素の幅を測って入れる）。段落の列は決まった幅（中の長い語句では広げない） */
-td.cell { width: calc(220px - var(--lend, 0px) + var(--give, 0px)); min-width: calc(220px - var(--lend, 0px) + var(--give, 0px));
-    max-width: calc(380px - var(--lend, 0px) + var(--give, 0px)); cursor: text; }
+   渡す幅（JSが表の素の幅を測って入れる）。--spare: サムネイルの欄にtokenの欄と下書きの欄をまとめて空いた幅を、girl Aからelse
+   までの畳んでいない列に等分して渡す幅（JSが入れる。pictureとactionは、それぞれの幅の決まりのまま）。段落の列は決まった幅
+   （中の長い語句では広げない） */
+td.cell { width: calc(220px - var(--lend, 0px) + var(--give, 0px) + var(--spare, 0px));
+    min-width: calc(220px - var(--lend, 0px) + var(--give, 0px) + var(--spare, 0px));
+    max-width: calc(380px - var(--lend, 0px) + var(--give, 0px) + var(--spare, 0px)); cursor: text; }
 td.cell .text { white-space: pre-wrap; word-break: break-word; min-height: 1.5em; }
 td.cell .ln.empty { color: #b8b8b8; }
 td.cell .ln.auto { font-style: italic; color: #4a5a7a; }
@@ -232,10 +236,11 @@ th .side-view + .side-view { margin-left: 2px; }
 th .side-view.on { background: #1f1f1f; border-color: #1f1f1f; color: #fff; cursor: default; }
 
 td.marks { width: 115px; }  /* ボタン4つ分（24px × 4 + 間 2px × 3 + 左右の余白） */
-.mark-grid { display: grid; grid-template-columns: repeat(4, 24px); grid-template-rows: repeat(8, auto); grid-auto-flow: column; gap: 2px; }
+.mark-grid { display: grid; grid-template-columns: repeat(4, 24px); grid-template-rows: repeat(12, auto); grid-auto-flow: column; gap: 2px; }
 .mark-btn { width: 24px; padding: 0; font-size: 12px; line-height: 1.6; color: #888; border-color: #ccc; border-radius: 3px; }
 .mark-btn.on, .filter-btn.on { color: #fff; font-weight: 700; }
-/* 排他のマークの色（番号ごと。A〜H）。行のボタンも絞り込みのボタンも同じ色 */
+/* 排他のマークの色（番号ごと。A〜L）。行のボタンも絞り込みのボタンも同じ色。I〜Lは、ほかの色（複数の紫・単語の緑も）と
+   色相が重ならない金・紺・オリーブ・黒 */
 .mark-btn.on[data-kind="one"][data-mark="0"], .filter-btn.on[data-kind="one"][data-mark="0"] { background: #d32f2f; border-color: #d32f2f; }
 .mark-btn.on[data-kind="one"][data-mark="1"], .filter-btn.on[data-kind="one"][data-mark="1"] { background: #1976d2; border-color: #1976d2; }
 .mark-btn.on[data-kind="one"][data-mark="2"], .filter-btn.on[data-kind="one"][data-mark="2"] { background: #388e3c; border-color: #388e3c; }
@@ -244,21 +249,25 @@ td.marks { width: 115px; }  /* ボタン4つ分（24px × 4 + 間 2px × 3 + 左
 .mark-btn.on[data-kind="one"][data-mark="5"], .filter-btn.on[data-kind="one"][data-mark="5"] { background: #00838f; border-color: #00838f; }
 .mark-btn.on[data-kind="one"][data-mark="6"], .filter-btn.on[data-kind="one"][data-mark="6"] { background: #6d4c41; border-color: #6d4c41; }
 .mark-btn.on[data-kind="one"][data-mark="7"], .filter-btn.on[data-kind="one"][data-mark="7"] { background: #455a64; border-color: #455a64; }
+.mark-btn.on[data-kind="one"][data-mark="8"], .filter-btn.on[data-kind="one"][data-mark="8"] { background: #b8860b; border-color: #b8860b; }
+.mark-btn.on[data-kind="one"][data-mark="9"], .filter-btn.on[data-kind="one"][data-mark="9"] { background: #1a237e; border-color: #1a237e; }
+.mark-btn.on[data-kind="one"][data-mark="10"], .filter-btn.on[data-kind="one"][data-mark="10"] { background: #827717; border-color: #827717; }
+.mark-btn.on[data-kind="one"][data-mark="11"], .filter-btn.on[data-kind="one"][data-mark="11"] { background: #212121; border-color: #212121; }
 .mark-btn.on[data-kind="many"], .filter-btn.on[data-kind="many"] { background: #6a1b9a; border-color: #6a1b9a; }
 /* 単語のマーク（行。押すとその語句を入れる）: 設定した語句に合う行は色付き */
 .mark-auto { display: block; text-align: center; font-size: 12px; line-height: 1.6; color: #bbb; border: 1px solid #e3e3e3; border-radius: 3px; cursor: pointer; user-select: none; }
 .mark-auto.on, .filter-btn.on[data-kind="auto"] { background: #00796b; border-color: #00796b; color: #fff; font-weight: 700; }
 /* 絞り込みのボタン（3段目の帯）: 段ごとに2段。上の段は名前・☓（その段の印の無い行。camera の ☓ と同じ見た目）・記号、
-   下の段は記号の真下に ☓（その印の無い行）。単語の ①〜⑯ は右クリックで語句を選ぶ（設定の無いものは薄く）。
-   行のマークより細い 18px（行を選んで一括入力が並んでも、1440px で帯の高さを変えない） */
+   下の段は記号の真下に ☓（その印の無い行）。単語の①〜㉔は右クリックで語句を選ぶ（設定の無いものは薄く）。
+   行のマークより細い16px（行を選んで一括入力と選択解除が並んでも、1440pxで帯の高さを変えない。排他・複数12個と単語24個） */
 .mark-filters { gap: 10px; }
 .filter-group { display: inline-grid; grid-template-rows: auto auto; grid-auto-flow: column; align-items: center; gap: 1px; color: #666; font-size: 12px; }
 .filter-label { grid-row: span 2; }
-.filter-btn { width: 18px; padding: 0; font-size: 12px; line-height: 1.6; color: #888; border-color: #ccc; border-radius: 3px; }
+.filter-btn { width: 16px; padding: 0; font-size: 12px; line-height: 1.6; color: #888; border-color: #ccc; border-radius: 3px; }
 .filter-btn.none, .filter-btn.without { color: #999; }
 .filter-btn.on.none, .filter-btn.on.without[data-kind][data-mark] { background: #555; border-color: #555; }  /* 下の ☓ は記号の色にしない */
 .filter-btn.unset { color: #ccc; }
-/* 単語のマークの設定の欄（帯の ①〜⑯ を右クリックで、その下に開く） */
+/* 単語のマークの設定の欄（帯の①〜㉔を右クリックで、その下に開く） */
 .auto-mark-form { position: fixed; z-index: 9; padding: 6px 8px; background: #fff; border: 1px solid #ccc; border-radius: 4px; box-shadow: 0 2px 8px rgba(0, 0, 0, .15); }
 #autoMarkPhrase { width: 150px; }
 #autoMarkSection, #autoMarkKey { max-width: 100px; }

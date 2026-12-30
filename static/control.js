@@ -33,7 +33,7 @@ const state = {
     draftRun: null,        // 選んだ行に1行ずつ頼んでいる間の {mode, cur, all, stop}（📍の右の🤖🔖🔄🎲。終わればnull）
     draftLastRun: null,    // 最後に終わったdraftRun（ボタンの下に(終了：今/全部)で、次に押すまで残す）
     thumbBase: null,      // 広げる前のサムネイルの大きさ（px。picture の欄の高さから測る）
-    markChoices: {one: [], many: [], auto: []},  // マークの記号（番号の順。排他 A〜H、複数 ★●▲■◆♥♣♠、単語 ①〜⑯）。行のマークは番号で持つ
+    markChoices: {one: [], many: [], auto: []},  // マークの記号（番号の順。排他A〜L、複数★●▲■◆♥♣♠◇♡♧♤、単語①〜㉔）。行のマークは番号で持つ
     autoMarks: [],                     // 単語のマークの設定（番号ごとに {section, key, phrase} か null。プロジェクトごと）
     filter: {one: new Set(), many: new Set(), auto: new Set()},  // 絞り込みで押している印のボタン（番号）
     without: {one: new Set(), many: new Set(), auto: new Set()},  // 押している ☓（番号か、左端の ☓ の 'none'）
@@ -570,12 +570,13 @@ function keylessCandidates(section, ctx) {
 }
 
 // キーを移す語句の欄: その段落（A, B も。section は A, B を除いた名前）のそのキーで使っている語句
-// キーなし（単語のマークの文）は、文末の「.」を外して出す
+// キーなし（単語のマークの文）は、文末の「.」を外して出す。単語のマークのanyは、どの段落・どのキーの語句も出す
 function movingCandidates(section, ctx) {
+    const any = section === ANY_SECTION;
     return keepBest(state.phrases
-        .filter(p => p.key === ctx.key && baseName(p.section) === section && !ctx.current.includes(p.phrase))
+        .filter(p => (any || (p.key === ctx.key && baseName(p.section) === section)) && !ctx.current.includes(p.phrase))
         .map(p => {
-            const phrase = ctx.key ? p.phrase : withoutPeriod(p.phrase);
+            const phrase = p.key ? p.phrase : withoutPeriod(p.phrase);
             return {kind: 'phrase', label: phrase, match: phrase, phrase, count: p.count, here: p.here, bonus: Math.log1p(p.count)};
         }));
 }
@@ -770,22 +771,28 @@ function sectionHeadHtml(s) {
         `<button type="button" class="fold-section" title="この列を畳む" aria-label="${name} を畳む">◀</button></div></th>`;
 }
 
-// サムネイルの見出し: 右端の ▶ で 1.5 倍に広げ、◀ で元の大きさに戻す
+// サムネイルの見出し: 右端の ▶ で1.5倍に広げ、◀ で元の大きさに戻す。titleは欄の上の1行の説明
 function thumbHeadHtml() {
     const [mark, title] = state.thumbZoomed ? ['◀', 'サムネイルを元の大きさに戻す'] : ['▶', 'サムネイルを 1.5 倍に広げる'];
-    return `<th><div class="section-head">サムネイル<button type="button" class="thumb-zoom" title="${title}" aria-label="${title}">${mark}</button></div></th>`;
+    return `<th class="thumb-head" title="${escapeHtml(thumbLineTitle())}"><div class="section-head">サムネイル` +
+        `<button type="button" class="thumb-zoom" title="${title}" aria-label="${title}">${mark}</button></div></th>`;
+}
+
+// サムネイルの欄の上の1行の説明: トークン数/上限（押すと行を選ぶ）と、qwen版・muse版なら下書きのボタン（左から🤖🔖🔄🎲）
+function thumbLineTitle() {
+    const tokens = '上の1行: キャプションのトークン数/上限（押すと行を選ぶ。サムネイルの下の空きも）';
+    if (!state.canDraft) return tokens;
+    return `${tokens} | 🤖🔖🔄🎲: ${state.drafter === 'muse' ? 'muse' : 'Qwen（ComfyUI）'}で、その行の空の欄を下書きする。` +
+        `選んだ${state.draftSamples}行のうち${state.draftExamples}行を見本に、残りの行からよく使う語句を渡す。左から ` +
+        `🤖: 上の${state.draftSamples}行 / 🔖: 同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → ` +
+        `単語① → 複数★ → 排他A）を先に、足りなければランダムに${state.draftSamples}行 / ` +
+        `🔄: 🔖と同じ行で、入力のある欄も上書き（外れる単語のマークの語句は残す） / ` +
+        `🎲: ほかの行からランダムに${state.draftSamples}行（見本が足りなければ、公開の例（映画の場面）で補う）`;
 }
 
 function headHtml() {
     return [
         thumbHeadHtml(),
-        '<th title="キャプションのトークン数 / 上限">token</th>',
-        ...(state.canDraft ? [`<th class="draft-head" title="${state.drafter === 'muse' ? 'muse' : 'Qwen（ComfyUI）'}で、その行の空の欄を下書きする。` +
-            `選んだ ${state.draftSamples} 行のうち ${state.draftExamples} 行を見本に、残りの行からよく使う語句を渡す。上から ` +
-            `🤖: 上の ${state.draftSamples} 行 / 🔖: 同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → ` +
-            `単語① → 複数★ → 排他A）を先に、足りなければランダムに ` +
-            `${state.draftSamples} 行 / 🔄: 🔖 と同じ行で、入力のある欄も上書き（外れる単語のマークの語句は残す） / ` +
-            `🎲: ほかの行からランダムに ${state.draftSamples} 行（見本が足りなければ、公開の例（映画の場面）で補う）">🤖</th>`] : []),
         '<th>マーク</th>',
         ...state.sections.map(sectionHeadHtml),
         sideHeadHtml(),
@@ -834,15 +841,26 @@ function matchesPattern(pattern, phrase) {
     return new RegExp(`^${p.split('*').map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(t);
 }
 
-// 行に付く単語のマーク（番号）: 設定した語句が、その段落（A, B も）のそのキーの行（キーなしは文の行）の語句に合う
-// marks.py の auto_marks_of と同じ
-const autoMarksOf = row => state.autoMarks.flatMap((m, i) => (m && state.sections.some(s => baseName(s) === m.section
-    && phrasesOfKey(row.texts[s], m.key).some(p => matchesPattern(m.phrase, p))) ? [i] : []));
+// 単語のマークの段落の「どの段落でも」（marks.pyのANY。段落の名前には使えない）
+const ANY_SECTION = 'any';
+
+// 単語のマークの設定mが、段落sectionのキーkey（キーなしは文の行）の語句phraseに当たるか: A, Bを除いた名前が同じ段落の、
+// そのキーの語句に合う。anyは、どの段落・どのキーの語句でも合えば当たる。marks.pyのmark_hitsと同じ
+const markHits = (m, section, key, phrase) => (m.section === ANY_SECTION || (key === m.key && baseName(section) === m.section))
+    && matchesPattern(m.phrase, phrase);
+
+// 行に付く単語のマーク（番号）: 当たる語句（markHits）がその行にあれば付く。marks.pyのauto_marks_ofと同じ
+function autoMarksOf(row) {
+    const phrases = state.sections.flatMap(s => (row.texts[s] || '').split('\n').map(parseLine)
+        .flatMap(line => line.phrases.map(phrase => [s, line.key, phrase])));
+    return state.autoMarks.flatMap((m, i) => (m && phrases.some(([s, key, phrase]) => markHits(m, s, key, phrase)) ? [i] : []));
+}
 
 const keyLabel = key => key || '（キーなし）';
+const ANY_KEY_LABEL = '（どのキーも・文も）';  // anyのキーの欄（キーは見ないので、選べない1つだけ）
 
-// 単語のマークの設定（段落 / キー / 語句）
-const autoMarkSetting = m => `${m.section} / ${keyLabel(m.key)} / ${m.phrase}`;
+// 単語のマークの設定（段落 / キー / 語句。anyはキーを見ないので、段落 / 語句）
+const autoMarkSetting = m => (m.section === ANY_SECTION ? `${m.section} / ${m.phrase}` : `${m.section} / ${keyLabel(m.key)} / ${m.phrase}`);
 
 // 単語のマークの説明（帯のボタンの title）
 function autoMarkTitle(i) {
@@ -851,7 +869,7 @@ function autoMarkTitle(i) {
     return m ? `${label} ${autoMarkSetting(m)}（右クリックで変える）` : `${label}（右クリックで、段落・キー・語句を選ぶ）`;
 }
 
-// マークの欄: 縦長の 4 列 × 8 行。左から排他（A〜H のどれか1つ）、複数（★●▲■◆♥♣♠）、単語（①〜⑧ と ⑨〜⑯。
+// マークの欄: 縦長の4列×12行。左から排他（A〜Lのどれか1つ）、複数（★●▲■◆♥♣♠◇♡♧♤）、単語（①〜⑫と⑬〜㉔。
 // 入力から付く。押すとその語句を入れ、マウスを載せると設定だけ見える。語句を決めていない番号は何も出さない）
 // ボタンは番号を持ち、記号を見せる
 function marksHtml(row) {
@@ -1120,11 +1138,15 @@ function toggleSide() {
     if (anchor) showRowBelowHead(Number(anchor.dataset.index), gap);
 }
 
-// token の欄: トークン数と上限を2行で（ファイル名はサムネイルの title）。クリックで行を選ぶ
-function metaHtml(row) {
+// サムネイルの欄の上の1行: 「トークン数/上限」（超えれば赤。マウスを載せると書き出す文面。ファイル名はサムネイルのtitle）と、
+// qwen版・muse版なら「|」の右に下書きのボタン（🤖🔖🔄🎲を横に並べる）。画像とボタンの外を押すと行を選ぶ
+const thumbLineHtml = row => `<div class="thumb-line">${tokensHtml(row)}` +
+    `${state.canDraft ? `<span class="thumb-sep">|</span>${draftButtonsHtml(row)}` : ''}</div>`;
+
+function tokensHtml(row) {
     const known = row.tokens !== null && row.tokens !== undefined;
     const over = known && row.tokens > state.tokenLimit;
-    return `<div class="tokens${over ? ' over' : ''}" title="${escapeHtml(row.caption || '（空）')}">${known ? row.tokens : '—'}\n/ ${state.tokenLimit}</div>`;
+    return `<span class="tokens${over ? ' over' : ''}" title="${escapeHtml(row.caption || '（空）')}">${known ? row.tokens : '—'}/${state.tokenLimit}</span>`;
 }
 
 // 見本になる行か（削除済みでなく、キャプションがあり、actionの行が空行を除いてstate.draftSparseLinesより多い。draft.pyのis_sparse）
@@ -1141,11 +1163,11 @@ function samplesAbove(index) {
     return count;
 }
 
-// 下書きの欄（qwen版・muse版だけ）: 上から 🤖 🔖 🔄 🎲。その行の空の欄を下書きする（🔄 は入力のある欄も上書き）。
+// 下書きのボタン（qwen版・muse版だけ。サムネイルの欄の上の1行）: 左から 🤖 🔖 🔄 🎲。その行の空の欄を下書きする（🔄 は入力のある欄も上書き）。
 // 🤖 は上の行、🔖・🔄 は同じマークの行を先に、🎲 はほかの行からランダムに、選ぶ行の数（state.draftSamples）だけ選び、
 // そのうち state.draftExamples 行を見本に、残りの行からよく使う語句を渡す。見本が足りなければ、足りない分は公開の例（映画の場面）で
 // 補う（何行補うかは title）。書いている間は、押した方が ⏳ で、どれも押せない
-function draftHtml(row) {
+function draftButtonsHtml(row) {
     const busy = state.draftBusy.get(row.index);
     const n = state.draftSamples;
     const k = state.draftExamples;
@@ -1162,22 +1184,22 @@ function draftHtml(row) {
         return `<button type="button" class="draft-btn" data-mode="${mode}" title="${title}"${ready ? '' : ' disabled'}>` +
             `${busy === mode ? '⏳' : mark}</button>`;
     };
-    return '<td class="draft">' +
+    return '<span class="draft-buttons">' +
         button('near', '🤖', samplesAbove(row.index), `上の ${n} 行`) +
         button('mark', '🔖', elsewhere, marked) +
         button('overwrite', '🔄', elsewhere, marked,
             '欄を上書きする。答えにあるキーと文は入力があっても置き換え、外れる単語のマークの語句は残す') +
         button('random', '🎲', elsewhere, `ほかの行からランダムに ${n} 行`) +
-        '</td>';
+        '</span>';
 }
 
-// 下書きの欄（🤖🔖🔄🎲）だけを描き直す（キャプションが変わると、下の行の見本の数も変わる）
+// 下書きのボタン（🤖🔖🔄🎲）だけを描き直す（キャプションが変わると、下の行の見本の数も変わる）
 function paintDraftButtons() {
     if (!state.canDraft) return;
     const trs = new Map([...$('gridBody').rows].map(tr => [Number(tr.dataset.index), tr]));
     for (const row of state.rows) {
-        const td = trs.get(row.index)?.querySelector('td.draft');
-        if (td) td.outerHTML = draftHtml(row);
+        const buttons = trs.get(row.index)?.querySelector('td.thumb .draft-buttons');
+        if (buttons) buttons.outerHTML = draftButtonsHtml(row);
     }
 }
 
@@ -1380,6 +1402,24 @@ function zoomThumbnails() {
     const lenders = state.sections.filter(s => s !== 'picture' && !state.foldedSections.has(s)).length + (state.sideFolded ? 0 : 1);
     $('grid').style.setProperty('--thumb-size', `${base + extra}px`);
     $('grid').style.setProperty('--lend', `${lenders ? extra / lenders : 0}px`);
+    giveSpareWidth();
+}
+
+// サムネイルの欄にまとめた、tokenの欄と下書きの欄（qwen版・muse版だけ）の幅
+const TOKEN_COLUMN = 56;
+const DRAFT_COLUMN = 28;
+
+// まとめて空いた幅を、girl Aからelseまで（固定の段落を除く）の畳んでいない列に等分して渡す（--spare）。上の1行がサムネイルより
+// 広ければ、サムネイルの欄がその分広がるので、その分を引く（1行の幅は、描いた行でいちばん広いもの）。サムネイルの大きさを
+// 変えたときも配り直す（大きくなって1行が収まれば、その分も渡すので、表の幅は変わらない）。画像の画面を隠している間は測らない
+function giveSpareWidth() {
+    if ($('imagesView').hidden) return;
+    const grid = $('grid');
+    const receivers = state.sections.filter(s => !state.fixedSections.includes(s) && !state.foldedSections.has(s)).length;
+    const size = parseFloat(grid.style.getPropertyValue('--thumb-size')) || THUMB_DEFAULT;
+    const line = Math.max(0, ...[...$('gridBody').querySelectorAll('td.thumb .thumb-line')].map(el => el.getBoundingClientRect().width));
+    const spare = TOKEN_COLUMN + (state.canDraft ? DRAFT_COLUMN : 0) - Math.max(0, Math.ceil(line) - size);
+    grid.style.setProperty('--spare', `${receivers && spare > 0 ? Math.floor(spare / receivers) : 0}px`);
 }
 
 // 右端の列を畳んでいるとき（「hint ▶」の幅）は、表を画面の幅いっぱいにし、空いた幅を picture から else までの畳んでいない列
@@ -1458,8 +1498,8 @@ function rowHtml(row) {
         matchesFilter(row) ? '' : 'filtered'].filter(Boolean).join(' ');
     const cells = state.sections.map(s => cellTd(s, row)).join('');
     return `<tr data-index="${row.index}" data-name="${escapeHtml(name)}" class="${classes}">` +
-        `<td class="thumb"><img loading="lazy" src="/thumbnail/${encodeURIComponent(name)}" alt="" title="${escapeHtml(name)}"></td>` +
-        `<td class="meta">${metaHtml(row)}</td>${state.canDraft ? draftHtml(row) : ''}${marksHtml(row)}${cells}${sideHtml(row)}</tr>`;
+        `<td class="thumb">${thumbLineHtml(row)}<img loading="lazy" src="/thumbnail/${encodeURIComponent(name)}" alt="" ` +
+        `title="${escapeHtml(name)}"></td>${marksHtml(row)}${cells}${sideHtml(row)}</tr>`;
 }
 
 const rowElement = index => $('gridBody').querySelector(`tr[data-index="${index}"]`);
@@ -1783,7 +1823,7 @@ async function sendText(row, section, text) {
     paintResumeButton();
     const tr = rowElement(row.index);
     if (tr) {
-        tr.querySelector('td.meta').innerHTML = metaHtml(row);
+        tr.querySelector('td.thumb .tokens').outerHTML = tokensHtml(row);
         // preview を出していれば（右端の列を開いていれば）、書き出す文面も描き直す
         if (!state.sideFolded && sideView() === 'preview') {
             tr.querySelector('td.hint').outerHTML = previewHtml(row);
@@ -2146,7 +2186,7 @@ function toggleDead() {
 
 // ---- マーキング ----
 
-// マークの記号の並び（A〜H のように最初と最後）。クリアのボタンと知らせに使う
+// マークの記号の並び（A〜Lのように最初と最後）。クリアのボタンと知らせに使う
 const markRange = labels => `${labels[0]}〜${labels[labels.length - 1]}`;
 
 // クリアのボタンの名前（記号は marks.py の表から）
@@ -2159,7 +2199,7 @@ function fillMarkFilters(choices) {
 }
 
 // 絞り込みのボタン（3段目の帯）を描く: 段（排他・複数・単語）ごとに2段。上の段は名前・左端の ☓（その段の印の無い行）・記号、
-// 下の段は記号の真下に ☓（その印の無い行）。押しているものは on。単語の ①〜⑯ は設定の無いもの（と下の ☓）を薄く、語句は title（右クリックで設定）
+// 下の段は記号の真下に ☓（その印の無い行）。押しているものはon。単語の①〜㉔は設定の無いもの（と下の ☓）を薄く、語句はtitle（右クリックで設定）
 function paintMarkFilters() {
     const noneTitle = {one: '排他の印の無い行だけ', many: '複数の印の無い行だけ', auto: '単語の印の無い行だけ'};
     document.querySelectorAll('#markFilters .filter-group').forEach(group => {
@@ -2185,7 +2225,15 @@ function toggleFilter(kind, mark, without) {
     applyFilter();
 }
 
-// ---- 単語のマークの設定（帯の ①〜⑯ を右クリック: 段落 → キー → 語句を選ぶと、その語句のある行に付く） ----
+// ---- 単語のマークの設定（帯の①〜㉔を右クリック: 段落 → キー → 語句を選ぶと、その語句のある行に付く。段落の末尾はany） ----
+
+// キーの選択肢を、選んでいる段落に合わせる（anyはキーを見ないので、選べない「（どのキーも・文も）」だけ）
+function fillAutoMarkKeys(prefer) {
+    const section = $('autoMarkSection').value;
+    const any = section === ANY_SECTION;
+    fillOptions($('autoMarkKey'), any ? [''] : wordMarkKeys(section), any ? '' : prefer, any ? () => ANY_KEY_LABEL : keyLabel);
+    $('autoMarkKey').disabled = any;
+}
 
 // 設定の欄を、押したボタンの下に開く（今の設定を入れておく）
 function openAutoMarkForm(button) {
@@ -2194,8 +2242,8 @@ function openAutoMarkForm(button) {
     const form = $('autoMarkForm');
     form.dataset.mark = i;
     $('autoMarkLabel').textContent = state.markChoices.auto[i];
-    fillOptions($('autoMarkSection'), baseSections(), m ? m.section : null);
-    fillOptions($('autoMarkKey'), wordMarkKeys($('autoMarkSection').value), m ? m.key : null, keyLabel);
+    fillOptions($('autoMarkSection'), [...baseSections(), ANY_SECTION], m ? m.section : null);
+    fillAutoMarkKeys(m ? m.key : null);
     $('autoMarkPhrase').value = m ? m.phrase : '';
     paintWhitespace($('autoMarkPhrase'));
     form.hidden = false;
@@ -2269,7 +2317,7 @@ function clickMark(button) {
     return button.dataset.kind === 'one' ? markOne(rows, mark) : markMany(rows, mark);
 }
 
-// 行の ①〜⑯: その番号の語句を行に入れる（選択中の行の中で押すと選択中の全行）。* を含む語句は、合う語句のうち件数が最も多いもの
+// 行の①〜㉔: その番号の語句を行に入れる（選択中の行の中で押すと選択中の全行）。* を含む語句は、合う語句のうち件数が最も多いもの
 // （サーバーが決める）。付いている行と、排他制限の kind の別の語句がある行には入れない（付いている行だけなら何もしない）
 async function putWordMark(span) {
     const i = Number(span.dataset.mark);
@@ -2667,7 +2715,7 @@ function wire() {
     $('moveTo').addEventListener('change', showReplace);
 
     // 絞り込みのボタン: 押すとその印の行だけ（☓ はその印の無い行だけ）、もう一度押すと外す
-    // （設定の無い単語の ①〜⑯ と、その下の ☓ は、絞り込まずに案内だけ）
+    // （設定の無い単語の①〜㉔と、その下の ☓ は、絞り込まずに案内だけ）
     $('markFilters').addEventListener('click', event => {
         const button = event.target.closest('.filter-btn');
         if (!button) return;
@@ -2679,7 +2727,7 @@ function wire() {
         }
         toggleFilter(kind, mark, mark === 'none' || button.classList.contains('without'));
     });
-    // 単語のマーク: 帯の ①〜⑯ を右クリックで設定の欄を開く。欄の外を押すか Esc で閉じる
+    // 単語のマーク: 帯の①〜㉔を右クリックで設定の欄を開く。欄の外を押すか Esc で閉じる
     $('autoMarks').addEventListener('contextmenu', event => {
         const button = event.target.closest('.auto-mark');
         if (!button) return;
@@ -2699,7 +2747,7 @@ function wire() {
         if (!form.hidden && !form.contains(event.target) && !$('suggestions').contains(event.target)) closeAutoMarkForm();
     });
     $('autoMarkSection').addEventListener('change', () => {
-        fillOptions($('autoMarkKey'), wordMarkKeys($('autoMarkSection').value), null, keyLabel);
+        fillAutoMarkKeys(null);
         hideSuggestions();
     });
     $('autoMarkKey').addEventListener('change', hideSuggestions);
@@ -2750,9 +2798,9 @@ function wire() {
         if (!td) return;
         const index = Number(td.closest('tr').dataset.index);
         if (td.classList.contains('thumb')) {
+            // 画像は大きい画像。画像とボタンの外（上の1行のトークン数・サムネイルの下の空き）は行を選ぶ
             if (event.target.tagName === 'IMG') openImage(td.closest('tr').dataset.name);
-        } else if (td.classList.contains('meta')) {
-            selectRow(index, event);
+            else if (!event.target.closest('button')) selectRow(index, event);
         } else if (td.classList.contains('folded')) {
             openSection(td.dataset.section, index);
         } else if (td.classList.contains('cell')) {

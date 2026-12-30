@@ -108,12 +108,14 @@ def test_buttons_stay_in_place_when_the_cell_opens(page, project):
     open_project(page)
     clips = cell(page, "b.png").locator(".clips")
     before = clips.bounding_box()
+    offset = before["y"] - cell(page, "b.png").bounding_box()["y"]
     clips.click(position={"x": before["width"] - 2, "y": before["height"] / 2})
     expect(cell(page, "b.png").locator("textarea")).to_have_count(0)
     cell(page, "b.png").locator(".text").click()
     expect(cell(page, "b.png").locator(".field-key").first).to_have_text("looks:")
     after = clips.bounding_box()
-    assert abs(after["y"] - before["y"]) < 0.5
+    # 欄の中の位置で比べる（窓の下の方の行を開くと、入力欄が見えるように表がスクロールすることがある）
+    assert abs(after["y"] - cell(page, "b.png").bounding_box()["y"] - offset) < 0.5
     assert after["y"] + after["height"] <= cell(page, "b.png").locator(".field-key").first.bounding_box()["y"] + 0.5
 
 
