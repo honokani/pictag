@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from helpers import make_images
+from helpers import make_images, phrase_op
 
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
@@ -121,7 +121,7 @@ def test_number_keys_no_longer_mark(page, imgs):
     expect(page.locator("#keyHelp")).to_have_count(0)
 
 
-def test_filter_then_select_visible_and_bulk_add(page, imgs):
+def test_filter_then_select_visible_and_add(page, imgs):
     load_dir(page, imgs)
     mark(page, "a.png", "A").click()
     mark(page, "c.png", "A").click()
@@ -129,15 +129,46 @@ def test_filter_then_select_visible_and_bulk_add(page, imgs):
     filter_button(page, "A").click()
     expect(row(page, "b.png")).to_be_hidden()
     page.click("#selectVisibleButton")
-    expect(page.locator("#selectionInfo")).to_have_text("選択 2 行")
+    expect(page.locator("#selectionInfo")).to_have_text("選択2行")
 
-    page.select_option("#bulkSection", "picture")
-    page.select_option("#bulkKey", "view")
-    page.fill("#bulkText", "from above")
-    page.click('#bulkForm button[value="add"]')
+    phrase_op(page, "add", "picture", "view", "from above")
     filter_button(page, "A").click()  # もう一度押すと外す
     for name, expected in [("a.png", 1), ("b.png", 0), ("c.png", 1)]:
         expect(row(page, name).locator('td.cell[data-section="picture"] .ln', has_text="view: from above")).to_have_count(expected)
+
+
+def test_select_all_takes_rows_hidden_by_the_filter_and_stays_pressed_until_the_selection_changes(page, imgs):
+    # 全選択（表示中を選択と選択解除の間）: 絞り込みで隠れた行も選び、押された見た目になる（追加は隠れた行にも足す）。
+    # 行のクリック・表示中を選択（全行が見えていても）・選択解除で外れる
+    load_dir(page, imgs)
+    mark(page, "a.png", "A").click()
+    filter_button(page, "A").click()
+    expect(row(page, "b.png")).to_be_hidden()
+    button = page.locator("#selectAllButton")
+    expect(button).to_have_attribute("aria-pressed", "false")
+    button.click()
+    expect(page.locator("#selectionInfo")).to_have_text("選択3行")
+    expect(button).to_have_attribute("aria-pressed", "true")
+    phrase_op(page, "add", "picture", "view", "from above")
+    expect(page.locator("#status")).to_have_text("3行に追加しました")
+    filter_button(page, "A").click()  # 絞り込みを外しても、選んだ行は同じなので全選択のまま
+    for name in ["a.png", "b.png", "c.png"]:
+        expect(row(page, name).locator('td.cell[data-section="picture"] .ln', has_text="view: from above")).to_have_count(1)
+    expect(button).to_have_attribute("aria-pressed", "true")
+
+    row(page, "b.png").locator("td.thumb .tokens").click()
+    expect(button).to_have_attribute("aria-pressed", "false")
+    button.click()
+    page.click("#selectVisibleButton")
+    expect(page.locator("#selectionInfo")).to_have_text("選択3行")
+    expect(button).to_have_attribute("aria-pressed", "false")
+    button.click()
+    page.locator("#deselectButton").hover()
+    page.mouse.down()
+    page.wait_for_timeout(1300)
+    page.mouse.up()
+    expect(page.locator("#selectionInfo")).to_have_text("選択0行")
+    expect(button).to_have_attribute("aria-pressed", "false")
 
 
 def test_filter_none_and_ctrl_a(page, imgs):
@@ -147,7 +178,7 @@ def test_filter_none_and_ctrl_a(page, imgs):
     expect(row(page, "a.png")).to_be_hidden()
     page.locator("#grid").click(position={"x": 5, "y": 5})  # 入力欄の外にフォーカス
     page.keyboard.press("Control+a")
-    expect(page.locator("#selectionInfo")).to_have_text("選択 2 行")
+    expect(page.locator("#selectionInfo")).to_have_text("選択2行")
 
 
 def test_clear_needs_a_long_press(page, imgs):

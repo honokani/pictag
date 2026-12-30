@@ -170,7 +170,7 @@ function paintSortButtons() {
     }
 }
 
-// 手で足す語句の段落とキー（一括入力と同じく 段落 → キー）
+// 手で足す語句の段落とキー（語句の操作と同じく 段落 → キー）
 function fillDictAdd() {
     const sections = [...new Set([...state.defaultSections, ...state.sections, ...state.phrases.map(p => p.section)])];
     keepOptions($('dictAddSection'), sections.map(s => [s, s]));

@@ -5,7 +5,7 @@ from datetime import datetime
 import pytest
 
 import app as pictag
-from helpers import Api, caption_of, make_images, word_tokenizer
+from helpers import Api, caption_of, make_images, phrase_op, word_tokenizer
 from tokens import TokenCounter
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -237,10 +237,7 @@ def test_picture_editor_has_no_other_field_because_of_extra(page, imgs):
     expect(field(page, "a.png", "place", "picture")).to_be_focused()
     page.keyboard.press("Escape")
 
-    page.select_option("#bulkSection", "picture")  # 入力欄を開いた行は選択状態
-    page.select_option("#bulkKey", "")
-    page.locator("#bulkText").fill("an old photo")
-    page.click('#bulkForm button[value="add"]')
+    phrase_op(page, "add", "picture", "", "an old photo")  # 入力欄を開いた行は選択状態
     expect(cell(page, "a.png", "picture").locator(".others")).to_have_text("その他:")
     cell(page, "a.png", "picture").locator(".text").click()
     expect(field(page, "a.png", "", "picture")).to_have_value("an old photo")
@@ -625,10 +622,11 @@ def test_phrase_suggestions_are_split_by_kind(page, imgs):
     editor.fill("")
     editor.evaluate("el => el.blur()")
 
-    row(page, "a.png").locator("td.thumb .tokens").click()  # 一括入力も同じ
-    page.select_option("#bulkSection", "guy")
-    page.select_option("#bulkKey", "looks")
-    page.locator("#bulkText").press_sequentially("s")
+    row(page, "a.png").locator("td.thumb .tokens").click()  # 帯の語句の操作の追加も同じ
+    page.select_option("#moveMode", "add")
+    page.select_option("#moveSection", "guy")
+    page.select_option("#moveFrom", "looks")
+    page.locator("#movePhrase").press_sequentially("s")
     expect(suggestions).to_contain_text("muscular")
     expect(suggestions).not_to_contain_text("standing")
 
@@ -669,13 +667,14 @@ def test_action_suggests_sentences_by_the_whole_line(page, imgs):
     expect(page.locator("#suggestions")).to_be_hidden()  # 後ろに語が続く所では文を出さない（it に合う単語も無い）
 
 
-def test_bulk_keyless_text_suggests_sentences_by_the_whole_line(page, imgs):
+def test_add_keyless_text_suggests_sentences_by_the_whole_line(page, imgs):
     load_dir(page, imgs)
     write(page, "a.png", "girl is talking.", section="action")
     wait_for_phrase(page, "girl is talking.")
     row(page, "b.png").locator("td.thumb .tokens").click()
-    page.select_option("#bulkSection", "action")
-    bulk = page.locator("#bulkText")
+    page.select_option("#moveMode", "add")
+    page.select_option("#moveSection", "action")
+    bulk = page.locator("#movePhrase")
     bulk.press_sequentially("girl it")
     expect(page.locator("#suggestions:visible li.active")).to_contain_text("girl is talking.")
     bulk.press("Tab")
@@ -770,13 +769,14 @@ def test_action_suggests_the_rest_of_a_sentence_after_a_chosen_word_and_its_comm
     expect_labels(page, ["standing"])
 
 
-def test_bulk_keyless_text_suggests_sentences_of_action_like_the_cell(page, imgs):
-    # 一括入力も同じ: 行頭は文が上、ほかの文がカンマで続く文は「.」を外して出し、選ぶと続きを出す
+def test_add_keyless_text_suggests_sentences_of_action_like_the_cell(page, imgs):
+    # 帯の語句の操作の追加も同じ: 行頭は文が上、ほかの文がカンマで続く文は「.」を外して出し、選ぶと続きを出す
     load_dir(page, imgs)
     write_bicycle(page)
     row(page, "b.png").locator("td.thumb .tokens").click()
-    page.select_option("#bulkSection", "action")
-    bulk = page.locator("#bulkText")
+    page.select_option("#moveMode", "add")
+    page.select_option("#moveSection", "action")
+    bulk = page.locator("#movePhrase")
     bulk.press_sequentially("by")
     expect_labels(page, ["guy is standing, with bicycle.", "bicycle"])
     bulk.fill("")
@@ -824,24 +824,28 @@ def test_enter_after_a_period_breaks_the_line(page, imgs):
     assert editor.input_value() == "she is standing on the beach."
 
 
-def test_bulk_enter_does_not_add(page, imgs):
-    # 一括入力では Enter で行に足さない（追加・削除はボタンだけ。候補が出ていれば Enter で選ぶ）。「.」で終えた所では候補を出さない
+def test_add_and_remove_do_not_run_on_enter(page, imgs):
+    # 語句の操作の追加・削除では、Enterで実行しない（実行のボタンだけ。候補が出ていればEnterで選ぶ）。「.」で終えた所では候補を出さない
     load_dir(page, imgs)
     write(page, "a.png", "she is standing.", section="action")
     wait_for_phrase(page, "she is standing.")
     row(page, "b.png").locator("td.thumb .tokens").click()
-    page.select_option("#bulkSection", "action")
+    page.select_option("#moveMode", "add")
+    page.select_option("#moveSection", "action")
     page.evaluate("() => { window.bulkSubmits = 0; "
-                  "document.getElementById('bulkForm').addEventListener('submit', () => window.bulkSubmits++); }")
-    bulk = page.locator("#bulkText")
+                  "document.getElementById('moveForm').addEventListener('submit', () => window.bulkSubmits++); }")
+    bulk = page.locator("#movePhrase")
     bulk.press_sequentially("she is standing")  # 使っている文の「.」の前まで打ったので、続きの「.」だけを出す
     expect_labels(page, ["."])
     bulk.press_sequentially(".")
     expect(page.locator("#suggestions")).to_be_hidden()
     bulk.press("Enter")
+    page.select_option("#moveMode", "remove")
+    bulk.press("Enter")
     assert page.evaluate("window.bulkSubmits") == 0
     assert bulk.input_value() == "she is standing."
-    page.click('#bulkForm button[value="add"]')
+    page.select_option("#moveMode", "add")
+    page.click("#moveButton")
     expect(filled(page, "b.png", "action")).to_have_text(["she is standing."])
 
 
@@ -943,14 +947,15 @@ def test_two_spaces_inside_a_key_line_put_a_phrase_between(page, imgs):
     assert editor.input_value() == "body: tall, long hair, slim"  # 後ろのカンマとは重ねない
 
 
-def test_bulk_key_text_shows_phrases_after_two_spaces(page, imgs):
+def test_add_key_text_shows_phrases_after_two_spaces(page, imgs):
     load_dir(page, imgs)
     write(page, "b.png", "looks: short hair")
     wait_for_phrase(page, "short hair")
     row(page, "a.png").locator("td.thumb .tokens").click()
-    page.select_option("#bulkSection", "girl")
-    page.select_option("#bulkKey", "looks")
-    bulk = page.locator("#bulkText")
+    page.select_option("#moveMode", "add")
+    page.select_option("#moveSection", "girl")
+    page.select_option("#moveFrom", "looks")
+    bulk = page.locator("#movePhrase")
     bulk.press_sequentially("smile  ")
     expect(page.locator("#suggestions:visible li.active")).to_contain_text("short hair")
     bulk.press("Tab")
@@ -984,22 +989,20 @@ def test_two_spaces_in_a_key_line_become_a_comma_when_leaving(page, imgs):
     expect(filled(page, "a.png")).to_have_text(["looks: smile, big eyes", "girl is smiling", "eyes: blue, round"])
 
 
-def test_bulk_key_text_turns_two_spaces_into_a_comma(page, imgs):
+def test_add_key_text_turns_two_spaces_into_a_comma(page, imgs):
     load_dir(page, imgs)
     row(page, "a.png").locator("td.thumb .tokens").click()
-    page.select_option("#bulkSection", "girl")
-    page.select_option("#bulkKey", "looks")
-    page.fill("#bulkText", "smile  big eyes")
-    page.click('#bulkForm button[value="add"]')
+    phrase_op(page, "add", "girl", "looks", "smile  big eyes")
     expect(filled(page, "a.png")).to_have_text(["looks: smile, big eyes"])
 
 
-def test_bulk_keyless_text_shows_words_after_two_spaces(page, imgs):
+def test_add_keyless_text_shows_words_after_two_spaces(page, imgs):
     load_dir(page, imgs)
     write_spread(page)
     row(page, "b.png").locator("td.thumb .tokens").click()
-    page.select_option("#bulkSection", "action")
-    bulk = page.locator("#bulkText")
+    page.select_option("#moveMode", "add")
+    page.select_option("#moveSection", "action")
+    bulk = page.locator("#movePhrase")
     bulk.press_sequentially("girl  ")
     expect(page.locator("#suggestions:visible li.active")).to_contain_text("spread")
     bulk.press("Tab")
@@ -1127,7 +1130,8 @@ def test_fields_for_captions_take_english_only(page, imgs):
     expect(field(page, "a.png", "looks")).to_have_value("standing")
     page.keyboard.press("Escape")
 
-    for selector in ["#bulkText", "#movePhrase", "#sectionName"]:  # 一括入力（入力欄を開いた行は選択中）・キーを移す・段落を追加
+    page.select_option("#moveMode", "replace")  # 置換後の語句の欄は置換のときだけ出る
+    for selector in ["#movePhrase", "#moveNew", "#sectionName"]:  # 帯の語句の操作の語句・置換後の語句・段落を追加
         page.locator(selector).fill("ｄｏｇ犬")
         expect(page.locator(selector)).to_have_value("dog")
     page.once("dialog", lambda dialog: dialog.accept("ｂｏｙ"))  # 段落の改名
@@ -1163,17 +1167,18 @@ def test_marks_wrap_where_the_editor_wraps(page, imgs):
     assert heights[0] > 100 and heights[0] == heights[1]
 
 
-def test_bulk_text_shows_space_marks_and_clears_them(page, imgs):
+def test_phrase_text_shows_space_marks_and_clears_them(page, imgs):
     load_dir(page, imgs)
     write(page, "b.png", "body: long hair")
     wait_for_phrase(page, "long hair")
     row(page, "a.png").locator("td.thumb .tokens").click()
-    page.select_option("#bulkSection", "girl")
-    page.select_option("#bulkKey", "body")
-    page.locator("#bulkText").press_sequentially("long hair")
-    marks = page.locator("#bulkForm .ws-marks .sp")
+    page.select_option("#moveMode", "add")
+    page.select_option("#moveSection", "girl")
+    page.select_option("#moveFrom", "body")
+    page.locator("#movePhrase").press_sequentially("long hair")
+    marks = page.locator("#moveForm .ws-marks .sp")
     expect(marks).to_have_count(1)
-    page.click('#bulkForm button[value="add"]')
+    page.click("#moveButton")
     expect(filled(page, "a.png")).to_have_text(["body: long hair"])
     expect(marks).to_have_count(0)  # 欄を空にしたら印も消す
 
@@ -1187,36 +1192,44 @@ def test_freeze_puts_words_into_shared_dictionary(page, imgs, tool):
     assert {"section": "girl", "key": "body", "phrase": "long hair"} in tool.shared["phrases"]
 
 
-def test_bulk_add_and_remove_on_selected_rows(page, imgs):
+def test_add_and_remove_phrases_on_the_selected_rows(page, imgs):
+    # 帯の語句の操作の追加・削除: 選んだ行の段落のキーに語句を足す・消す。消す語句の無い行は何もしない（空打ち）
     load_dir(page, imgs)
     row(page, "a.png").locator("td.thumb .tokens").click()
     row(page, "c.png").locator("td.thumb .tokens").click(modifiers=["Shift"])
-    expect(page.locator("#selectionInfo")).to_have_text("選択 3 行")
+    expect(page.locator("#selectionInfo")).to_have_text("選択3行")
 
-    page.select_option("#bulkSection", "girl")
-    page.select_option("#bulkKey", "looks")
-    page.fill("#bulkText", "standing")
-    page.click('#bulkForm button[value="add"]')
-    expect(page.locator("#status")).to_have_text("3 行に追加しました")
+    phrase_op(page, "add", "girl", "looks", "standing")
+    expect(page.locator("#status")).to_have_text("3行に追加しました")
     for name in ["a.png", "b.png", "c.png"]:
         expect(filled(page, name)).to_have_text(["looks: standing"])
 
     row(page, "b.png").locator("td.thumb .tokens").click(modifiers=["Control"])
-    expect(page.locator("#selectionInfo")).to_have_text("選択 2 行")
-    page.fill("#bulkText", "standing")
-    page.click('#bulkForm button[value="remove"]')
+    expect(page.locator("#selectionInfo")).to_have_text("選択2行")
+    phrase_op(page, "remove", "girl", "looks", "standing")
     expect(filled(page, "a.png")).to_have_count(0)
     expect(filled(page, "b.png")).to_have_text(["looks: standing"])
     expect(filled(page, "c.png")).to_have_count(0)
 
+    page.fill("#movePhrase", "")
+    page.click("#moveButton")
+    expect(page.locator("#status")).to_have_text("語句を入力してください")
+    phrase_op(page, "remove", "girl", "looks", "standing")  # もう無い語句を消しても、何もしない
+    expect(page.locator("#status")).to_have_text("2行から削除しました")
+    expect(filled(page, "b.png")).to_have_text(["looks: standing"])
 
-def test_bulk_section_choice_survives_save(page, imgs):
+
+def test_phrase_choices_survive_save(page, imgs):
     load_dir(page, imgs)
     row(page, "a.png").locator("td.thumb .tokens").click()
-    page.select_option("#bulkSection", "girl")
+    page.select_option("#moveMode", "add")
+    page.select_option("#moveSection", "girl")
+    page.select_option("#moveFrom", "clothes")
     page.click("#saveButton")
     expect(page.locator("#status")).to_have_text("保存しました")
-    expect(page.locator("#bulkSection")).to_have_value("girl")
+    expect(page.locator("#moveMode")).to_have_value("add")
+    expect(page.locator("#moveSection")).to_have_value("girl")
+    expect(page.locator("#moveFrom")).to_have_value("clothes")
 
 
 def test_sections_add_rename_remove(page, imgs):
@@ -1380,13 +1393,13 @@ def test_dead_rows_toggle_and_remove(page, imgs):
 
 
 def test_delete_images_at_the_left_end_of_the_second_row_sends_the_selected_images_to_the_trash(page, imgs, trash):
-    # 2段目は左から 画像削除・削除済み表示・削除済みを消す、その右に 段落を追加の欄・追加・共用辞書へ・キーを移す・
-    # 一括入力・📍（窓の幅 1440px で1段）。画像削除は行を選んでいないときは押せず、1秒長押しで選んだ行の画像をごみ箱へ移して、
+    # 2段目は左から 画像削除・削除済み表示・削除済みを消す、その右に 段落を追加の欄・追加・共用辞書へ・語句の操作・
+    # 📍（窓の幅1440pxで1段）。画像削除は行を選んでいないときは押せず、1秒長押しで選んだ行の画像をごみ箱へ移して、
     # その行を削除済みにする（短く押すと説明だけ）。削除済みにした行は選択から外す
     page.set_viewport_size({"width": 1440, "height": 800})
     load_dir(page, imgs)
     order = ["#deleteImagesButton", "#showDead", "#removeDeadButton", "#sectionName", "#sectionForm button",
-             "#freezeButton", "#moveForm", "#bulkForm", "#resumeButton"]
+             "#freezeButton", "#moveForm", "#resumeButton"]
     boxes = [page.locator(s).bounding_box() for s in order]
     assert [b["x"] for b in boxes] == sorted(b["x"] for b in boxes)
     assert all(b["y"] < boxes[0]["y"] + boxes[0]["height"] for b in boxes)  # 下の段に落ちない
@@ -1486,8 +1499,9 @@ def test_else_has_no_template_keys_and_its_keys_join_characters(page, imgs):
     expect(cell(page, "a.png", "picture").locator(".ln.auto")).to_have_text("characters: 1 girl + dog + cat")
     expect(cell(page, "a.png", "picture").locator(".choice-row.pov .choice")).to_have_text(["☓", "👥", "👧", "👨"])
     wait_for_phrase(page, "black")
-    page.select_option("#bulkSection", "else")
-    assert set(option_values(page, "#bulkKey")) == {"", "cat", "dog"}  # 確定タグは無く、使ったキーだけ
+    page.select_option("#moveMode", "add")
+    page.select_option("#moveSection", "else")
+    assert set(option_values(page, "#moveFrom")) == {"", "cat", "dog"}  # 確定タグは無く、使ったキーだけ
 
 
 def test_leaving_the_editor_puts_lines_after_a_bare_key_on_its_line(page, imgs):
@@ -1868,42 +1882,86 @@ def test_editing_selects_the_row(page, imgs):
     load_dir(page, imgs)
     cell(page, "b.png").click()
     expect(row(page, "b.png")).to_have_class("selected")
-    expect(page.locator("#selectionInfo")).to_have_text("選択 1 行")
+    expect(page.locator("#selectionInfo")).to_have_text("選択1行")
 
 
-def test_bulk_form_shows_only_while_selected(page, imgs):
+def test_phrase_form_is_always_shown_and_asks_for_rows_when_none_is_selected(page, imgs):
+    # 帯の語句の操作は、行を選んでいないときも出ている（選択0行）。行を選ばずに実行すると、行を選ぶよう伝え、何も変えない
     load_dir(page, imgs)
-    expect(page.locator("#bulkForm")).to_be_hidden()
-    row(page, "a.png").locator("td.thumb .tokens").click()
-    expect(page.locator("#bulkForm")).to_be_visible()
+    expect(page.locator("#moveForm")).to_be_visible()
+    expect(page.locator("#selectionInfo")).to_have_text("選択0行")
+    for mode, target in [("move", "body"), ("replace", "smile"), ("add", None), ("remove", None)]:
+        page.evaluate("() => setStatus('')")
+        phrase_op(page, mode, "girl", "looks", "standing", target)
+        expect(page.locator("#status")).to_have_text("行を選んでください")
+    expect(filled(page, "a.png")).to_have_count(0)
 
 
-def test_bulk_keys_follow_the_section(page, imgs):
+def test_phrase_keys_follow_the_mode_and_the_section(page, imgs):
+    # キーの選択肢: 移す・置換は段落のキー（actionは（キーなし）だけ）。移す先は、移す元のほかのキー（同じキーの置き換えは置換で）。
+    # 追加・削除は確定タグ・使ったキー・（キーなし）
     load_dir(page, imgs)
-    row(page, "a.png").locator("td.thumb .tokens").click()
-    expect(page.locator("#bulkKey")).to_have_value("place")  # 最初は先頭のキー
-    page.select_option("#bulkSection", "picture")
-    assert option_values(page, "#bulkKey") == ["place", "vibes", "view", "extra", "overlay", ""]
-    page.select_option("#bulkSection", "girl")
-    assert option_values(page, "#bulkKey") == ["looks", "head", "clothes", "body", ""]
-    page.select_option("#bulkSection", "guy")
-    assert option_values(page, "#bulkKey") == ["looks", "clothes", "body", ""]
-    page.select_option("#bulkSection", "action")
-    assert option_values(page, "#bulkKey") == [""]
+    expect(page.locator("#moveMode")).to_have_value("move")  # 最初は移す・先頭の段落・先頭のキー
+    expect(page.locator("#moveSection")).to_have_value("picture")
+    expect(page.locator("#moveFrom")).to_have_value("place")
+    assert option_values(page, "#moveTo") == ["vibes", "view", "extra", "overlay"]
+    page.select_option("#moveSection", "girl")
+    assert option_values(page, "#moveFrom") == ["looks", "head", "clothes", "body"]
+    page.select_option("#moveFrom", "head")
+    assert option_values(page, "#moveTo") == ["looks", "clothes", "body"]
+    page.select_option("#moveSection", "action")
+    assert option_values(page, "#moveFrom") == [""] and option_values(page, "#moveTo") == []
+    page.select_option("#moveMode", "add")
+    for section, keys in [("picture", ["place", "vibes", "view", "extra", "overlay", ""]),
+                          ("girl", ["looks", "head", "clothes", "body", ""]), ("guy", ["looks", "clothes", "body", ""]),
+                          ("action", [""])]:
+        page.select_option("#moveSection", section)
+        assert option_values(page, "#moveFrom") == keys, section
 
 
-def test_bulk_phrase_suggestions_follow_the_key(page, imgs):
+def test_phrase_sections_join_a_and_b_only_for_move_and_replace(page, imgs):
+    # 段落の選択肢: 移す・置換はA, Bを除いた名前（girl＝girl A・girl B）、追加・削除は段落ごと。モードを変えると、
+    # 選んでいた段落の名前に合わせる（girl B → girl → girl A）
+    load_dir(page, imgs)
+    page.fill("#sectionName", "girl")
+    page.click("#sectionForm button")
+    expect(page.locator("#gridHead .section-name")).to_have_count(5)
+    joined, each = ["picture", "action", "girl", "guy"], ["picture", "action", "girl A", "girl B", "guy"]
+    for mode, sections in [("move", joined), ("replace", joined), ("add", each), ("remove", each)]:
+        page.select_option("#moveMode", mode)
+        assert option_values(page, "#moveSection") == sections, mode
+    page.select_option("#moveSection", "girl B")
+    page.select_option("#moveMode", "move")
+    expect(page.locator("#moveSection")).to_have_value("girl")
+    page.select_option("#moveMode", "add")
+    expect(page.locator("#moveSection")).to_have_value("girl A")
+
+
+def test_move_on_action_asks_for_replace(page, imgs):
+    # actionはキーが無いので、移す先のキーが無い。移すで実行すると、置換を使うよう伝える（何も変えない）
+    load_dir(page, imgs)
+    write(page, "a.png", "girl waves.", section="action")
+    expect(page.locator("#selectionInfo")).to_have_text("選択1行")  # 入力欄を開いた行は選択中
+    page.select_option("#moveSection", "action")
+    page.fill("#movePhrase", "girl waves")
+    page.click("#moveButton")
+    expect(page.locator("#status")).to_have_text("actionはキーが無いので、置換を使ってください")
+    expect(filled(page, "a.png", "action")).to_have_text(["girl waves."])
+
+
+def test_add_phrase_suggestions_follow_the_key(page, imgs):
     load_dir(page, imgs)
     write(page, "b.png", "body: long hair")
     wait_for_phrase(page, "long hair")
     row(page, "a.png").locator("td.thumb .tokens").click()
-    page.select_option("#bulkSection", "girl")
-    page.select_option("#bulkKey", "body")
-    page.locator("#bulkText").press_sequentially("lh")
+    page.select_option("#moveMode", "add")
+    page.select_option("#moveSection", "girl")
+    page.select_option("#moveFrom", "body")
+    page.locator("#movePhrase").press_sequentially("lh")
     expect(page.locator("#suggestions li.active")).to_contain_text("long hair")
-    page.locator("#bulkText").press("Enter")
-    assert page.locator("#bulkText").input_value() == "long hair, "
-    page.click('#bulkForm button[value="add"]')
+    page.locator("#movePhrase").press("Enter")
+    assert page.locator("#movePhrase").input_value() == "long hair, "
+    page.click("#moveButton")
     expect(filled(page, "a.png")).to_have_text(["body: long hair"])
 
 
@@ -1913,48 +1971,76 @@ def test_deselect_needs_a_long_press(page, imgs):
     row(page, "c.png").locator("td.thumb .tokens").click(modifiers=["Shift"])
     page.click("#deselectButton")
     expect(page.locator("#status")).to_have_text("1秒長押しすると、選択を解除します")
-    expect(page.locator("#selectionInfo")).to_have_text("選択 3 行")
+    expect(page.locator("#selectionInfo")).to_have_text("選択3行")
 
     page.locator("#deselectButton").hover()
     page.mouse.down()
     page.wait_for_timeout(1300)
     page.mouse.up()
     expect(page.locator("#status")).to_have_text("選択を解除しました")
-    expect(page.locator("#bulkForm")).to_be_hidden()
     expect(page.locator("#deselectButton")).to_be_hidden()
     expect(page.locator("#gridBody tr.selected")).to_have_count(0)
 
 
 def test_selecting_rows_does_not_shift_the_table(page, imgs):
-    # 行を選ぶと2段目の帯の右端に一括入力が出るが、帯の高さは変わらない（選んでいないときも一括入力の場所を取っておく。窓の幅 1440px 以上。
-    # 一括入力は2段に積み、2段目のほかの道具と同じ行に収める）
+    # 行を選んでも、帯の高さは変わらず、表はずれない（窓の幅1440px。2段目の語句の操作はいつも出ている。3段目は選択解除が出ても1段）
     page.set_viewport_size({"width": 1440, "height": 800})
     load_dir(page, imgs)
     before = page.locator("#grid").bounding_box()["y"]
     row(page, "a.png").locator("td.thumb .tokens").click()
-    expect(page.locator("#tools #bulkForm")).to_be_visible()
+    expect(page.locator("#selectionInfo")).to_have_text("選択1行")
     assert page.locator("#grid").bounding_box()["y"] == before
-    upper, lower = page.locator("#bulkSection").bounding_box(), page.locator("#bulkText").bounding_box()
-    assert lower["y"] >= upper["y"] + upper["height"]  # 段落・キーの下に、語句と追加・削除
-    move = page.locator("#moveForm").bounding_box()
-    assert upper["y"] < move["y"] + move["height"]  # 下の段に落ちない
-    pin = page.locator("#resumeButton").bounding_box()  # 右端の 📍 も同じ行
-    assert pin["y"] < move["y"] + move["height"] and pin["x"] > lower["x"] + lower["width"]
 
 
-def test_deselect_sits_by_select_visible_and_mark_clears_on_the_filter_bar(page, imgs):
-    # 選択解除は「表示中を選択」の隣に、同じ大きさで（行を選んでいる間だけ）。マークのクリアは3段目の帯（絞り込みと一緒）の右端
+def test_phrase_form_lines_up_and_keeps_its_width_in_every_mode(page, imgs):
+    # 2段目の帯の語句の操作: 選択N行・モード（移す・置換・追加・削除）・段落・キー・語句・→・移す先のキー・実行の順に、📍と同じ1行に並ぶ
+    # （窓の幅1440px）。移す先のキーは移すのときだけ出し、置換ではその場所に置換後の語句を出す。追加・削除では→も隠す。
+    # 隠した欄も場所は取り、実行の位置は変わらない。一括入力の欄は語句の操作にまとめた
+    page.set_viewport_size({"width": 1440, "height": 800})
+    load_dir(page, imgs)
+    expect(page.locator("#moveMode option")).to_have_text(["移す", "置換", "追加", "削除"])
+    expect(page.locator("#moveButton")).to_have_text("実行")
+    expect(page.locator("#bulkForm")).to_have_count(0)
+    order = ["#selectionInfo", "#moveMode", "#moveSection", "#moveFrom", "#movePhrase", "#moveArrow", "#moveTo", "#moveButton",
+             "#resumeButton"]
+    boxes = [page.locator(s).bounding_box() for s in order]
+    assert [b["x"] for b in boxes] == sorted(b["x"] for b in boxes)
+    assert all(b["y"] < boxes[0]["y"] + boxes[0]["height"] for b in boxes)  # 下の段に落ちない
+    button = page.locator("#moveButton").bounding_box()
+    shown = {"move": ["#moveArrow", "#moveTo"], "replace": ["#moveArrow", "#moveNew"], "add": [], "remove": []}
+    for mode, visible in shown.items():
+        page.select_option("#moveMode", mode)
+        for selector in ["#moveArrow", "#moveTo", "#moveNew"]:
+            if selector in visible:
+                expect(page.locator(selector)).to_be_visible()
+            else:
+                expect(page.locator(selector)).to_be_hidden()
+        assert page.locator("#moveButton").bounding_box() == button, mode  # 実行の位置は変わらない
+    target, new = page.locator("#moveTo").bounding_box(), page.locator("#moveNew").bounding_box()
+    assert abs(target["x"] - new["x"]) < 0.5  # 置換後の語句は、移す先のキーの場所に出る
+
+
+def test_select_all_and_deselect_sit_by_select_visible_and_mark_clears_on_the_filter_bar(page, imgs):
+    # 3段目の帯で「表示中を選択」の右に全選択、その右に選択解除（行を選んでいる間だけ）を、同じ大きさで並べる。
+    # マークのクリアは3段目の帯（絞り込みと一緒）の右端に、2つを縦に積む（絞り込みのボタンの2段と同じく、帯の高さの中に収める）
     load_dir(page, imgs)
     expect(page.locator("#selectVisibleButton")).to_have_text("表示中を選択")
+    expect(page.locator("#selectAllButton")).to_have_text("全選択")
     expect(page.locator("#deselectButton")).to_be_hidden()
     expect(page.locator("#markTools .clear-marks .hold")).to_have_count(2)
     row(page, "a.png").locator("td.thumb .tokens").click()
-    select, deselect = page.locator("#selectVisibleButton").bounding_box(), page.locator("#deselectButton").bounding_box()
-    assert abs(select["y"] - deselect["y"]) < 0.5 and abs(select["height"] - deselect["height"]) < 0.5
-    assert 0 < deselect["x"] - (select["x"] + select["width"]) <= 12  # すぐ右
+    boxes = [page.locator(s).bounding_box() for s in ["#selectVisibleButton", "#selectAllButton", "#deselectButton"]]
+    for left, right in zip(boxes, boxes[1:]):
+        assert abs(left["y"] - right["y"]) < 0.5 and abs(left["height"] - right["height"]) < 0.5
+        assert 0 < right["x"] - (left["x"] + left["width"]) <= 12  # すぐ右
     clear = page.locator("#markTools .clear-marks").bounding_box()
     tools = page.locator("#markTools").bounding_box()
     assert tools["x"] + tools["width"] - (clear["x"] + clear["width"]) <= 13  # 右端（帯の余白 12px）
+    one, many = (page.locator(f'#markTools .clear-marks .hold[data-column="{c}"]').bounding_box() for c in ["mark", "marks"])
+    assert abs(one["x"] - many["x"]) < 0.5 and abs(one["width"] - many["width"]) < 0.5  # 縦に積み、幅をそろえる
+    assert one["y"] + one["height"] <= many["y"] and many["y"] + many["height"] <= tools["y"] + tools["height"] - 8  # 帯の中で上下に
+    filters = page.locator("#markFilters").bounding_box()
+    assert abs(clear["height"] - filters["height"]) <= 2  # 絞り込みのボタンの2段と同じ高さ
 
 
 def test_hold_button_fills_while_pressed_and_resets_when_released_early(page, imgs):
@@ -1969,4 +2055,4 @@ def test_hold_button_fills_while_pressed_and_resets_when_released_early(page, im
     assert 0 < width < button.evaluate("el => el.getBoundingClientRect().width")  # 途中まで伸びている
     page.mouse.up()
     expect(button).to_have_class("hold")
-    expect(page.locator("#selectionInfo")).to_have_text("選択 1 行")  # 1秒未満で離したので解除しない
+    expect(page.locator("#selectionInfo")).to_have_text("選択1行")  # 1秒未満で離したので解除しない

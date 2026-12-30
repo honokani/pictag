@@ -1,10 +1,11 @@
 """共用辞書の画面（Playwright）。入力は映画の有名なシーン（tests/scenes.py）"""
+import json
 import re
 
 import pytest
 
 import app as pictag
-from helpers import Api
+from helpers import Api, phrase_op
 from scenes import load_scenes
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -57,6 +58,11 @@ def looks_field(page, name, section="girl"):
 
 def line_of(page, name, key, section="girl"):
     return cell(page, name, section).locator(".ln", has_text=f"{key}:")
+
+
+def select_row(page, name, modifiers=()):
+    """行のサムネイルの数字を押して、その行を選ぶ（Controlで足す）"""
+    page.locator(f'#gridBody tr[data-name="{name}"] td.thumb .tokens').click(modifiers=list(modifiers))
 
 
 def hold(page, button):
@@ -881,15 +887,12 @@ def test_a_kind_from_one_phrase_that_is_not_exclusive_marks_no_conflict(page, mo
     expect(cell(page, "titanic.png").locator(".ln.conflict")).to_have_count(0)
 
 
-def test_bulk_add_reports_rows_skipped_by_a_group(page, movies):
+def test_add_reports_rows_skipped_by_a_group(page, movies):
     open_movies(page)
     group_postures(page)
     page.click("#selectVisibleButton")
-    page.select_option("#bulkSection", "girl")
-    page.select_option("#bulkKey", "looks")
-    page.fill("#bulkText", "sitting")
-    page.click('#bulkForm button[value="add"]')
-    expect(page.locator("#status")).to_have_text("3 行に追加しました（2 行は、排他制限の kind の別の語句があるので足していません）")
+    phrase_op(page, "add", "girl", "looks", "sitting")
+    expect(page.locator("#status")).to_have_text("3行に追加しました（2行は、排他制限のkindの別の語句があるので足していません）")
     expect(line_of(page, "titanic.png", "looks")).to_have_text("looks: standing, smile")
     expect(line_of(page, "roman_holiday.png", "looks")).to_have_text("looks: sitting, smile")
 
@@ -904,10 +907,12 @@ def test_mark_keys_do_nothing_on_the_dictionary(page, movies):
     expect(page.locator('#gridBody .mark-btn.on')).to_have_count(0)
 
 
-def test_move_phrases_of_a_section_to_another_key(page, movies):
-    # 帯の「キーを移す」: 段落（A, B も）・キー・語句（候補はその段落のそのキーの語句）・移す先を選び、全行の入力を移す（保存はまだ）
+def test_move_phrases_of_a_section_to_another_key_on_every_row_with_select_all(page, movies):
+    # 帯の語句の操作の移す: 全選択なら今までどおり、段落（A, Bも）のキーの語句を、開いているプロジェクトの全行で移す（保存はまだ）。
+    # 語句の候補はその段落のそのキーの語句
     open_movies(page)
     page.wait_for_function("() => state.phrases.some(p => p.phrase === 'smile')")  # 辞書は表のあとに読む
+    page.click("#selectAllButton")
     page.select_option("#moveSection", "girl")
     page.select_option("#moveFrom", "looks")
     phrase = page.locator("#movePhrase")
@@ -915,8 +920,8 @@ def test_move_phrases_of_a_section_to_another_key(page, movies):
     expect(page.locator("#suggestions:visible li.active")).to_contain_text("smile")
     phrase.press("Enter")
     page.select_option("#moveTo", "head")
-    page.click("#moveForm button")
-    expect(page.locator("#status")).to_have_text("girl の looks の smile を head に移しました（開いているプロジェクトの 2 行。保存はまだです）")
+    page.click("#moveButton")
+    expect(page.locator("#status")).to_have_text("girlのlooksのsmileをheadに移しました（開いているプロジェクトの2行。保存はまだです）")
     expect(line_of(page, "roman_holiday.png", "looks")).to_have_text("looks: sitting")
     expect(line_of(page, "roman_holiday.png", "head")).to_have_text("head: black/short hair, smile")
     expect(line_of(page, "titanic.png", "looks")).to_have_text("looks: standing")
@@ -926,72 +931,64 @@ def test_move_phrases_of_a_section_to_another_key(page, movies):
 
 
 def test_move_phrases_also_rewrites_other_projects_and_says_so(page, movies, tmp_path):
-    # ほかの保存済みのプロジェクトの全行もすぐ書き直し、メッセージで伝える（開いているプロジェクトは保存まで書かない）
+    # 全選択で移すと、ほかの保存済みのプロジェクトの全行もすぐ書き直し、メッセージで伝える（開いているプロジェクトは保存まで書かない）
     other = Api(pictag.app.test_client())
     load_scenes(other, tmp_path / "imgs" / "others", ["titanic.png"])
     other.save()
     open_movies(page)
     page.wait_for_function("() => state.phrases.some(p => p.phrase === 'eyes closed')")  # 辞書は表のあとに読む
-    page.select_option("#moveSection", "girl")
-    page.select_option("#moveFrom", "head")
-    page.locator("#movePhrase").fill("eyes closed")
-    page.select_option("#moveTo", "looks")
-    page.click("#moveForm button")
-    expect(page.locator("#status")).to_have_text("girl の head の eyes closed を looks に移しました"
-                                                 "（開いているプロジェクトの 1 行。保存はまだです。ほかの 1 プロジェクトの 1 行は書き換えて保存しました）")
+    page.click("#selectAllButton")
+    phrase_op(page, "move", "girl", "head", "eyes closed", "looks")
+    expect(page.locator("#status")).to_have_text("girlのheadのeyes closedをlooksに移しました"
+                                                 "（開いているプロジェクトの1行。保存はまだです。ほかの1プロジェクトの1行は書き換えて保存しました）")
     expect(line_of(page, "titanic.png", "looks")).to_have_text("looks: standing, smile, eyes closed")
 
 
-def test_replace_phrases_of_a_section_when_moving_to_the_same_key(page, movies):
-    # 「キーを移す」で移す先に同じキーを選ぶと、置換後の語句の欄が出てボタンが「置換」になる。置換後の語句は今ある語句でもよい
+def test_replace_puts_the_new_phrase_where_the_target_key_was_and_works_on_every_row_with_select_all(page, movies):
+    # 語句の操作の置換: 移す先のキーを隠し、その場所に置換後の語句の欄を出す（移すに戻すと移す先のキー）。置換後の語句は今ある語句でもよい。
+    # 全選択なら今までどおり、開いているプロジェクトの全行と共用辞書
     open_movies(page)
     page.wait_for_function("() => state.phrases.some(p => p.phrase === 'red/long hair')")  # 辞書は表のあとに読む
+    page.click("#selectAllButton")
+    page.select_option("#moveMode", "replace")
     page.select_option("#moveSection", "girl")
     page.select_option("#moveFrom", "head")
-    to_phrase, button = page.locator("#moveNew"), page.locator("#moveForm button")
-    expect(page.locator("#moveTo")).not_to_have_value("head")  # 同じキーは、選ぶまでは選ばない
-    expect(to_phrase).to_be_hidden()
-    expect(button).to_have_text("移す")
-    page.locator("#movePhrase").fill("eyes closed")
-    page.select_option("#moveTo", "head")
+    to_phrase = page.locator("#moveNew")
+    expect(page.locator("#moveTo")).to_be_hidden()
     expect(to_phrase).to_be_visible()
-    expect(button).to_have_text("置換")
+    page.locator("#movePhrase").fill("eyes closed")
     to_phrase.fill("ｒｅｄ")  # 英字だけの欄。候補はその段落のそのキーの語句
     expect(to_phrase).to_have_value("red")
     expect(page.locator("#suggestions:visible li.active")).to_contain_text("red/long hair")
     to_phrase.press("Enter")  # 候補を選ぶ（行末に付く「, 」は送るときに外す）
     to_phrase.press("Enter")  # 置換
     expect(page.locator("#status")).to_have_text(
-        "girl の head の eyes closed を red/long hair に置き換えました（開いているプロジェクトの 1 行。保存はまだです）")
+        "girlのheadのeyes closedをred/long hairに置き換えました（開いているプロジェクトの1行。保存はまだです）")
     expect(line_of(page, "titanic.png", "head")).to_have_text("head: red/long hair")  # 今あるred/long hairにまとめる
     expect(line_of(page, "roman_holiday.png", "head")).to_have_text("head: black/short hair")
     expect(page.locator("#saveButton")).to_have_text("保存 *")
     expect(page.locator("#movePhrase")).to_have_value("")
     expect(to_phrase).to_have_value("")
-    expect(page.locator("#moveTo")).to_have_value("head")  # 続けて置換できる
-    page.select_option("#moveTo", "body")
+    expect(page.locator("#moveMode")).to_have_value("replace")  # 続けて置換できる
+    page.select_option("#moveMode", "move")
     expect(to_phrase).to_be_hidden()
-    expect(button).to_have_text("移す")
-    page.select_option("#moveFrom", "body")  # 移す元を選び直して同じキーになるときは、別のキーにする
-    expect(page.locator("#moveTo")).not_to_have_value("body")
-    expect(to_phrase).to_be_hidden()
+    expect(page.locator("#moveTo")).to_be_visible()
 
 
-def test_replace_sentences_of_action_always_with_no_key(page, movies):
-    # actionはキーが無いので、移す元・移す先は「（キーなし）」だけで、いつも置換。候補は文末の「.」を外して出す。
+def test_replace_sentences_of_action_with_no_key(page, movies):
+    # actionはキーが無いので、キーは「（キーなし）」だけ（文の置き換えは置換で）。候補は文末の「.」を外して出す。
     # 置き換えた行のactionは、確定したときと同じく昇順に並べ直す（ほかの行は変えない）
     movies.write(movies.row_index("titanic.png"), "guy holds girl's waist.\ngirl spreads arms.", section="action")
     movies.write(movies.row_index("roman_holiday.png"), "zebra rides scooter.\ngirl waves.", section="action")
     movies.save()
     open_movies(page)
     page.wait_for_function("() => state.phrases.some(p => p.phrase === 'girl spreads arms.')")  # 辞書は表のあとに読む
+    page.click("#selectAllButton")
+    page.select_option("#moveMode", "replace")
     page.select_option("#moveSection", "action")
-    for select in ["#moveFrom", "#moveTo"]:
-        expect(page.locator(select)).to_have_value("")
-        expect(page.locator(f"{select} option")).to_have_text(["（キーなし）"])
-    to_phrase, button = page.locator("#moveNew"), page.locator("#moveForm button")
-    expect(to_phrase).to_be_visible()
-    expect(button).to_have_text("置換")
+    expect(page.locator("#moveFrom")).to_have_value("")
+    expect(page.locator("#moveFrom option")).to_have_text(["（キーなし）"])
+    to_phrase = page.locator("#moveNew")
     phrase = page.locator("#movePhrase")
     phrase.press_sequentially("girl spr")
     expect(page.locator("#suggestions:visible li.active")).to_have_text(re.compile(r"^girl spreads arms\d"))  # 「.」は外す
@@ -999,12 +996,36 @@ def test_replace_sentences_of_action_always_with_no_key(page, movies):
     to_phrase.fill("girl opens arms")
     to_phrase.press("Enter")  # 置換
     expect(page.locator("#status")).to_have_text(
-        "action の girl spreads arms を girl opens arms に置き換えました（開いているプロジェクトの 1 行。保存はまだです）")
+        "actionのgirl spreads armsをgirl opens armsに置き換えました（開いているプロジェクトの1行。保存はまだです）")
     expect(cell(page, "titanic.png", "action").locator(".ln")).to_have_text(["girl opens arms.", "guy holds girl's waist."])
     expect(cell(page, "roman_holiday.png", "action").locator(".ln")).to_have_text(["zebra rides scooter.", "girl waves."])
     expect(page.locator("#saveButton")).to_have_text("保存 *")
-    expect(button).to_have_text("置換")  # 続けて置換できる
-    page.select_option("#moveSection", "girl")  # キーのある段落に戻すと、移すに戻る
-    expect(page.locator("#moveFrom")).to_have_value("looks")
-    expect(to_phrase).to_be_hidden()
-    expect(button).to_have_text("移す")
+
+
+def test_move_phrases_only_in_the_selected_rows_without_select_all(page, movies, tool):
+    # 全選択でないときの移す: 選んだ行だけ（共用辞書は変えない。保存はまだ）
+    open_movies(page)
+    page.wait_for_function("() => state.phrases.some(p => p.phrase === 'smile')")  # 辞書は表のあとに読む
+    shared = json.dumps(tool.shared, sort_keys=True)
+    select_row(page, "roman_holiday.png")
+    phrase_op(page, "move", "girl", "looks", "smile", "head")
+    expect(page.locator("#status")).to_have_text("girlのlooksのsmileをheadに移しました（選んだ行のうち1行。保存はまだです）")
+    expect(line_of(page, "roman_holiday.png", "looks")).to_have_text("looks: sitting")
+    expect(line_of(page, "roman_holiday.png", "head")).to_have_text("head: black/short hair, smile")
+    expect(line_of(page, "titanic.png", "looks")).to_have_text("looks: standing, smile")  # 選んでいない行
+    expect(page.locator("#saveButton")).to_have_text("保存 *")
+    assert json.dumps(tool.shared, sort_keys=True) == shared
+
+
+def test_replace_phrases_only_in_the_selected_rows_without_select_all(page, movies):
+    # 全選択でないときの置換: 選んだ行だけ（語句の無い選んだ行と、選んでいない行は変えない）
+    open_movies(page)
+    page.wait_for_function("() => state.phrases.some(p => p.phrase === 'black/short hair')")  # 辞書は表のあとに読む
+    select_row(page, "titanic.png")
+    select_row(page, "roman_holiday.png", ["Control"])
+    phrase_op(page, "replace", "girl", "head", "black/short hair, brown/long hair", "bob cut")
+    expect(page.locator("#status")).to_have_text(
+        "girlのheadのblack/short hair・brown/long hairをbob cutに置き換えました（選んだ行のうち1行。保存はまだです）")
+    expect(line_of(page, "roman_holiday.png", "head")).to_have_text("head: bob cut")
+    expect(line_of(page, "titanic.png", "head")).to_have_text("head: red/long hair, eyes closed")
+    expect(line_of(page, "lalaland.png", "head")).to_have_text("head: brown/long hair")  # 選んでいない行
