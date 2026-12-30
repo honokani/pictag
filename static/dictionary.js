@@ -251,15 +251,16 @@ function renderDictImages() {
     renderRowView();
 }
 
-const GRID_VARS = ['--picture-width', '--action-extra', '--thumb-size', '--lend'];  // 画像の画面の列の幅（control.js が #grid に置く）
+const GRID_VARS = ['--picture-width', '--action-extra', '--thumb-size', '--lend', '--spare'];  // 画像の画面の列の幅（control.jsが#gridに置く）
 
 // 簡易表示に出している行（ほかのプロジェクトを開いたら無し）
 const shownRow = () => (dict.preview && dict.preview.project === state.projectName
     ? state.rows.find(r => r['サムネイル'] === dict.preview.name) : null);
 
-// 右の真ん中（簡易表示）: 右上でクリックした画像の、画像の画面の行のサムネイルと段落の欄をそのまま（token・🤖・マーク・hint の列は
-// 出さない。列の幅も画像の画面と同じ）。見るだけで、押せるのはサムネイル（左の表の場所に大きい画像）と、その下の jump（画像の
-// 画面のその行へ）・閉じる。別の語句を選んでも残し、ほかのプロジェクトを開いたら出さない。出している間は説明を出さない
+// 右の真ん中（簡易表示）: 右上でクリックした画像の、画像の画面の行のサムネイルと段落の欄をそのまま（サムネイルの上の1行（トークン数と
+// 🤖🔖🔄🎲）と、マーク・hintの列は出さない。列の幅も画像の画面と同じ）。見るだけで、押せるのはサムネイル（左の表の場所に
+// 大きい画像）と、その下のjump（画像の画面のその行へ）・閉じる。別の語句を選んでも残し、ほかのプロジェクトを開いたら出さない。
+// 出している間は説明を出さない
 function renderRowView() {
     const shown = shownRow();
     renderBigImage(shown);
@@ -273,11 +274,12 @@ function renderRowView() {
     table.tBodies[0].innerHTML = rowHtml(shown);
     table.tHead.rows[0].innerHTML = headHtml();
     const tr = table.tBodies[0].rows[0];
-    // 見出しと行は同じ並び（サムネイル・token・🤖・マーク・段落…・hint）なので、行で残す列を決めて、見出しも同じ位置を残す
+    // 見出しと行は同じ並び（サムネイル・マーク・段落…・hint）なので、行で残す列を決めて、見出しも同じ位置を残す
     const keep = [...tr.cells].map(td => td.classList.contains('thumb') || td.classList.contains('cell'));
     [...table.tHead.rows[0].cells].forEach((th, i) => keep[i] || th.remove());
     [...tr.cells].forEach((td, i) => keep[i] || td.remove());
     tr.classList.remove('filtered', 'selected');  // 画像の画面の絞り込みと選択には左右されない
+    tr.querySelector('td.thumb .thumb-line').remove();
     tr.querySelector('td.thumb').insertAdjacentHTML('beforeend', '<div class="row-actions">' +
         '<button type="button" class="row-jump" title="画像の画面のその行へ">jump</button>' +
         '<button type="button" class="row-close" title="この行の表示を閉じる">閉じる</button></div>');

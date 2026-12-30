@@ -120,29 +120,56 @@ def head_button(page, mode):
 
 
 def select(page, *names):
-    """行を選ぶ（tokenの欄のクリック。2行目からはCtrlで足す）"""
+    """行を選ぶ（上の1行のトークン数のクリック。2行目からはCtrlで足す）"""
     for n, name in enumerate(names):
-        row(page, name).locator("td.meta").click(modifiers=["Control"] if n else [])
+        row(page, name).locator("td.thumb .tokens").click(modifiers=["Control"] if n else [])
 
 
-def test_draft_column_sits_between_token_and_marks_at_half_the_token_width(page, project, comfyui_mode):
-    # 列は token の半分の幅のまま。🤖・🔖・🔄・🎲 は横に並べず、上から縦に積む
+def test_draft_buttons_sit_right_of_the_tokens_above_the_thumbnail(page, project, comfyui_mode):
+    # tokenと🤖の列は無く、サムネイルの欄の上の1行に「トークン数/上限 | 🤖🔖🔄🎲」（ボタンは横に並べる）。空いた幅（tokenの56pxと
+    # 🤖の28px）は、girlからelseまでの畳んでいない列に等分する（1行がサムネイルより広い分は、サムネイルの欄が使う）
     open_project(page)
+    open_side(page)  # 右端の列を開く（畳んでいると、残りの幅も段落の列へ配るため）
     head = page.locator("#gridHead th")
-    expect(head.nth(1)).to_have_text("token")
-    expect(head.nth(2)).to_have_text("🤖")
-    expect(head.nth(3)).to_have_text("マーク")
+    expect(head.nth(0)).to_contain_text("サムネイル")
+    expect(head.nth(1)).to_have_text("マーク")
+    expect(page.locator("td.meta, td.draft, th.draft-head")).to_have_count(0)
     expect(robot(page, ASK)).to_have_text("🤖")
     expect(marker(page, ASK)).to_have_text("🔖")
     expect(rewriter(page, ASK)).to_have_text("🔄")
     expect(dice(page, ASK)).to_have_text("🎲")
+    line = row(page, ASK).locator("td.thumb .thumb-line")
+    expect(line.locator(".tokens")).to_have_text(re.compile(r"^\d+/507$"))
+    expect(line.locator(".thumb-sep")).to_have_text("|")
+    boxes = [line.locator(".tokens").bounding_box(), line.locator(".thumb-sep").bounding_box(),
+             *(button(page, ASK).bounding_box() for button in (robot, marker, rewriter, dice))]
+    for left, right in pairwise(boxes):  # 左からトークン数・|・🤖・🔖・🔄・🎲を1行に
+        assert right["x"] >= left["x"] + left["width"] - 0.5
+        assert abs(right["y"] + right["height"] / 2 - (left["y"] + left["height"] / 2)) <= 3
+    img = row(page, ASK).locator("td.thumb img").bounding_box()
+    assert max(b["y"] + b["height"] for b in boxes) <= img["y"] + 0.5  # サムネイルの上
     width = "el => el.getBoundingClientRect().width"
-    meta = row(page, ASK).locator("td.meta").evaluate(width)
-    assert abs(row(page, ASK).locator("td.draft").evaluate(width) - meta / 2) <= 1
-    boxes = [button(page, ASK).bounding_box() for button in (robot, marker, rewriter, dice)]
-    for upper, lower in pairwise(boxes):
-        assert lower["y"] >= upper["y"] + upper["height"] - 0.5  # 🤖 の下に 🔖、その下に 🔄、その下に 🎲
+    thumb = row(page, ASK).locator("td.thumb").evaluate(width)
+    girl, guy = (row(page, ASK).locator(f'td.cell[data-section="{s}"]').evaluate(width) for s in ("girl", "guy"))
+    assert abs(girl - guy) <= 1
+    assert abs((girl - 220) + (guy - 220) + (thumb - (img["width"] + 13)) - (56 + 28)) <= 2
     expect(dice(page, LAST)).to_be_enabled()  # ほかのキャプションのある行は31行
+
+
+def test_a_line_wider_than_the_thumbnail_takes_its_overflow_from_the_spare(page, project, comfyui_mode):
+    # pictureを畳んだまま開くと、サムネイルは既定の96pxで、上の1行（トークン数/上限 | 🤖🔖🔄🎲）の方が広い。サムネイルの欄は
+    # 1行の幅に広がり、空いた幅（56 + 28px）からその分を引いた残りを、girlからelseまでの畳んでいない列に等分する
+    open_project(page)
+    page.locator('#gridHead th[data-section="picture"] .fold-section').click()  # 畳んだ列はブラウザに覚える
+    open_project(page)
+    open_side(page)
+    width = "el => el.getBoundingClientRect().width"
+    img, line, thumb = (row(page, ASK).locator(s).evaluate(width) for s in ("td.thumb img", "td.thumb .thumb-line", "td.thumb"))
+    assert img == 96 and line > img + 20  # 1行の方が広い
+    assert abs(thumb - (line + 13)) <= 1  # サムネイルの欄は1行の幅（と左右の余白・枠線）
+    girl, guy = (row(page, ASK).locator(f'td.cell[data-section="{s}"]').evaluate(width) for s in ("girl", "guy"))
+    assert abs(girl - guy) <= 1
+    assert abs((girl - 220) + (guy - 220) + (thumb - (img + 13)) - (56 + 28)) <= 2
 
 
 def test_buttons_fill_up_with_public_samples_when_short(page, project, comfyui_mode):
@@ -158,6 +185,17 @@ def test_buttons_fill_up_with_public_samples_when_short(page, project, comfyui_m
     expect(marker(page, "r01.png")).to_have_attribute("title", re.compile("単語①と複数★の両方"))
     robot(page, "r01.png").click()
     expect(page.locator("#status")).to_contain_text("見本のうち 7 行は公開の例")
+
+
+def test_draft_buttons_are_redrawn_when_a_caption_above_changes(page, project, comfyui_mode):
+    # 上の行のキャプションが変わると、下の行の見本の数も変わるので、上の1行の🤖🔖🔄🎲を描き直す（titleの、公開の例で補う行の数）
+    open_project(page)
+    expect(robot(page, "r01.png")).to_have_attribute("title", re.compile("公開の例（映画の場面）を 7 行足す"))  # 上はr00の1行
+    action = row(page, "r00.png").locator('td.cell[data-section="action"]')
+    action.click()
+    action.locator('textarea[data-key=""]').fill("girl waves.")  # actionが2行以下の行は見本にしない
+    page.evaluate("document.activeElement.blur()")
+    expect(robot(page, "r01.png")).to_have_attribute("title", re.compile("公開の例（映画の場面）を 8 行足す"))
 
 
 def test_buttons_count_only_rows_with_enough_action(page, project, comfyui_mode):
@@ -203,7 +241,7 @@ def test_robot_fills_empty_keys_and_hint_by_qwen_shows_the_answer(page, project,
 def test_muse_uses_the_same_buttons_and_names_the_answer_hint_by_muse(page, project, muse_mode, muse):
     # --museでは、同じ🤖🔖🔄🎲がmuseに頼む。見出し・ボタン・知らせはmuseと書き、答えの列の名前はhint_by_muse
     open_project(page)
-    expect(page.locator("#gridHead th.draft-head")).to_have_attribute("title", re.compile("^museで、その行の空の欄を下書きする"))
+    expect(page.locator("#gridHead th.thumb-head")).to_have_attribute("title", re.compile("🤖🔖🔄🎲: museで、その行の空の欄を下書きする"))
     expect(robot(page, ASK)).to_have_attribute("title", re.compile("^museで、この行の"))
     robot(page, ASK).click()
     girl = row(page, ASK).locator('td.cell[data-section="girl"] .ln:not(.empty)')
@@ -236,7 +274,7 @@ def test_rewriter_overwrites_fields_that_have_input(page, project, comfyui_mode)
 def test_without_the_qwen_option_there_is_no_robot(page, project):
     open_project(page)
     expect(page.locator("#gridHead th", has_text="🤖")).to_have_count(0)
-    expect(page.locator("td.draft")).to_have_count(0)
+    expect(page.locator("#gridBody .draft-btn, #gridBody .thumb-sep")).to_have_count(0)  # 上の1行はトークン数だけ
     open_side(page)
     expect(page.locator("#gridHead .side-view")).to_have_count(0)  # 右端の列は preview の文字だけ（今と同じ）
     expect(page.locator("#gridHead th.hint-head .side-name")).to_have_text("preview")

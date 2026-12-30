@@ -1,4 +1,6 @@
 """列幅とマークの並び（Playwright）"""
+import re
+
 import pytest
 
 import app as pictag
@@ -61,20 +63,21 @@ def picture_widths(page):
     }""")
 
 
-def test_marks_are_four_columns_of_eight(page, imgs):
+def test_marks_are_four_columns_of_twelve(page, imgs):
     load_dir(page, imgs)
 
     def box(selector):
         return td(page, selector).bounding_box()
 
     a, star, one = box('.mark-btn[data-kind="one"][data-mark="0"]'), box('.mark-btn[data-kind="many"][data-mark="0"]'), box('.mark-auto[data-mark="0"]')
-    nine = box('.mark-auto[data-mark="8"]')
-    h, eight, sixteen = box('.mark-btn[data-kind="one"][data-mark="7"]'), box('.mark-auto[data-mark="7"]'), box('.mark-auto[data-mark="15"]')
-    # 左から A〜H、★〜♠、①〜⑧、⑨〜⑯
-    assert abs(a["y"] - star["y"]) < 0.5 and abs(a["y"] - one["y"]) < 0.5 and abs(a["y"] - nine["y"]) < 0.5
-    assert a["x"] < star["x"] < one["x"] < nine["x"]
-    assert a["y"] < box('.mark-btn[data-kind="one"][data-mark="1"]')["y"] < h["y"]
-    assert abs(h["y"] - eight["y"]) < 0.5 and abs(h["y"] - sixteen["y"]) < 0.5
+    thirteen = box('.mark-auto[data-mark="12"]')
+    last_one, last_many = box('.mark-btn[data-kind="one"][data-mark="11"]'), box('.mark-btn[data-kind="many"][data-mark="11"]')
+    twelve, last_auto = box('.mark-auto[data-mark="11"]'), box('.mark-auto[data-mark="23"]')
+    # 左からA〜L、★〜♤、①〜⑫、⑬〜㉔（12個ずつ縦に並べる）
+    assert abs(a["y"] - star["y"]) < 0.5 and abs(a["y"] - one["y"]) < 0.5 and abs(a["y"] - thirteen["y"]) < 0.5
+    assert a["x"] < star["x"] < one["x"] < thirteen["x"]
+    assert a["y"] < box('.mark-btn[data-kind="one"][data-mark="1"]')["y"] < last_one["y"]
+    assert all(abs(last_one["y"] - b["y"]) < 0.5 for b in (last_many, twelve, last_auto))
     assert width(td(page, "td.marks")) <= 116  # ボタン4つ分
 
 
@@ -101,19 +104,34 @@ def test_hint_takes_the_rest_of_the_width(page, imgs):
     picture, line = picture_widths(page)
     assert abs(picture - line * 0.66) <= 1.5
     assert abs(width(td(page, 'td.cell[data-section="action"]')) - (220 + line - picture)) <= 1.5  # picture が空けた幅は action へ
-    for section in ["girl", "guy"]:
-        assert round(width(td(page, f'td.cell[data-section="{section}"]'))) == 220, section  # ほかの段落は今までどおり
-    assert round(width(td(page, "td.meta"))) == 56  # token の欄は縮めない
+    for section in ["girl", "guy"]:  # ほかの段落は、tokenの欄（56px）をサムネイルの欄にまとめて空いた幅を、等分して受け取る
+        assert round(width(td(page, f'td.cell[data-section="{section}"]'))) == 220 + 28, section
+    assert abs(width(td(page, "td.thumb")) - (width(td(page, "td.thumb img")) + 13)) <= 0.5  # 上の1行はサムネイルの幅に収まる
     assert width(td(page, "td.hint")) > 400  # 残りは hint（最小は 220）
 
 
-def test_token_column_shows_the_count_over_the_limit_without_the_file_name(page, imgs):
+def test_tokens_sit_in_one_line_above_the_thumbnail(page, imgs):
+    # tokenの列は無く、サムネイルの欄の上の1行に「トークン数/上限」（ファイル名は出さない。サムネイルに載せると見える）
     load_dir(page, imgs)
-    expect(page.locator("#gridHead th").nth(1)).to_have_text("token")
-    tokens = td(page, "td.meta .tokens")
-    assert tokens.inner_text() == "0\n/ 507"  # 2行で、数字は右揃え
-    expect(td(page, "td.meta")).not_to_contain_text("a.png")
-    expect(td(page, "td.thumb img")).to_have_attribute("title", "a.png")  # ファイル名はサムネイルに載せると見える
+    expect(page.locator("#gridHead th").nth(1)).to_have_text("マーク")
+    line, img = td(page, "td.thumb .thumb-line"), td(page, "td.thumb img")
+    expect(line.locator(".tokens")).to_have_text("0/507")
+    expect(line).not_to_contain_text("a.png")
+    expect(img).to_have_attribute("title", "a.png")
+    box = line.bounding_box()
+    assert box["y"] + box["height"] <= img.bounding_box()["y"] + 0.5 and box["height"] < 24  # サムネイルの上に1行
+
+
+def test_clicking_the_thumbnail_cell_outside_the_image_selects_the_row(page, imgs):
+    # 行を選ぶのは、サムネイルの欄の画像とボタンの外（上の1行のトークン数や、サムネイルの下の空き）
+    load_dir(page, imgs)
+    td(page, "td.thumb .tokens").click()
+    expect(page.locator("#gridBody tr.selected")).to_have_count(1)
+    expect(page.locator('#gridBody tr[data-name="a.png"]')).to_have_class(re.compile(r"\bselected\b"))
+    box = td(page, "td.thumb", "b.png").bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] - 4)  # サムネイルの下の空き
+    expect(page.locator('#gridBody tr[data-name="b.png"]')).to_have_class(re.compile(r"\bselected\b"))
+    expect(page.locator("#gridBody tr.selected")).to_have_count(1)
 
 
 def test_thumbnail_is_a_square_as_tall_as_the_picture_cell(page, imgs):
@@ -148,7 +166,7 @@ def test_without_hint_the_preview_takes_the_rest_of_the_width(page, imgs):
     picture, line = picture_widths(page)
     assert abs(width(td(page, 'td.cell[data-section="action"]')) - (220 + line - picture)) <= 1.5  # hint があるときと同じ
     for section in ["girl", "guy"]:
-        assert round(width(td(page, f'td.cell[data-section="{section}"]'))) == 220, section
+        assert round(width(td(page, f'td.cell[data-section="{section}"]'))) == 220 + 28, section
     assert width(td(page, "td.hint")) > 400  # 残りは preview
     assert abs(picture - line * 0.66) <= 1.5  # picture は広げない
 
@@ -172,17 +190,16 @@ def test_side_column_starts_folded_as_narrow_as_hint_and_gives_the_rest_to_colum
     assert width(head) <= width(head.locator(".fold-side")) + 20  # 「hint ▶」と左右の余白（と等分の端数）だけ
     assert page.evaluate(FILLED)
     girl, guy = (width(td(page, f'td.cell[data-section="{s}"]')) for s in ["girl", "guy"])
-    give = girl - 220
+    give = girl - 220 - 28  # tokenの欄をまとめて空いた幅（56pxをgirlとguyで等分）の上に
     assert give > 100 and abs(guy - girl) <= 1  # girl と guy に同じだけ
     picture, line = picture_widths(page)
     assert abs(picture - give - line * 0.66) <= 1.5  # picture にも同じだけ
     assert abs(width(td(page, 'td.cell[data-section="action"]')) - (220 + line - (picture - give))) <= 1.5  # action には渡さない
-    assert round(width(td(page, "td.meta"))) == 56
 
     page.locator('#gridHead th[data-section="guy"] .fold-section').click()  # 畳んだ列には渡さず、picture と girl で分ける
     expect(page.locator('#gridHead th[data-section="guy"]')).to_have_class("folded")
     assert page.evaluate(FILLED)
-    assert width(td(page, 'td.cell[data-section="girl"]')) - 220 > give + (220 - 28) / 2 - 1.5
+    assert width(td(page, 'td.cell[data-section="girl"]')) - 220 - 56 > give + (220 - 28) / 2 - 1.5  # まとめて空いた幅はgirlだけに
 
 
 def test_folded_side_column_shares_the_rest_again_when_the_width_changes(page, imgs):

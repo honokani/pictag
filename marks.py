@@ -1,23 +1,24 @@
 """マーキング（作業用の印。キャプションには書き出さない）
 
-- 排他の列（mark）: 0〜7 のどれか1つ、または空
-- 複数可の列（marks）: 0〜7 の組み合わせ
+- 排他の列（mark）: 0〜11のどれか1つ、または空
+- 複数可の列（marks）: 0〜11の組み合わせ
 - 中では番号で持ち、画面に見せる記号はこの表で決める（記号を差し替えても、保存したデータは変わらない）
-- 表の中の形（文字）: 排他は '' か '0'〜'7'、複数は番号を小さい順にカンマでつないだもの（'0,3,6'）。保存データは数と数の組
-- 単語のマーク（0〜15。中の名前は auto）: 行には持たない。プロジェクトごとの設定（番号ごとに、A, B を除いた段落の名前・キー・語句）で、
+- 表の中の形（文字）: 排他は '' か '0'〜'11'、複数は番号を小さい順にカンマでつないだもの（'0,3,6'）。保存データは数と数の組
+- 単語のマーク（0〜23。中の名前はauto）: 行には持たない。プロジェクトごとの設定（番号ごとに、A, B を除いた段落の名前・キー・語句）で、
   その語句に合う語句のある行に付く（画面とサーバーが入力から決める。合わせ方は matches_pattern）。キーなし（空）は文に合わせる。
-  設定は table.json の auto_marks に書く
+  段落をany（ANY）にすると、どの段落・どのキー（文も）の語句にも合わせる（キーは空で持つ）。設定はtable.jsonのauto_marksに書く
 """
 import re
 
 from caption_format import parse_line
 from subjects import base_name
 
-COUNT = 8  # 排他・複数のマークの数（番号は 0〜7）
-AUTO_COUNT = 16  # 単語のマークの数（番号は 0〜15）
-ONE = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']  # 排他のマークの記号（番号の順）
-MANY = ['★', '●', '▲', '■', '◆', '♥', '♣', '♠']  # 複数のマークの記号（番号の順）
-AUTO = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩', '⑪', '⑫', '⑬', '⑭', '⑮', '⑯']  # 単語のマークの記号（番号の順）
+COUNT = 12  # 排他・複数のマークの数（番号は0〜11）
+AUTO_COUNT = 24  # 単語のマークの数（番号は0〜23）
+ONE = list('ABCDEFGHIJKL')  # 排他のマークの記号（番号の順）
+MANY = ['★', '●', '▲', '■', '◆', '♥', '♣', '♠', '◇', '♡', '♧', '♤']  # 複数のマークの記号（番号の順。9個目からは◆♥♣♠の白抜き）
+AUTO = list('①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳㉑㉒㉓㉔')  # 単語のマークの記号（番号の順。⑳の次は㉑〜㉔）
+ANY = 'any'  # 単語のマークの段落の「どの段落でも」（段落の名前には使えない。words.pyのRESERVED_SECTIONS）
 AUTO_FIELDS = ('section', 'key', 'phrase')
 COLUMNS = ['mark', 'marks']
 # 0.4.4 までの保存データは記号で持っていた。読むときにこの表で番号へ直す（今の記号の表を変えても読めるように、別に固定）
@@ -104,7 +105,7 @@ def moved_mark_key(auto_marks, belongs, src, dst, moves):
 
 
 def auto_marks_from_file(value):
-    """保存データの単語のマークの設定（16 個。無い・足りない番号は設定なし。8 個だったときのものも読める）"""
+    """保存データの単語のマークの設定（24個。無い・足りない番号は設定なし。8個・16個だったときのものも読める）"""
     items = value if isinstance(value, list) else []
     return [auto_mark_of(items[i]) if i < len(items) else None for i in range(AUTO_COUNT)]
 
@@ -120,14 +121,16 @@ def matches_pattern(pattern, phrase):
     return re.fullmatch('.*'.join(map(re.escape, p.split('*'))), t) is not None
 
 
-def auto_marks_of(texts, auto_marks):
-    """行の入力 {段落: 入力} に付く単語のマーク（番号を小さい順に）: 設定した語句が、A, B を除いた名前が同じ段落の、
-    そのキーの行（キーなしは文の行）の語句に合う。画面の autoMarksOf と同じ
+def mark_hits(mark, section, key, phrase):
+    """単語のマークの設定markが、段落sectionのキーkey（キーなしは文の行）の語句phraseに当たるか: A, Bを除いた名前が同じ
+    段落の、そのキーの語句に合う。anyは、どの段落・どのキーの語句でも合えば当たる。画面のmarkHitsと同じ
     """
-    def hit(m):
-        return any(matches_pattern(m['phrase'], p)
-                   for s, text in texts.items() if base_name(s) == m['section']
-                   for key, phrases in map(parse_line, text.splitlines()) if key == m['key']
-                   for p in phrases)
+    # 安い比べ方を先に（キー → 段落の名前 → 語句。行の全部の語句と比べるので、合わない語句を早く外す）
+    return ((mark['section'] == ANY or (key == mark['key'] and base_name(section) == mark['section']))
+            and matches_pattern(mark['phrase'], phrase))
 
-    return [i for i, m in enumerate(auto_marks) if m and hit(m)]
+
+def auto_marks_of(texts, auto_marks):
+    """行の入力{段落: 入力}に付く単語のマーク（番号を小さい順に）: 当たる語句（mark_hits）がその行にあれば付く。画面のautoMarksOfと同じ"""
+    phrases = [(s, key, p) for s, text in texts.items() for key, ps in map(parse_line, text.splitlines()) for p in ps]
+    return [i for i, m in enumerate(auto_marks) if m and any(mark_hits(m, s, key, p) for s, key, p in phrases)]

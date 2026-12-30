@@ -1,6 +1,6 @@
-"""マーキング（排他の列 A〜H、複数可の列 ★●▲■◆♥♣♠）。作業用の印で、キャプションには書き出さない
+"""マーキング（排他の列A〜L、複数可の列★●▲■◆♥♣♠◇♡♧♤）。作業用の印で、キャプションには書き出さない
 
-中では番号（0〜7）で持ち、見せる記号は marks.py の表で決める（記号を差し替えても、保存したデータは変わらない）
+中では番号（0〜11）で持ち、見せる記号はmarks.pyの表で決める（記号を差し替えても、保存したデータは変わらない）
 """
 import json
 
@@ -9,9 +9,9 @@ import pytest
 from helpers import caption_of, make_images
 from marks import auto_marks_of, matches_pattern
 
-ONE = list("ABCDEFGH")
-MANY = ["★", "●", "▲", "■", "◆", "♥", "♣", "♠"]
-AUTO = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩", "⑪", "⑫", "⑬", "⑭", "⑮", "⑯"]  # 単語は 16 個
+ONE = list("ABCDEFGHIJKL")
+MANY = ["★", "●", "▲", "■", "◆", "♥", "♣", "♠", "◇", "♡", "♧", "♤"]
+AUTO = list("①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳㉑㉒㉓㉔")  # 単語は24個（⑳の次は㉑〜㉔）
 SMILE = {"section": "girl", "key": "looks", "phrase": "smile"}
 
 
@@ -36,24 +36,24 @@ def test_set_and_clear_exclusive_mark(api, tool, imgs):
     api.load(imgs)
     res = set_mark(api, [0, 1], 0)
     assert res["success"] and [r["mark"] for r in res["rows"]] == [0, 0]
-    set_mark(api, [1], 7)
-    assert marks(tool, "mark") == {"a.png": "0", "b.png": "7", "c.png": ""}
+    set_mark(api, [1], 11)  # 12個目（L）
+    assert marks(tool, "mark") == {"a.png": "0", "b.png": "11", "c.png": ""}
     set_mark(api, [0], None)
-    assert marks(tool, "mark") == {"a.png": "", "b.png": "7", "c.png": ""}
+    assert marks(tool, "mark") == {"a.png": "", "b.png": "11", "c.png": ""}
 
 
 def test_multi_marks_toggle_and_keep_number_order(api, tool, imgs):
     api.load(imgs)
     set_marks(api, [0, 1], 2)
-    set_marks(api, [0], 7)
+    set_marks(api, [0], 11)  # 12個目（♤）。番号は数の順（文字の順なら11が2より先）
     res = set_marks(api, [0], 0)
-    assert res["rows"][0]["marks"] == [0, 2, 7]
+    assert res["rows"][0]["marks"] == [0, 2, 11]
     set_marks(api, [0, 1], 2, on=False)
-    assert marks(tool, "marks") == {"a.png": "0,7", "b.png": "", "c.png": ""}
+    assert marks(tool, "marks") == {"a.png": "0,11", "b.png": "", "c.png": ""}
 
 
 @pytest.mark.parametrize("url, payload", [
-    ("/set_mark", {"rows": [0], "mark": 8}),  # 0〜7 の外
+    ("/set_mark", {"rows": [0], "mark": 12}),  # 0〜11の外
     ("/set_mark", {"rows": [0], "mark": "A"}),  # 記号ではなく番号で
     ("/set_mark", {"rows": [0], "mark": True}),  # 真偽は番号ではない
     ("/set_mark", {"rows": [99], "mark": 0}),
@@ -70,16 +70,16 @@ def test_bad_mark_requests_are_rejected(api, tool, imgs, url, payload):
 
 def test_marks_survive_save_and_reload_as_numbers(api, tool, imgs, base_dir):
     api.load(imgs)
-    set_mark(api, [0], 1)
-    set_marks(api, [0], 6)
+    set_mark(api, [0], 9)  # 足した番号（J）も
+    set_marks(api, [0], 10)
     set_marks(api, [0], 3)
     api.save()
     table = json.loads((base_dir / "data_out" / "proj" / "table.json").read_text(encoding="utf-8"))
-    assert table["rows"][0]["mark"] == 1 and table["rows"][0]["marks"] == [3, 6]
+    assert table["rows"][0]["mark"] == 9 and table["rows"][0]["marks"] == [3, 10]
     assert "mark" not in table["rows"][1] and "marks" not in table["rows"][1]  # 無い行は書かない
 
     api.open_project("proj")
-    assert marks(tool, "mark")["a.png"] == "1" and marks(tool, "marks")["a.png"] == "3,6"
+    assert marks(tool, "mark")["a.png"] == "9" and marks(tool, "marks")["a.png"] == "3,10"
 
 
 def test_old_tables_with_symbols_are_read_as_numbers(api, tool, imgs, base_dir):
@@ -134,7 +134,7 @@ def test_mark_column_names_are_reserved(api, tool, imgs, name):
     assert api.add_section(name)["success"] is False
 
 
-# ---- 単語のマーク（①〜⑯。語句を設定すると、その語句のある行に付く。行には持たない） ----
+# ---- 単語のマーク（①〜㉔。語句を設定すると、その語句のある行に付く。行には持たない） ----
 
 def set_auto(api, index, mark):
     return api.post("/set_auto_mark", {"index": index, "mark": mark})
@@ -143,16 +143,16 @@ def set_auto(api, index, mark):
 def test_auto_marks_are_set_per_project_and_saved_in_the_table(api, imgs, base_dir):
     # 設定は「A, B を除いた段落の名前・キー・語句」。プロジェクトごとに table.json へ保存する
     api.load(imgs)
-    assert api.table()["auto_marks"] == [None] * 16
+    assert api.table()["auto_marks"] == [None] * 24
     res = set_auto(api, 2, {"section": " girl ", "key": "looks", "phrase": " smile "})
-    assert res["success"] and res["auto_marks"] == [None, None, SMILE] + [None] * 13
+    assert res["success"] and res["auto_marks"] == [None, None, SMILE] + [None] * 21
     api.save()
     path = base_dir / "data_out" / "proj" / "table.json"
     assert json.loads(path.read_text(encoding="utf-8"))["auto_marks"][2] == SMILE
 
     api.open_project("proj")
     assert api.table()["auto_marks"][2] == SMILE
-    assert set_auto(api, 2, None)["auto_marks"] == [None] * 16  # 外す
+    assert set_auto(api, 2, None)["auto_marks"] == [None] * 24  # 外す
 
 
 def test_tables_without_auto_marks_have_none_set(api, imgs, base_dir):
@@ -163,25 +163,26 @@ def test_tables_without_auto_marks_have_none_set(api, imgs, base_dir):
     del table["auto_marks"]  # 0.4.4 までの table.json には無い
     path.write_text(json.dumps(table, ensure_ascii=False), encoding="utf-8")
     api.open_project("proj")
-    assert api.table()["auto_marks"] == [None] * 16
+    assert api.table()["auto_marks"] == [None] * 24
 
 
-def test_word_marks_go_up_to_sixteen_and_tables_with_eight_are_read(api, imgs, base_dir):
-    # 単語のマークは ①〜⑯ の 16 個（排他・複数は 8 個のまま）。8 個だったときの table.json も読める（足りない番号は設定なし）
+def test_word_marks_go_up_to_twenty_four_and_older_tables_are_read(api, imgs, base_dir):
+    # 単語のマークは①〜㉔の24個（排他・複数は12個）。8個・16個だったときのtable.jsonも読める（足りない番号は設定なし）
     api.load(imgs)
-    assert set_auto(api, 15, SMILE)["auto_marks"][15] == SMILE
+    assert set_auto(api, 23, SMILE)["auto_marks"][23] == SMILE
     api.save()
     path = base_dir / "data_out" / "proj" / "table.json"
-    table = json.loads(path.read_text(encoding="utf-8"))
-    table["auto_marks"] = [SMILE] + [None] * 7  # 0.5.5 までは 8 個
-    path.write_text(json.dumps(table, ensure_ascii=False), encoding="utf-8")
-    api.open_project("proj")
-    assert api.table()["auto_marks"] == [SMILE] + [None] * 15
-    assert set_mark(api, [0], 8)["success"] is False  # 排他は 0〜7 のまま
+    for count in (8, 16):  # 0.5.5までは8個、0.6.16までは16個
+        table = json.loads(path.read_text(encoding="utf-8"))
+        table["auto_marks"] = [SMILE] + [None] * (count - 1)
+        path.write_text(json.dumps(table, ensure_ascii=False), encoding="utf-8")
+        api.open_project("proj")
+        assert api.table()["auto_marks"] == [SMILE] + [None] * 23, count
+    assert set_mark(api, [0], 12)["success"] is False  # 排他は0〜11
 
 
 @pytest.mark.parametrize("payload", [
-    {"index": 16, "mark": SMILE},  # 0〜15 の外
+    {"index": 24, "mark": SMILE},  # 0〜23の外
     {"index": True, "mark": SMILE},  # 真偽は番号ではない
     {"index": 0, "mark": {**SMILE, "key": "a,b"}},  # キーにカンマは使えない（キーなしは空）
     {"index": 0, "mark": {**SMILE, "phrase": " "}},
@@ -192,7 +193,7 @@ def test_bad_auto_mark_requests_are_rejected(api, imgs, payload):
     api.load(imgs)
     res = api.post("/set_auto_mark", payload)
     assert res["success"] is False and res["message"]
-    assert api.table()["auto_marks"] == [None] * 16
+    assert api.table()["auto_marks"] == [None] * 24
 
 
 @pytest.mark.parametrize("pattern, phrase, expected", [
@@ -228,7 +229,33 @@ def test_word_marks_can_be_set_for_sections_without_keys(api, imgs):
     assert res["auto_marks"][0] == {"section": "action", "key": "", "phrase": "*spread arms*"}
 
 
-# ---- 行の ①〜⑯ を押す（その番号の語句を行に入れる） ----
+ANY_SMILE = {"section": "any", "key": "", "phrase": "smile"}
+
+
+def test_any_word_mark_hits_a_phrase_in_any_section_and_key():
+    # 段落をanyにすると、その行のどの段落・どのキー（キーなしの文も）でも、合う語句があれば付く
+    marks = [ANY_SMILE, {"section": "any", "key": "", "phrase": "*spread arms*"},
+             {"section": "any", "key": "", "phrase": "classroom"}, {"section": "any", "key": "", "phrase": "frown"}]
+    texts = {"picture": "place: classroom", "action": "girl spread arms wide.", "guy A": "looks: sitting, smile"}
+    assert auto_marks_of(texts, marks) == [0, 1, 2]
+
+
+def test_any_word_mark_is_set_without_a_key(api, imgs):
+    # anyはキーを選ばない（どのキーも見る）ので、キーは空で持つ。anyという段落が無くても決められる
+    api.load(imgs)
+    res = set_auto(api, 0, {**ANY_SMILE, "key": "looks"})
+    assert res["success"], res
+    assert res["auto_marks"][0] == ANY_SMILE
+
+
+def test_any_is_not_a_section_name(api, imgs):
+    # anyは単語のマークの「どの段落でも」に使う名前なので、段落の名前にできない（足すのも、改名も）
+    api.load(imgs)
+    assert api.add_section("any")["success"] is False
+    assert api.post("/rename_section", {"old": "guy", "new": "any"})["success"] is False
+
+
+# ---- 行の①〜㉔を押す（その番号の語句を行に入れる） ----
 
 SPREAD = {"section": "action", "key": "", "phrase": "*spread arms*"}
 
@@ -312,3 +339,12 @@ def test_a_word_mark_without_a_phrase_to_put_is_rejected(api, imgs, index, mark,
         set_auto(api, index, mark)
     res = put_word(api, [api.row_index("a.png")], index)
     assert res["success"] is False and message in res["message"]
+
+
+def test_an_any_word_mark_is_not_put_in_rows(api, imgs):
+    # anyは入れる段落が決まらないので、行の印を押しても語句を入れない（知らせるだけ）
+    api.load(imgs)
+    set_auto(api, 0, ANY_SMILE)
+    res = put_word(api, [api.row_index("a.png")], 0)
+    assert res["success"] is False and "入れる段落が決まらない" in res["message"]
+    assert next(r for r in api.rows() if r["サムネイル"] == "a.png")["texts"]["girl"] == ""

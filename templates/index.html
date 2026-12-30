@@ -88,7 +88,7 @@
 
     <section id="markTools" class="bar tools" hidden>
         <!-- 絞り込み: 押すとその印の行だけ（押した印のどれかがある行）、もう一度押すと外す。段ごとに2段で、記号の真下の ☓ はその印の無い行、
-             段の左端の ☓ はその段の印の無い行（☓ は全部に掛ける）。単語の ①〜⑯ は右クリックで語句を選ぶ。ボタンは表を読んだときに入れる -->
+             段の左端の ☓ はその段の印の無い行（☓ は全部に掛ける）。単語の①〜㉔は右クリックで語句を選ぶ。ボタンは表を読んだときに入れる -->
         <span id="markFilters" class="group mark-filters">
             <span class="filter-group" data-kind="one" data-label="排他"></span>
             <span class="filter-group" data-kind="many" data-label="複数"></span>
@@ -97,7 +97,7 @@
         <button id="selectVisibleButton" type="button" title="見えている行をすべて選ぶ（Ctrl+A）">表示中を選択</button>
         <!-- 行を選んでいる間だけ出す -->
         <button type="button" id="deselectButton" class="hold" title="1秒長押しで、選択を解除" hidden>選択解除</button>
-        <!-- マークのクリア（右端）。名前（A〜H など）は表を読んだときに marks.py の記号の表から入れる -->
+        <!-- マークのクリア（右端）。名前（A〜Lなど）は表を読んだときにmarks.pyの記号の表から入れる -->
         <span id="markTools-clear" class="group clear-marks">
             <button type="button" class="hold" data-column="mark" title="1秒長押しで、全行の排他のマークを消す">排他をクリア</button>
             <button type="button" class="hold" data-column="marks" title="1秒長押しで、全行の複数のマークを消す">複数をクリア</button>
@@ -200,7 +200,7 @@
 
     <ul id="suggestions" class="suggestions" role="listbox" hidden></ul>
 
-    <!-- 単語のマークの設定（帯の ①〜⑯ を右クリックで、その下に開く） -->
+    <!-- 単語のマークの設定（帯の①〜㉔を右クリックで、その下に開く） -->
     <form id="autoMarkForm" class="group auto-mark-form" hidden>
         <span id="autoMarkLabel"></span>
         <select id="autoMarkSection" aria-label="単語のマークの段落"></select>

@@ -142,7 +142,7 @@ def test_load_shows_rows_sections_and_template_keys(page, imgs):
     load_dir(page, imgs)
     assert section_names(page) == ["picture", "action", "girl", "guy"]
     expect(page.locator("#gridBody tr")).to_have_count(3)
-    expect(tokens_of(page, "a.png")).to_have_text("0 / 507")
+    expect(tokens_of(page, "a.png")).to_have_text("0/507")
     expect(page.locator('#projectSelect option[value="proj"]')).to_be_attached()
 
     # 確定タグのキーは空の欄にも薄く出る（action は確定タグなし）
@@ -173,7 +173,7 @@ def test_editor_puts_each_template_key_in_its_own_field_under_its_name(page, img
     text = "looks: standing\nbody: long hair\ngirl is smiling"
     expect(filled(page, "a.png")).to_have_text(text.split("\n"))
     expect(cell(page, "a.png").locator(".ln.empty")).to_have_text(["head:", "clothes:"])
-    expect(tokens_of(page, "a.png")).to_have_text(f"{count(caption_of(text))} / 507")
+    expect(tokens_of(page, "a.png")).to_have_text(f"{count(caption_of(text))}/507")
     # 値の無いキーは保存しない
     assert tool.df.set_index("サムネイル").loc["a.png", "girl"] == text
 
@@ -352,7 +352,7 @@ def test_edit_updates_tokens_and_preview_then_saves(page, imgs, tool):
 
     caption = caption_of(text)
     assert caption == "picture:\n  - characters: 1 girl\n\ngirl:\n  - looks: standing\n  - body: long black hair"
-    expect(tokens_of(page, "a.png")).to_have_text(f"{count(caption)} / 507")
+    expect(tokens_of(page, "a.png")).to_have_text(f"{count(caption)}/507")
     expect(tokens_of(page, "a.png")).to_have_attribute("title", caption)
     expect(page.locator("#saveButton")).to_have_text("保存 *")
 
@@ -624,7 +624,7 @@ def test_phrase_suggestions_are_split_by_kind(page, imgs):
     editor.fill("")
     editor.evaluate("el => el.blur()")
 
-    row(page, "a.png").locator("td.meta").click()  # 一括入力も同じ
+    row(page, "a.png").locator("td.thumb .tokens").click()  # 一括入力も同じ
     page.select_option("#bulkSection", "guy")
     page.select_option("#bulkKey", "looks")
     page.locator("#bulkText").press_sequentially("s")
@@ -672,7 +672,7 @@ def test_bulk_keyless_text_suggests_sentences_by_the_whole_line(page, imgs):
     load_dir(page, imgs)
     write(page, "a.png", "girl is talking.", section="action")
     wait_for_phrase(page, "girl is talking.")
-    row(page, "b.png").locator("td.meta").click()
+    row(page, "b.png").locator("td.thumb .tokens").click()
     page.select_option("#bulkSection", "action")
     bulk = page.locator("#bulkText")
     bulk.press_sequentially("girl it")
@@ -773,7 +773,7 @@ def test_bulk_keyless_text_suggests_sentences_of_action_like_the_cell(page, imgs
     # 一括入力も同じ: 行頭は文が上、ほかの文がカンマで続く文は「.」を外して出し、選ぶと続きを出す
     load_dir(page, imgs)
     write_bicycle(page)
-    row(page, "b.png").locator("td.meta").click()
+    row(page, "b.png").locator("td.thumb .tokens").click()
     page.select_option("#bulkSection", "action")
     bulk = page.locator("#bulkText")
     bulk.press_sequentially("by")
@@ -828,7 +828,7 @@ def test_bulk_enter_does_not_add(page, imgs):
     load_dir(page, imgs)
     write(page, "a.png", "she is standing.", section="action")
     wait_for_phrase(page, "she is standing.")
-    row(page, "b.png").locator("td.meta").click()
+    row(page, "b.png").locator("td.thumb .tokens").click()
     page.select_option("#bulkSection", "action")
     page.evaluate("() => { window.bulkSubmits = 0; "
                   "document.getElementById('bulkForm').addEventListener('submit', () => window.bulkSubmits++); }")
@@ -946,7 +946,7 @@ def test_bulk_key_text_shows_phrases_after_two_spaces(page, imgs):
     load_dir(page, imgs)
     write(page, "b.png", "looks: short hair")
     wait_for_phrase(page, "short hair")
-    row(page, "a.png").locator("td.meta").click()
+    row(page, "a.png").locator("td.thumb .tokens").click()
     page.select_option("#bulkSection", "girl")
     page.select_option("#bulkKey", "looks")
     bulk = page.locator("#bulkText")
@@ -985,7 +985,7 @@ def test_two_spaces_in_a_key_line_become_a_comma_when_leaving(page, imgs):
 
 def test_bulk_key_text_turns_two_spaces_into_a_comma(page, imgs):
     load_dir(page, imgs)
-    row(page, "a.png").locator("td.meta").click()
+    row(page, "a.png").locator("td.thumb .tokens").click()
     page.select_option("#bulkSection", "girl")
     page.select_option("#bulkKey", "looks")
     page.fill("#bulkText", "smile  big eyes")
@@ -996,7 +996,7 @@ def test_bulk_key_text_turns_two_spaces_into_a_comma(page, imgs):
 def test_bulk_keyless_text_shows_words_after_two_spaces(page, imgs):
     load_dir(page, imgs)
     write_spread(page)
-    row(page, "b.png").locator("td.meta").click()
+    row(page, "b.png").locator("td.thumb .tokens").click()
     page.select_option("#bulkSection", "action")
     bulk = page.locator("#bulkText")
     bulk.press_sequentially("girl  ")
@@ -1166,7 +1166,7 @@ def test_bulk_text_shows_space_marks_and_clears_them(page, imgs):
     load_dir(page, imgs)
     write(page, "b.png", "body: long hair")
     wait_for_phrase(page, "long hair")
-    row(page, "a.png").locator("td.meta").click()
+    row(page, "a.png").locator("td.thumb .tokens").click()
     page.select_option("#bulkSection", "girl")
     page.select_option("#bulkKey", "body")
     page.locator("#bulkText").press_sequentially("long hair")
@@ -1188,8 +1188,8 @@ def test_freeze_puts_words_into_shared_dictionary(page, imgs, tool):
 
 def test_bulk_add_and_remove_on_selected_rows(page, imgs):
     load_dir(page, imgs)
-    row(page, "a.png").locator("td.meta").click()
-    row(page, "c.png").locator("td.meta").click(modifiers=["Shift"])
+    row(page, "a.png").locator("td.thumb .tokens").click()
+    row(page, "c.png").locator("td.thumb .tokens").click(modifiers=["Shift"])
     expect(page.locator("#selectionInfo")).to_have_text("選択 3 行")
 
     page.select_option("#bulkSection", "girl")
@@ -1200,7 +1200,7 @@ def test_bulk_add_and_remove_on_selected_rows(page, imgs):
     for name in ["a.png", "b.png", "c.png"]:
         expect(filled(page, name)).to_have_text(["looks: standing"])
 
-    row(page, "b.png").locator("td.meta").click(modifiers=["Control"])
+    row(page, "b.png").locator("td.thumb .tokens").click(modifiers=["Control"])
     expect(page.locator("#selectionInfo")).to_have_text("選択 2 行")
     page.fill("#bulkText", "standing")
     page.click('#bulkForm button[value="remove"]')
@@ -1211,7 +1211,7 @@ def test_bulk_add_and_remove_on_selected_rows(page, imgs):
 
 def test_bulk_section_choice_survives_save(page, imgs):
     load_dir(page, imgs)
-    row(page, "a.png").locator("td.meta").click()
+    row(page, "a.png").locator("td.thumb .tokens").click()
     page.select_option("#bulkSection", "girl")
     page.click("#saveButton")
     expect(page.locator("#status")).to_have_text("保存しました")
@@ -1392,8 +1392,8 @@ def test_delete_images_at_the_left_end_of_the_second_row_sends_the_selected_imag
     button = page.locator("#deleteImagesButton")
     expect(button).to_have_text("画像削除")
     expect(button).to_be_disabled()
-    row(page, "a.png").locator("td.meta").click()
-    row(page, "c.png").locator("td.meta").click(modifiers=["Control"])
+    row(page, "a.png").locator("td.thumb .tokens").click()
+    row(page, "c.png").locator("td.thumb .tokens").click(modifiers=["Control"])
     expect(button).to_be_enabled()
     button.click()
     expect(page.locator("#status")).to_have_text("1秒長押しすると、選んだ行の画像をごみ箱へ移します（行は削除済みになり、入力は残ります）")
@@ -1429,7 +1429,7 @@ def test_tokens_over_the_limit_are_marked(page, imgs, monkeypatch):
     monkeypatch.setattr(pictag, "TOKEN_LIMIT", 5)
     load_dir(page, imgs)
     write(page, "a.png", "looks: standing")
-    expect(tokens_of(page, "a.png")).to_have_text(f"{count(caption_of('looks: standing'))} / 5")
+    expect(tokens_of(page, "a.png")).to_have_text(f"{count(caption_of('looks: standing'))}/5")
     expect(tokens_of(page, "a.png")).to_have_class("tokens over")
 
 
@@ -1623,8 +1623,8 @@ def test_emoji_buttons_are_as_wide_as_the_clear_button(page, imgs):
 
 def test_view_button_applies_to_selected_rows(page, imgs):
     load_dir(page, imgs)
-    row(page, "a.png").locator("td.meta").click()
-    row(page, "b.png").locator("td.meta").click(modifiers=["Shift"])
+    row(page, "a.png").locator("td.thumb .tokens").click()
+    row(page, "b.png").locator("td.thumb .tokens").click(modifiers=["Shift"])
     choice(page, "a.png", "close-up").click()  # 語句で指すので、表示が絵文字でもそのまま
     for name in ["a.png", "b.png"]:
         expect(picture_view(page, name)).to_have_text("view: close-up")
@@ -1873,13 +1873,13 @@ def test_editing_selects_the_row(page, imgs):
 def test_bulk_form_shows_only_while_selected(page, imgs):
     load_dir(page, imgs)
     expect(page.locator("#bulkForm")).to_be_hidden()
-    row(page, "a.png").locator("td.meta").click()
+    row(page, "a.png").locator("td.thumb .tokens").click()
     expect(page.locator("#bulkForm")).to_be_visible()
 
 
 def test_bulk_keys_follow_the_section(page, imgs):
     load_dir(page, imgs)
-    row(page, "a.png").locator("td.meta").click()
+    row(page, "a.png").locator("td.thumb .tokens").click()
     expect(page.locator("#bulkKey")).to_have_value("place")  # 最初は先頭のキー
     page.select_option("#bulkSection", "picture")
     assert option_values(page, "#bulkKey") == ["place", "vibes", "view", "extra", ""]
@@ -1895,7 +1895,7 @@ def test_bulk_phrase_suggestions_follow_the_key(page, imgs):
     load_dir(page, imgs)
     write(page, "b.png", "body: long hair")
     wait_for_phrase(page, "long hair")
-    row(page, "a.png").locator("td.meta").click()
+    row(page, "a.png").locator("td.thumb .tokens").click()
     page.select_option("#bulkSection", "girl")
     page.select_option("#bulkKey", "body")
     page.locator("#bulkText").press_sequentially("lh")
@@ -1908,8 +1908,8 @@ def test_bulk_phrase_suggestions_follow_the_key(page, imgs):
 
 def test_deselect_needs_a_long_press(page, imgs):
     load_dir(page, imgs)
-    row(page, "a.png").locator("td.meta").click()
-    row(page, "c.png").locator("td.meta").click(modifiers=["Shift"])
+    row(page, "a.png").locator("td.thumb .tokens").click()
+    row(page, "c.png").locator("td.thumb .tokens").click(modifiers=["Shift"])
     page.click("#deselectButton")
     expect(page.locator("#status")).to_have_text("1秒長押しすると、選択を解除します")
     expect(page.locator("#selectionInfo")).to_have_text("選択 3 行")
@@ -1930,7 +1930,7 @@ def test_selecting_rows_does_not_shift_the_table(page, imgs):
     page.set_viewport_size({"width": 1440, "height": 800})
     load_dir(page, imgs)
     before = page.locator("#grid").bounding_box()["y"]
-    row(page, "a.png").locator("td.meta").click()
+    row(page, "a.png").locator("td.thumb .tokens").click()
     expect(page.locator("#tools #bulkForm")).to_be_visible()
     assert page.locator("#grid").bounding_box()["y"] == before
     upper, lower = page.locator("#bulkSection").bounding_box(), page.locator("#bulkText").bounding_box()
@@ -1947,7 +1947,7 @@ def test_deselect_sits_by_select_visible_and_mark_clears_on_the_filter_bar(page,
     expect(page.locator("#selectVisibleButton")).to_have_text("表示中を選択")
     expect(page.locator("#deselectButton")).to_be_hidden()
     expect(page.locator("#markTools .clear-marks .hold")).to_have_count(2)
-    row(page, "a.png").locator("td.meta").click()
+    row(page, "a.png").locator("td.thumb .tokens").click()
     select, deselect = page.locator("#selectVisibleButton").bounding_box(), page.locator("#deselectButton").bounding_box()
     assert abs(select["y"] - deselect["y"]) < 0.5 and abs(select["height"] - deselect["height"]) < 0.5
     assert 0 < deselect["x"] - (select["x"] + select["width"]) <= 12  # すぐ右
@@ -1958,7 +1958,7 @@ def test_deselect_sits_by_select_visible_and_mark_clears_on_the_filter_bar(page,
 
 def test_hold_button_fills_while_pressed_and_resets_when_released_early(page, imgs):
     load_dir(page, imgs)
-    row(page, "a.png").locator("td.meta").click()
+    row(page, "a.png").locator("td.thumb .tokens").click()
     button = page.locator("#deselectButton")
     button.hover()
     page.mouse.down()

@@ -1,4 +1,4 @@
-"""マーキングの画面操作（Playwright）。排他の A〜H、複数可の ★●▲■◆♥♣♠、単語の ①〜⑯（ボタンの data-mark は番号）"""
+"""マーキングの画面操作（Playwright）。排他のA〜L、複数可の★●▲■◆♥♣♠◇♡♧♤、単語の①〜㉔（ボタンのdata-markは番号）"""
 import re
 
 import pytest
@@ -10,9 +10,9 @@ expect = sync_api.expect
 
 pytestmark = pytest.mark.e2e
 
-ONE = "ABCDEFGH"
-MANY = "★●▲■◆♥♣♠"
-AUTO = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯"
+ONE = "ABCDEFGHIJKL"
+MANY = "★●▲■◆♥♣♠◇♡♧♤"
+AUTO = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳㉑㉒㉓㉔"
 ON = re.compile(r"\bon\b")
 
 
@@ -39,7 +39,7 @@ def mark(page, name, symbol):
 
 
 def select(page, name, modifiers=None):
-    row(page, name).locator("td.meta").click(modifiers=modifiers or [])
+    row(page, name).locator("td.thumb .tokens").click(modifiers=modifiers or [])
 
 
 def auto(page, name, number):
@@ -74,14 +74,14 @@ def write(page, name, text, section="girl"):
     expect(cell.locator(".ln:not(.empty)").first).to_be_visible()
 
 
-def test_eight_exclusive_and_eight_multi_marks(page, imgs):
+def test_twelve_exclusive_and_twelve_multi_marks(page, imgs):
     load_dir(page, imgs)
     expect(row(page, "a.png").locator('.mark-btn[data-kind="one"]')).to_have_text(list(ONE))
     expect(row(page, "a.png").locator('.mark-btn[data-kind="many"]')).to_have_text(list(MANY))
-    mark(page, "a.png", "H").click()
-    mark(page, "a.png", "♠").click()
-    expect(mark(page, "a.png", "H")).to_have_class("mark-btn on")
-    expect(mark(page, "a.png", "♠")).to_have_class("mark-btn on")
+    mark(page, "a.png", "L").click()
+    mark(page, "a.png", "♤").click()
+    expect(mark(page, "a.png", "L")).to_have_class("mark-btn on")
+    expect(mark(page, "a.png", "♤")).to_have_class("mark-btn on")
 
 
 def test_mark_buttons_toggle_on_one_row(page, imgs):
@@ -155,7 +155,7 @@ def test_clear_needs_a_long_press(page, imgs):
     mark(page, "a.png", "A").click()
     mark(page, "a.png", "★").click()
     clear_one = page.locator('.clear-marks .hold[data-column="mark"]')
-    expect(clear_one).to_have_text("A〜H をクリア")
+    expect(clear_one).to_have_text("A〜L をクリア")
 
     clear_one.click()  # 短く押しただけでは消えない
     expect(page.locator("#status")).to_have_text("1秒長押しすると、全行のマークを消します")
@@ -165,7 +165,7 @@ def test_clear_needs_a_long_press(page, imgs):
     page.mouse.down()
     page.wait_for_timeout(1300)
     page.mouse.up()
-    expect(page.locator("#status")).to_have_text("全行の A〜H を消しました")
+    expect(page.locator("#status")).to_have_text("全行の A〜L を消しました")
     expect(mark(page, "a.png", "A")).to_have_class("mark-btn")
     expect(mark(page, "a.png", "★")).to_have_class("mark-btn on")  # 複数の列は残る
 
@@ -181,7 +181,7 @@ def test_marks_survive_save(page, imgs):
 
 
 def test_auto_marks_follow_the_phrase_chosen_by_right_click(page, imgs):
-    # 右の2列（①〜⑯）は自動: 帯の ①〜⑯ を右クリックして段落・キー・語句を選ぶと、その語句のある行に付く（行のマークは押しても変わらない）
+    # 右の2列（①〜㉔）は自動: 帯の①〜㉔を右クリックして段落・キー・語句を選ぶと、その語句のある行に付く（行のマークは押しても変わらない）
     load_dir(page, imgs)
     write(page, "a.png", "looks: smile")
     write(page, "c.png", "looks: standing")
@@ -270,6 +270,34 @@ def test_word_marks_match_sentences_of_action_without_keys(page, imgs):
     expect(auto(page, "b.png", 0)).not_to_have_class(ON)
 
 
+def test_any_word_mark_hits_a_phrase_anywhere_in_the_row(page, imgs):
+    # 段落の選択肢の末尾にany。anyにするとキーは選ばず（どのキーも、キーなしの文も）、その行のどこかに合う語句があれば付く。
+    # 語句の候補は、どの段落・どのキーの語句も出す。行の印を押しても語句は入れない（入れる段落が決まらない）
+    load_dir(page, imgs)
+    write(page, "a.png", "looks: smile")
+    write(page, "b.png", "looks: smile", section="guy")
+    page.wait_for_function("() => state.phrases.some(p => p.phrase === 'smile')")
+    setting = page.locator('#autoMarks .auto-mark[data-mark="0"]')
+    setting.click(button="right")
+    expect(page.locator("#autoMarkSection option").last).to_have_text("any")
+    page.select_option("#autoMarkSection", "any")
+    expect(page.locator("#autoMarkKey")).to_be_disabled()
+    expect(page.locator("#autoMarkKey option")).to_have_text(["（どのキーも・文も）"])
+    phrase = page.locator("#autoMarkPhrase")
+    phrase.press_sequentially("smi")
+    expect(page.locator("#suggestions:visible li.active")).to_contain_text("smile")  # どの段落の語句も候補に
+    phrase.press("Enter")
+    page.locator('#autoMarkForm button[type="submit"]').click()
+    expect(page.locator("#autoMarkForm")).to_be_hidden()
+    expect(setting).to_have_attribute("title", "① any / smile（右クリックで変える）")
+    expect(auto(page, "a.png", 0)).to_have_class(ON)  # girlのlooks
+    expect(auto(page, "b.png", 0)).to_have_class(ON)  # guyのlooks
+    expect(auto(page, "c.png", 0)).not_to_have_class(ON)
+    auto(page, "c.png", 0).click()  # 行の印を押しても入れない
+    expect(page.locator("#status")).to_contain_text("入れる段落が決まらない")
+    expect(auto(page, "c.png", 0)).not_to_have_class(ON)
+
+
 def test_filter_buttons_show_rows_with_any_of_the_pressed_marks(page, imgs):
     # 3段目の帯: 排他・複数・単語の段ごとに、左端の ☓（その段の印の無い行）と記号のボタン。押すとその印の行だけ、もう一度押すと外す
     # いくつ押しても、押した印のどれかがある行を出す
@@ -300,7 +328,7 @@ def test_cross_under_each_mark_shows_rows_without_it(page, imgs):
     load_dir(page, imgs)
     for kind, symbols in [("one", ONE), ("many", MANY), ("auto", AUTO)]:
         expect(page.locator(f'#markFilters .filter-group[data-kind="{kind}"] .filter-btn.without')).to_have_text(["☓"] * len(symbols))
-    for symbol in ["A", "♠", "⑯"]:
+    for symbol in ["A", "♤", "㉔"]:
         top, below = filter_button(page, symbol).bounding_box(), without_button(page, symbol).bounding_box()
         assert abs(top["x"] - below["x"]) < 0.5 and below["y"] >= top["y"] + top["height"] - 0.5
     mark(page, "a.png", "A").click()
@@ -336,6 +364,6 @@ def test_unset_word_mark_button_shows_a_hint_instead_of_filtering(page, imgs):
     expect(filter_button(page, "①")).not_to_have_class(ON)
     expect(page.locator("#gridBody tr:visible")).to_have_count(3)
     page.locator("#status").evaluate("el => el.textContent = ''")
-    without_button(page, "⑯").click()  # 下の段の ☓ も同じ
+    without_button(page, "㉔").click()  # 下の段の ☓ も同じ
     expect(page.locator("#status")).to_have_text("右クリックで、段落・キー・語句を選びます（その語句のある行に付きます）")
-    expect(without_button(page, "⑯")).not_to_have_class(ON)
+    expect(without_button(page, "㉔")).not_to_have_class(ON)
