@@ -1411,11 +1411,11 @@ function zoomThumbnails() {
 // サムネイルの欄にまとめた、tokenの欄と下書きの欄（qwen版・muse版だけ）の幅
 const TOKEN_COLUMN = 56;
 const DRAFT_COLUMN = 28;
-// actionの列: 220pxにpictureの空けた幅（--picture-free。測れていなければ0）を足した幅の70%（--action-extra = その幅 − 220px）
+// actionの列: 220pxにpictureの空けた幅（--picture-free。測れていなければ0）を足した幅の84%（--action-extra = その幅 − 220px）
 const ACTION_BASE = 220;
-const ACTION_SHARE = 0.7;
+const ACTION_SHARE = 0.84;
 
-// まとめて空いた幅と、actionの空けた30%を、girl Aからelseまで（固定の段落を除く）の畳んでいない列に等分して渡す（--spare）。
+// まとめて空いた幅と、actionの空けた16%を、girl Aからelseまで（固定の段落を除く）の畳んでいない列に等分して渡す（--spare）。
 // 上の1行がサムネイルより広ければ、サムネイルの欄がその分広がるので、その分を引く（1行の幅は、描いた行でいちばん広いもの）。
 // サムネイルの大きさを変えたときも配り直す（大きくなって1行が収まれば、その分も渡すので、表の幅は変わらない）。actionを
 // 畳んでいるときは、actionの分は配らない。画像の画面を隠している間は測らない
