@@ -453,7 +453,7 @@ def test_shared_file_without_the_girl_template_gets_it_and_keeps_its_own(base_di
 
 # ---- 初期化（辞書画面の「辞書を初期化」） ----
 
-DEFAULTS = {"picture": ["place", "characters", "vibes", "view", "extra"], "subject": ["looks", "clothes", "body"],
+DEFAULTS = {"picture": ["place", "characters", "vibes", "view", "extra", "overlay"], "subject": ["looks", "clothes", "body"],
             "girl": ["looks", "head", "clothes", "body"]}
 
 
@@ -663,3 +663,79 @@ def test_move_head_part_states_moves_only_once(api, tmp_path, base_dir):
     assert pictag.CaptionTool(base_dir=base_dir).move_head_part_states() == 0
     assert saved_table(base_dir, "second")["rows"][0]["texts"]["girl"] == "looks: sitting, open mouth\nhead: black/short hair"
     assert {p: p.stat().st_mtime_ns for p in files} == stamps
+
+
+# ---- 画像の上に描いた物（0.6.18で、pictureのextraからoverlayに分けた） ----
+
+OLD_PICTURE = ["place", "characters", "vibes", "view", "extra"]  # 0.6.17までの確定タグのpicture
+OVERLAYS_IN_EXTRA = "place: beach, wooden deck\nextra: blue sky, palm tree, speech bubble, Japanese text"
+OVERLAYS_MOVED = "place: beach, wooden deck\nextra: blue sky, palm tree\noverlay: speech bubble, Japanese text"
+
+
+def test_move_overlays_moves_them_from_extra_to_overlay_in_every_saved_project_and_in_shared(api, tool, tmp_path, base_dir):
+    # 起動したときに、共用辞書の確定タグのpictureにoverlayを足し（extraの次）、保存済みの全プロジェクトの、pictureのextraの
+    # 語句のうち、画像の上に描いた物（吹き出し・文字など）をoverlayへ移す（表・キャプション・単語のマークの設定。前の表は
+    # table.json.bakに控える）。場面の物（blue sky・palm tree）はextraに残し、ほかの段落（guyのextra）は見ない。
+    # 移すものの無いプロジェクトは書かない。共用辞書の語句も移す
+    tool.shared = {**tool.shared, "templates": {**tool.shared["templates"], "picture": OLD_PICTURE},
+                   "phrases": [{"section": "picture", "key": "extra", "phrase": "speech bubble"},
+                               {"section": "picture", "key": "extra", "phrase": "palm tree"},
+                               {"section": "guy", "key": "extra", "phrase": "text"}]}
+    tool.save_shared()
+    rows = load_scenes(api, tmp_path / "imgs" / "first", ["titanic.png"])
+    api.write(rows["titanic.png"], OVERLAYS_IN_EXTRA, section="picture")
+    api.write(rows["titanic.png"], "extra: text", section="guy")
+    api.post("/set_auto_mark", {"index": 0, "mark": {"section": "picture", "key": "extra", "phrase": "speech bubble"}})
+    api.post("/set_auto_mark", {"index": 1, "mark": {"section": "picture", "key": "extra", "phrase": "palm tree"}})
+    api.save()
+    load_scenes(api, tmp_path / "imgs" / "plain", ["roman_holiday.png"])
+    api.save()
+    out = base_dir / "data_out"
+    before = (out / "first" / "table.json").read_text(encoding="utf-8")
+    plain = (out / "plain" / "table.json").stat().st_mtime_ns
+
+    assert pictag.CaptionTool(base_dir=base_dir).move_overlays() == 1  # 起動し直したとき
+    first = saved_table(base_dir, "first")
+    assert first["rows"][0]["texts"]["picture"] == OVERLAYS_MOVED
+    assert first["rows"][0]["texts"]["guy"] == "extra: text"
+    caption = (out / "first" / "captions" / "titanic.caption").read_text(encoding="utf-8")
+    assert "  - extra: blue sky, palm tree\n  - overlay: speech bubble, Japanese text\n" in caption
+    assert first["auto_marks"][:2] == [{"section": "picture", "key": "overlay", "phrase": "speech bubble"},
+                                       {"section": "picture", "key": "extra", "phrase": "palm tree"}]
+    assert (out / "first" / "table.json.bak").read_text(encoding="utf-8") == before
+    assert (out / "plain" / "table.json").stat().st_mtime_ns == plain and not (out / "plain" / "table.json.bak").exists()
+    shared = shared_of(base_dir)
+    assert shared["templates"]["picture"] == [*OLD_PICTURE, "overlay"]
+    assert shared["phrases"] == [{"section": "picture", "key": "overlay", "phrase": "speech bubble"},
+                                 {"section": "picture", "key": "extra", "phrase": "palm tree"},
+                                 {"section": "guy", "key": "extra", "phrase": "text"}]
+
+
+def test_move_overlays_moves_only_once(api, tmp_path, base_dir):
+    # 2回目の起動からは移さない: 1回目のあとにextraに書いた吹き出しは、書いたとおりに残す（表も前の表の控えも共用辞書も書かない）
+    rows = load_scenes(api, tmp_path / "imgs" / "first", ["roman_holiday.png"])
+    api.write(rows["roman_holiday.png"], "extra: vespa, speech bubble", section="picture")
+    api.save()
+    assert pictag.CaptionTool(base_dir=base_dir).move_overlays() == 1
+    assert saved_table(base_dir, "first")["rows"][0]["texts"]["picture"] == "extra: vespa\noverlay: speech bubble"
+    rows = load_scenes(api, tmp_path / "imgs" / "second", ["roman_holiday.png"])
+    api.write(rows["roman_holiday.png"], "extra: vespa, speech bubble", section="picture")
+    api.save()
+    out = base_dir / "data_out" / "second"
+    files = [p for p in [out / "table.json", out / "table.json.bak", base_dir / "data_work" / "shared.json"] if p.exists()]
+    stamps = {p: p.stat().st_mtime_ns for p in files}
+    assert pictag.CaptionTool(base_dir=base_dir).move_overlays() == 0
+    assert saved_table(base_dir, "second")["rows"][0]["texts"]["picture"] == "extra: vespa, speech bubble"
+    assert {p: p.stat().st_mtime_ns for p in files} == stamps
+
+
+def test_migrate_saved_data_moves_part_states_and_overlays_on_start(api, tmp_path, base_dir):
+    # 起動したときに、前のデータを今の形にする（girlのlooksの部位の状態はheadへ、pictureのextraの吹き出しはoverlayへ）
+    rows = load_scenes(api, tmp_path / "imgs" / "first", ["roman_holiday.png"])
+    api.write(rows["roman_holiday.png"], "extra: vespa, speech bubble", section="picture")
+    api.write(rows["roman_holiday.png"], "looks: sitting, open mouth\nhead: short hair")
+    api.save()
+    pictag.migrate_saved_data(pictag.CaptionTool(base_dir=base_dir))
+    texts = saved_table(base_dir, "first")["rows"][0]["texts"]
+    assert texts["picture"] == "extra: vespa\noverlay: speech bubble"
+    assert texts["girl"] == "looks: sitting\nhead: short hair, open mouth"

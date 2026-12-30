@@ -57,7 +57,8 @@ input[type=text], select, textarea {
 #bulkForm { flex-direction: column; align-items: flex-start; gap: 1px; }
 .bulk-row { display: flex; align-items: center; gap: 6px; }
 #bulkForm select, #bulkForm input, #bulkForm button { box-sizing: border-box; height: 21px; padding-top: 0; padding-bottom: 0; font-size: 12px; }
-#movePhrase, #moveNew { width: 150px; }
+/* キーを移す欄の語句の欄。キーの選択は、いちばん長いキー（overlay）の幅になるので、1440pxで2段目の帯を1行に収める幅にする */
+#movePhrase, #moveNew { width: 126px; }
 #moveSection, #moveFrom, #moveTo { max-width: 100px; }
 
 button {
@@ -132,9 +133,9 @@ td.thumb img {
 
 /* --lend: サムネイルを広げたときに、picture より右の畳んでいない列と開いている右端の列から借りる幅（JS が入れる。picture と畳んだ列は
    自分の幅が優先）。--give: 右端の列を畳んでいるときに、空いた幅を picture から else までの畳んでいない列（action を除く）に等分して
-   渡す幅（JSが表の素の幅を測って入れる）。--spare: サムネイルの欄にtokenの欄と下書きの欄をまとめて空いた幅を、girl Aからelse
-   までの畳んでいない列に等分して渡す幅（JSが入れる。pictureとactionは、それぞれの幅の決まりのまま）。段落の列は決まった幅
-   （中の長い語句では広げない） */
+   渡す幅（JSが表の素の幅を測って入れる）。--spare: サムネイルの欄にtokenの欄と下書きの欄をまとめて空いた幅と、actionの空けた
+   30%を、girl Aからelseまでの畳んでいない列に等分して渡す幅（JSが入れる。pictureとactionは、それぞれの幅の決まりのまま）。
+   段落の列は決まった幅（中の長い語句では広げない） */
 td.cell { width: calc(220px - var(--lend, 0px) + var(--give, 0px) + var(--spare, 0px));
     min-width: calc(220px - var(--lend, 0px) + var(--give, 0px) + var(--spare, 0px));
     max-width: calc(380px - var(--lend, 0px) + var(--give, 0px) + var(--spare, 0px)); cursor: text; }
@@ -152,8 +153,9 @@ td.cell .clips { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-bottom: 2p
 td.cell .clips button { padding: 0 5px; border-radius: 3px; border-color: #ccc; color: #444; font-size: 12px; line-height: 1.6; }
 
 /* picture の列は、🎥 の行を1行に並べた幅（最後のボタンの右端 + 10px）の 66%（幅は JS が測って --picture-width に入れる。🎥 のボタンは2段に折り返す）。
-   空けた幅は action に足す（--action-extra）。残りの幅は hint の列（hint が無いときは preview）。右端の列を畳んでいるときは、残りの幅を
-   action のほかの列と同じだけもらう（--give） */
+   actionの列は、220pxにpictureの空けた幅を足した幅の70%（--action-extra = その幅 − 220px。JSが入れる。空けた30%は--spareで
+   girl Aからelseまでの列へ）。残りの幅はhintの列（hintが無いときはpreview）。右端の列を畳んでいるときは、pictureも、残りの幅を
+   actionのほかの列と同じだけもらう（--give） */
 td.cell[data-section="picture"] { width: calc(var(--picture-width, 420px) + var(--give, 0px)); min-width: calc(var(--picture-width, 420px) + var(--give, 0px)); }
 td.cell[data-section="action"] { width: calc(220px + var(--action-extra, 0px) - var(--lend, 0px)); min-width: calc(220px + var(--action-extra, 0px) - var(--lend, 0px)); max-width: calc(380px + var(--action-extra, 0px) - var(--lend, 0px)); }
 .choices { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; font-size: 12px; }

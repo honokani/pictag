@@ -18,13 +18,16 @@ from marks import ANY
 RESERVED_SECTIONS = {'サムネイル', 'is_dead', 'mark', 'marks', 'edited_at', ANY}
 
 # 確定タグ: 段落ごとのキーの並び（空の欄にも出す）。段落の名前（A, B を除いた名前でも）の組が無い人物などの段落
-# （guy / dog …）にはsubjectを使う。girlだけhead（顔と髪。変わらないものも、部位の今の状態（closed eyesなど）も。looksは人物全体の一時的なもの）をlooksの次に置く
-DEFAULT_TEMPLATES = {'picture': ['place', 'characters', 'vibes', 'view', 'extra'], 'subject': ['looks', 'clothes', 'body'],
+# （guy / dog …）にはsubjectを使う。girlだけhead（顔と髪。変わらないものも、部位の今の状態（closed eyesなど）も。looksは人物全体の一時的なもの）をlooksの次に置く。
+# pictureのextraはplaceに書かない場面の物、overlayは画像の上に描いた物（吹き出し・文字・隠しなど）
+DEFAULT_TEMPLATES = {'picture': ['place', 'characters', 'vibes', 'view', 'extra', 'overlay'], 'subject': ['looks', 'clothes', 'body'],
                      'girl': ['looks', 'head', 'clothes', 'body']}
 AUTO_KEYS = ['characters']  # 自動で作るキー（入力欄には出さない）
 RENAMED_KEY = ('face', 'head')  # 前のキー → 今のキー（girl の face を head にした）。起動時に、どの段落の前のキーも今のキーへまとめる
 # 顔と髪の部位の今の状態（closed eyesなど）を移す元 → 先（0.6.14でlooksからheadにした）。起動時に1回だけ、前のデータを移す
 PART_STATE_KEYS = ('looks', 'head')
+# 画像の上に描いた物（吹き出し・文字・隠しなど）を移す元 → 先（0.6.18でpictureのextraから分けた）。起動時に1回だけ、前のデータを移す
+OVERLAY_KEYS = ('extra', 'overlay')
 
 WORD = re.compile(r'[^\s,.;:!?"()\[\]]+')  # 単語（girl's のアポストロフィは残す）
 # 顔と髪の部位の名前。headのある段落では、これを名指しする語句（closed eyes・open mouth・wet hair）は、部位の今の状態としてheadに書く
@@ -37,6 +40,16 @@ NOT_HEAD_STATES = frozenset({'tie', 'ties', 'ribbon', 'ribbons', 'clip', 'clips'
                              'ornaments', 'bow', 'bows', 'scrunchie', 'scrunchies', 'flower', 'flowers', 'accessory',
                              'accessories', 'ring', 'rings', 'piercing', 'piercings', 'patch', 'hand', 'hands', 'finger',
                              'fingers', 'arm', 'arms', 'looking', 'contact', 'staring', 'gaze'})
+# 画像の上に描いた物を名指しする語（names_overlay）: 吹き出し（speech・thoughtとbubble・balloonの両方。soap bubbles・hot air
+# balloonは場面の物）、文字（末尾がtextで、場面の物に書いたもの（sign with text）でない）、字幕・擬音・透かし・署名、効果音
+# （soundとeffect）、隠し（censorで始まる語。censored・mosaic censoring）
+SPEECH_WORDS = frozenset({'speech', 'thought'})
+BUBBLE_WORDS = frozenset({'bubble', 'bubbles', 'balloon', 'balloons'})
+TEXT_WORDS = frozenset({'text', 'texts'})
+PLACING_WORDS = frozenset({'on', 'with', 'in', 'of', 'at'})
+OVERLAY_WORDS = frozenset({'subtitle', 'subtitles', 'onomatopoeia', 'sfx', 'watermark', 'watermarks', 'signature',
+                           'signatures'})
+EFFECT_WORDS = frozenset({'effect', 'effects'})
 
 
 def count_words(section_texts):
@@ -189,6 +202,15 @@ def rename_shared_key(shared, src, dst):
     return {**shared, 'templates': {name: renamed(keys) for name, keys in shared['templates'].items()},
             'phrases': list({phrase_id(p): p for p in phrases}.values()),
             'groups': normalize_groups(groups) if groups != shared['groups'] else shared['groups']}
+
+
+def add_template_key(shared, name, after, key):
+    """共用辞書の確定タグの組nameにkeyを足す（afterの次に。afterが無ければ末尾。もうあるか、組が無ければ変えない）"""
+    keys = shared['templates'].get(name)
+    if keys is None or key in keys:
+        return shared
+    at = keys.index(after) + 1 if after in keys else len(keys)
+    return {**shared, 'templates': {**shared['templates'], name: [*keys[:at], key, *keys[at:]]}}
 
 
 def move_registered(shared, belongs, src, dst, phrases):
@@ -387,10 +409,26 @@ def names_head_part(phrase):
     return bool(words & HEAD_PARTS) and not words & NOT_HEAD_STATES
 
 
+def names_overlay(phrase):
+    """語句が画像の上に描いた物（吹き出し・文字・効果音・隠しなど。OVERLAY_WORDSなどの決まり）を名指しするか（大文字小文字は問わない）"""
+    words = [w.lower() for w in WORD.findall(phrase)]
+    found = set(words)
+    return any((bool(found & SPEECH_WORDS) and bool(found & BUBBLE_WORDS),
+                bool(words) and words[-1] in TEXT_WORDS and not found & PLACING_WORDS,
+                bool(found & OVERLAY_WORDS),
+                'sound' in found and bool(found & EFFECT_WORDS),
+                any(w.startswith('censor') for w in words)))
+
+
+def move_named(text, src, dst, keys, names):
+    """入力のsrcの行の語句のうち、names(語句)が真のものをdstの行へ移す（置き方はmove_phrasesと同じ）"""
+    phrases = [p for line in text.splitlines() for key, ps in [parse_line(line)] if key == src for p in ps if names(p)]
+    return move_phrases(text, src, dst, phrases, keys)
+
+
 def move_head_parts(text, src, dst, keys):
     """入力の src の行の語句のうち、顔と髪の部位を名指しするもの（names_head_part）を dst の行へ移す（置き方は move_phrases と同じ）"""
-    phrases = [p for line in text.splitlines() for key, ps in [parse_line(line)] if key == src for p in ps if names_head_part(p)]
-    return move_phrases(text, src, dst, phrases, keys)
+    return move_named(text, src, dst, keys, names_head_part)
 
 
 def check_section_name(name):

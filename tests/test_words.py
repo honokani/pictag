@@ -176,3 +176,51 @@ def test_names_head_part_finds_phrases_naming_a_part_of_the_face_or_hair():
 def test_move_head_parts_moves_the_states_of_parts_from_looks_to_head(text, expected):
     from words import move_head_parts
     assert move_head_parts(text, "looks", "head", ["looks", "head", "clothes", "body"]) == expected
+
+
+# ---- 画像の上に描いた物（0.6.18で、pictureのextra（場面の物）からoverlayに分けた） ----
+
+PICTURE_KEYS = ["place", "characters", "vibes", "view", "extra", "overlay"]
+
+
+def test_names_overlay_finds_phrases_naming_what_is_drawn_over_the_picture():
+    # 吹き出し（speech・thoughtとbubble・balloon）、文字（末尾がtextで、on・withなどで場面の物に書いたものでない）、字幕・擬音・
+    # 効果音・透かし・署名、隠し（censorで始まる語）。場面の物（soap bubbles・hot air balloon・sign with text・textured wall・
+    # mosaic floor・black bar stool）とレンズの光（lens flare）は除く
+    from words import names_overlay
+    assert [p for p in ["speech bubble", "Speech Bubbles", "empty thought bubble", "speech balloon", "text", "Japanese text",
+                        "speech bubble with text", "subtitles", "onomatopoeia", "sfx", "sound effects", "watermark",
+                        "artist signature", "censored", "mosaic censoring", "black censor bar"] if not names_overlay(p)] == []
+    assert [p for p in ["blue sky", "palm tree", "soap bubbles", "bubble tea", "hot air balloon", "sign with text",
+                        "text on sign", "neon text sign", "textured wall", "mosaic floor", "black bar stool", "lens flare"]
+            if names_overlay(p)] == []
+
+
+@pytest.mark.parametrize("text, expected", [
+    # extraの行の、画像の上に描いた物の語句だけを、確定タグの並びの位置（extraの次）のoverlayの行へ。ほかのキーの語句は見ない
+    ("place: beach, text\nview: from side\nextra: palm tree, speech bubble, Japanese text",
+     "place: beach, text\nview: from side\nextra: palm tree\noverlay: speech bubble, Japanese text"),
+    # overlayの行があれば、その後ろへ。語句が無くなったextraの行は消す
+    ("extra: sound effects\noverlay: speech bubble", "overlay: speech bubble, sound effects"),
+    # 移すものが無ければ変えない
+    ("place: beach\nextra: blue sky, palm tree", "place: beach\nextra: blue sky, palm tree"),
+])
+def test_move_named_moves_what_is_drawn_over_the_picture_from_extra_to_overlay(text, expected):
+    from words import move_named, names_overlay
+    assert move_named(text, "extra", "overlay", PICTURE_KEYS, names_overlay) == expected
+
+
+def test_add_template_key_puts_a_key_after_another_in_the_template_once():
+    # 確定タグの組に足す（afterの次に。afterが無ければ末尾。もうあれば変えない。組が無ければ変えない）
+    from words import add_template_key
+    shared = {**empty_shared(), "templates": {"picture": ["place", "characters", "vibes", "view", "extra"],
+                                              "subject": ["looks", "clothes", "body"]}}
+    added = add_template_key(shared, "picture", "extra", "overlay")
+    assert added["templates"] == {"picture": PICTURE_KEYS, "subject": ["looks", "clothes", "body"]}
+    assert add_template_key(added, "picture", "extra", "overlay") == added
+    middle = {**shared, "templates": {"picture": ["place", "extra", "view"]}}
+    assert add_template_key(middle, "picture", "extra", "overlay")["templates"]["picture"] == ["place", "extra", "overlay", "view"]
+    moved = {**shared, "templates": {"picture": ["place", "view"]}}
+    assert add_template_key(moved, "picture", "extra", "overlay")["templates"]["picture"] == ["place", "view", "overlay"]
+    assert add_template_key(shared, "girl", "looks", "overlay") == shared
+    assert empty_shared()["templates"]["picture"] == PICTURE_KEYS  # 新しい辞書は、はじめからextraの次にoverlay
