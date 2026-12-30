@@ -34,7 +34,6 @@ header.bar { flex-wrap: nowrap; align-items: flex-start; }
 .bar label.grow { flex: 1 1 320px; }
 .bar label.grow input { flex: 1; }
 .group { display: flex; align-items: center; gap: 6px; }
-.bulk.idle { visibility: hidden; }  /* 行を選んでいないとき: 見せないが場所は取る（2段目の帯の高さを変えない。hidden は場所ごと消える） */
 
 input[type=text], select, textarea {
     font: inherit;
@@ -44,7 +43,6 @@ input[type=text], select, textarea {
     background: #fff;
 }
 
-#bulkText { width: 140px; }
 #resumeButton { padding: 4px; }  /* 📍 は絵文字だけ（1440px で2段目の右端に収める） */
 /* 📍の右の、選んだ行に1行ずつ下書きを頼むボタン（qwen版・muse版だけ）: 🤖🔖🔄🎲と⏹を横に並べ、その下に進み（今/全部） */
 .draft-batch { display: inline-flex; flex-direction: column; align-items: center; }
@@ -52,14 +50,22 @@ input[type=text], select, textarea {
 .draft-batch-buttons { display: flex; gap: 2px; }
 .draft-batch-buttons button { padding: 4px; }
 #draftProgress { min-height: 1.2em; font-size: 11px; line-height: 1.2; color: #555; }
-#bulkSection, #bulkKey { max-width: 120px; }
-/* 一括入力（2段目の帯の右端）は2段に積み、部品は絞り込みのボタンと同じ高さ（21px）・文字（12px）。1440px で2段目のほかの道具と同じ行に収める */
-#bulkForm { flex-direction: column; align-items: flex-start; gap: 1px; }
-.bulk-row { display: flex; align-items: center; gap: 6px; }
-#bulkForm select, #bulkForm input, #bulkForm button { box-sizing: border-box; height: 21px; padding-top: 0; padding-bottom: 0; font-size: 12px; }
-/* キーを移す欄の語句の欄。キーの選択は、いちばん長いキー（overlay）の幅になるので、1440pxで2段目の帯を1行に収める幅にする */
+/* 語句の操作の語句の欄。キーの選択は、いちばん長いキー（overlay）の幅になるので、1440pxで2段目の帯を1行に収める幅にする */
 #movePhrase, #moveNew { width: 126px; }
-#moveSection, #moveFrom, #moveTo { max-width: 100px; }
+/* 段落・キーの選択は、モードで選択肢が変わっても（追加・削除のキーには（キーなし）が入る）幅を変えない（実行の位置を変えない）。
+   段落は前の上限の幅、キーは（キーなし）が切れない幅 */
+#moveSection { width: 100px; }
+#moveFrom { width: 104px; }
+/* 移す先のキー（移す）と置換後の語句（置換）は同じ場所に重ね、幅は広い方（語句の欄）にそろえる。モードに無い欄は見せないが
+   場所は取る（実行の位置を変えない。追加・削除では→も隠す） */
+#moveTarget { display: inline-grid; }
+#moveTo, #moveNewField { grid-area: 1 / 1; }
+#moveTo { width: 100%; }
+#moveForm:not([data-mode="move"]) #moveTo,
+#moveForm:not([data-mode="replace"]) #moveNewField,
+#moveForm[data-mode="add"] #moveArrow, #moveForm[data-mode="remove"] #moveArrow { visibility: hidden; }
+/* 全選択: 押されている間（行の選び方を変えるまで）は、押された見た目 */
+#selectAllButton.on { background: #1f1f1f; border-color: #1f1f1f; color: #fff; }
 
 button {
     font: inherit;
@@ -261,7 +267,7 @@ td.marks { width: 115px; }  /* ボタン4つ分（24px × 4 + 間 2px × 3 + 左
 .mark-auto.on, .filter-btn.on[data-kind="auto"] { background: #00796b; border-color: #00796b; color: #fff; font-weight: 700; }
 /* 絞り込みのボタン（3段目の帯）: 段ごとに2段。上の段は名前・☓（その段の印の無い行。camera の ☓ と同じ見た目）・記号、
    下の段は記号の真下に ☓（その印の無い行）。単語の①〜㉔は右クリックで語句を選ぶ（設定の無いものは薄く）。
-   行のマークより細い16px（行を選んで一括入力と選択解除が並んでも、1440pxで帯の高さを変えない。排他・複数12個と単語24個） */
+   行のマークより細い16px（行を選んで選択解除が出ても、1440pxで帯の高さを変えない。排他・複数12個と単語24個） */
 .mark-filters { gap: 10px; }
 .filter-group { display: inline-grid; grid-template-rows: auto auto; grid-auto-flow: column; align-items: center; gap: 1px; color: #666; font-size: 12px; }
 .filter-label { grid-row: span 2; }
@@ -275,7 +281,10 @@ td.marks { width: 115px; }  /* ボタン4つ分（24px × 4 + 間 2px × 3 + 左
 #autoMarkSection, #autoMarkKey { max-width: 100px; }
 tr.filtered { display: none; }
 .key-help { color: #666; font-size: 12px; }
-.clear-marks { margin-left: auto; }
+/* マークのクリア（3段目の帯の右端）: 2つを縦に積み、絞り込みのボタンの2段と同じ行の高さにする（全選択を足し、行を選んで
+   選択解除が出ても、1440pxで帯を1段に保つ） */
+.clear-marks { margin-left: auto; flex-direction: column; align-items: stretch; gap: 1px; }
+.clear-marks button { padding: 0 8px; font-size: 12px; line-height: 1.6; }
 /* 長押しのボタン: 押している間、左から帯が伸び、満タンで実行（帯の時間は JS の HOLD_MS） */
 button.hold { position: relative; z-index: 0; overflow: hidden; }
 button.hold::before {
