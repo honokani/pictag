@@ -2695,8 +2695,9 @@ async function applyVerbForms() {
 }
 
 // ---- 大きい画像の窓（行のサムネイルの画像を押すと開く） ----
-// 画像の左端・右端の←→（キーボードの←→も）で、表に見えている行（絞り込みに合う行）を表の順に移る（端の画像では止まる）。
-// 画像の下のA〜L・★〜♤は、見ている画像の行だけに付け外しする（行のマークのボタンと違い、選択中の全行には効かせない）
+// 窓の大きさは画像に関わらず一定（←→と下のボタンの位置を変えない）。枠の左端・右端の←→（キーボードの←→も）で、表に見えている行
+// （絞り込みに合う行）を表の順に移る（端の画像では止まる）。枠の下の「行へ」で背後の表をその行へ動かし、A〜L・★〜♤は、
+// 見ている画像の行だけに付け外しする（行のマークのボタンと違い、選択中の全行には効かせない）
 function openImage(index) {
     state.imageIndex = index;
     showImage();
@@ -2710,11 +2711,15 @@ function showImage() {
     paintImage();
 }
 
-// ←→（端なら押せない）と画像の下のマーク（付いているものは押された見た目）を、見ている行に合わせる
+// ←→（端なら押せない）・行へ（行が隠れていれば押せない）・枠の下のマーク（付いているものは押された見た目）を、見ている行に合わせる
 function paintImage() {
     const row = state.byIndex.get(state.imageIndex);
     $('imagePrev').disabled = nextImage(-1) === null;
     $('imageNext').disabled = nextImage(1) === null;
+    const shown = visibleIndexes().includes(state.imageIndex);
+    $('imageJump').disabled = !shown;
+    $('imageJump').title = shown ? '背後の表を、この画像の行へ動かす（列の見出しのすぐ下に出す。窓は開いたまま）'
+        : 'この画像の行は、絞り込みか「削除済み表示」で隠れています';
     const group = (kind, on) =>
         `<span class="image-mark-group">${state.markChoices[kind].map((label, i) => markButton(kind, i, label, on(i))).join('')}</span>`;
     $('imageMarks').innerHTML = group('one', i => row.mark === i) + group('many', i => row.marks.includes(i));
@@ -2735,6 +2740,12 @@ function moveImage(step) {
     if (index === null) return;
     state.imageIndex = index;
     showImage();
+}
+
+// 行へ（A〜Lの左）: 背後の表を、窓で見ている画像の行へ動かす（列の見出しのすぐ下に出す）。窓は開いたまま
+function jumpToImageRow() {
+    commitEdit();
+    showRowBelowHead(state.imageIndex, 0);
 }
 
 async function clickImageMark(button) {
@@ -2970,6 +2981,7 @@ function wire() {
     $('imageDialog').addEventListener('close', () => { state.imageIndex = null; });
     $('imagePrev').addEventListener('click', () => moveImage(-1));
     $('imageNext').addEventListener('click', () => moveImage(1));
+    $('imageJump').addEventListener('click', jumpToImageRow);
     $('imageMarks').addEventListener('click', event => {
         const button = event.target.closest('.mark-btn');
         if (button) guarded(clickImageMark)(button);
