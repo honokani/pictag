@@ -455,10 +455,17 @@ function kindOf(section) {
 
 const sameKind = (a, b) => kindOf(a) === kindOf(b);
 
-// キーのある行: 同じ種類の段落でそのキーに使われた語句（打っていなくても使用回数の多い順に出す）。同じ排他制限の kind の語句が入っていれば出さない
+// 打っている語句: カーソルの前の打ちかけと、後ろに続く同じ語句の残り（次のカンマ・改行まで。打ちかけが無ければ無し）
+const typedPhrase = ctx => (ctx.query ? ctx.query + ctx.after.split(/[,\n]/)[0] : '').trim();
+// もう入っている語句（同じ語句を2つ書かないよう、候補に出さない）。打っている語句そのものは数えない（最後まで打った語句も、途中を直して
+// いる語句も出す。数えると、smilingと打ち終えたところでsmilingが候補から消え、Enterでほかの語句に変わる）
+const alreadyIn = (ctx, phrase) => ctx.current.includes(phrase) && phrase !== typedPhrase(ctx);
+
+// キーのある行: 同じ種類の段落でそのキーに使われた語句（打っていなくても使用回数の多い順に出す）。もう入っている語句と、同じ排他制限の
+// kindの語句が入っていれば出さない
 function phraseCandidates(section, ctx) {
     return keepBest(state.phrases
-        .filter(p => p.key === ctx.key && sameKind(p.section, section) && !ctx.current.includes(p.phrase)
+        .filter(p => p.key === ctx.key && sameKind(p.section, section) && !alreadyIn(ctx, p.phrase)
             && !blockedIn(ctx.cellPhrases, p.key, p.phrase))
         .map(p => ({kind: 'phrase', label: p.phrase, match: p.phrase, phrase: p.phrase, count: p.count, here: p.here, bonus: wordBonus(p, section)})));
 }
@@ -576,7 +583,7 @@ function keylessCandidates(section, ctx) {
 function movingCandidates(section, ctx) {
     const any = section === ANY_SECTION;
     return keepBest(state.phrases
-        .filter(p => (any || (p.key === ctx.key && baseName(p.section) === section)) && !ctx.current.includes(p.phrase))
+        .filter(p => (any || (p.key === ctx.key && baseName(p.section) === section)) && !alreadyIn(ctx, p.phrase))
         .map(p => {
             const phrase = p.key ? p.phrase : withoutPeriod(p.phrase);
             return {kind: 'phrase', label: phrase, match: phrase, phrase, count: p.count, here: p.here, bonus: Math.log1p(p.count)};
@@ -586,15 +593,19 @@ function movingCandidates(section, ctx) {
 const CANDIDATE_SOURCES = {phrase: phraseCandidates, word: inSentenceCandidates, start: lineStartCandidates, keyless: keylessCandidates,
     moving: movingCandidates};
 
+// 打った文字とぴったり同じ候補か（大文字小文字と前後の空白は問わない）
+const exactly = (query, item) => query.trim().toLowerCase() === item.match.toLowerCase();
+
 // 打った文字で探す（文の途中の文の候補は、行頭から打った所までで）。rank の小さい組が上（action の行頭は文、文の途中は単語）。
+// 同じ組では、打った文字とぴったり同じ候補が上（最後まで打った語句を、件数の多いほかの語句が追い越さない。Enterでほかの語句に変わらない）。
 // action の文の続きがあれば、続きだけ（continuationCandidates）
 function candidates(section, ctx) {
     const rest = continuationCandidates(section, ctx);
     if (rest.length) return rest;
     return CANDIDATE_SOURCES[ctx.mode](section, ctx)
-        .map(item => ({...item, score: fuzzyScore(item.query ?? ctx.query, item.match)}))
+        .map(item => ({...item, score: fuzzyScore(item.query ?? ctx.query, item.match), exact: exactly(item.query ?? ctx.query, item)}))
         .filter(item => item.score !== null)
-        .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0) || (b.score + b.bonus) - (a.score + a.bonus))
+        .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0) || b.exact - a.exact || (b.score + b.bonus) - (a.score + a.bonus))
         .slice(0, 20);
 }
 
