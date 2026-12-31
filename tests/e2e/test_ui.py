@@ -1394,12 +1394,12 @@ def test_dead_rows_toggle_and_remove(page, imgs):
 
 def test_delete_images_at_the_left_end_of_the_second_row_sends_the_selected_images_to_the_trash(page, imgs, trash):
     # 2段目は左から 画像削除・削除済み表示・削除済みを消す、その右に 段落を追加の欄・追加・共用辞書へ・語句の操作・
-    # 📍（窓の幅1440pxで1段）。画像削除は行を選んでいないときは押せず、1秒長押しで選んだ行の画像をごみ箱へ移して、
+    # 📍・💯（窓の幅1440pxで1段）。画像削除は行を選んでいないときは押せず、1秒長押しで選んだ行の画像をごみ箱へ移して、
     # その行を削除済みにする（短く押すと説明だけ）。削除済みにした行は選択から外す
     page.set_viewport_size({"width": 1440, "height": 800})
     load_dir(page, imgs)
     order = ["#deleteImagesButton", "#showDead", "#removeDeadButton", "#sectionName", "#sectionForm button",
-             "#freezeButton", "#moveForm", "#resumeButton"]
+             "#freezeButton", "#moveForm", "#resumeButton", "#tokenJumpButton"]
     boxes = [page.locator(s).bounding_box() for s in order]
     assert [b["x"] for b in boxes] == sorted(b["x"] for b in boxes)
     assert all(b["y"] < boxes[0]["y"] + boxes[0]["height"] for b in boxes)  # 下の段に落ちない
@@ -1861,6 +1861,100 @@ def test_pin_shows_the_row_written_last_right_below_the_head(page, tmp_path):
     expect(page.locator("#status")).to_contain_text("隠れて")
 
 
+def test_token_jump_shows_the_lowest_shown_row_with_100_tokens_or_more_right_below_the_head(page, tmp_path):
+    # 📍のすぐ右の💯: 表に見えている行（絞り込みに合う行）のうち、トークン数が100以上の一番下の行を、列の見出しのすぐ下に見せる。
+    # 当てはまる行が無ければ押せない。行先の画像の名前はボタンの説明に出す
+    page.set_viewport_size({"width": 1440, "height": 800})
+    load_dir(page, tall_rows(tmp_path, 200))
+    open_side(page)
+    jump = page.locator("#tools #tokenJumpButton")
+    expect(jump).to_have_text("💯")
+    expect(jump).to_be_disabled()
+    pin, box = page.locator("#resumeButton").bounding_box(), jump.bounding_box()
+    assert 0 <= box["x"] - (pin["x"] + pin["width"]) <= 4 and abs(box["y"] - pin["y"]) < 1  # 📍のすぐ右
+    many = "looks: " + ", ".join(f"w{i}" for i in range(60))
+    write(page, "r2.png", many)
+    write(page, "r5.png", many)
+    write(page, "r6.png", "looks: smile")
+    expect(jump).to_have_attribute("title", re.compile("r5.png"))
+    tokens = {name: int(row(page, name).locator("td.thumb .tokens").inner_text().split("/")[0]) for name in ["r5.png", "r6.png"]}
+    assert tokens["r5.png"] >= 100 > tokens["r6.png"]
+    page.evaluate("() => { $('imagesView').scrollTop = 0; }")
+    jump.click()
+    assert abs(below_head(page, "r5.png")) <= 1
+    set_tokens = "([name, n]) => { state.rows.find(r => r['サムネイル'] === name).tokens = n; renderTable(); }"  # 表を描き直すと、行先も変わる
+    page.evaluate(set_tokens, ["r5.png", 99])  # 99は当てはまらない
+    expect(jump).to_have_attribute("title", re.compile("r2.png"))
+    page.evaluate(set_tokens, ["r5.png", 100])  # 100ちょうどは当てはまる
+    expect(jump).to_have_attribute("title", re.compile("r5.png"))
+    row(page, "r2.png").locator('.mark-btn[data-kind="one"][data-mark="0"]').click()  # 絞り込みで隠れた行は数えない
+    a_filter = page.locator('#markFilters .filter-btn:not(.without)[data-kind="one"][data-mark="0"]')
+    a_filter.click()
+    expect(row(page, "r5.png")).to_be_hidden()
+    expect(jump).to_have_attribute("title", re.compile("r2.png"))
+    page.evaluate("() => { $('imagesView').scrollTop = 0; }")
+    jump.click()
+    assert abs(below_head(page, "r2.png")) <= 1
+    row(page, "r2.png").locator('.mark-btn[data-kind="one"][data-mark="0"]').click()  # Aを外すと隠れて、当てはまる行が無くなる
+    expect(row(page, "r2.png")).to_be_hidden()
+    expect(jump).to_be_disabled()
+    a_filter.click()  # 絞り込みを外すと、また押せる
+    expect(jump).to_have_attribute("title", re.compile("r5.png"))
+    expect(jump).to_be_enabled()
+
+
+def test_token_jump_counts_deleted_rows_only_while_they_are_shown(page, tmp_path, trash):
+    # 削除済みの行は、削除済み表示のときだけ💯の行先になる（削除済み表示を切り替えると、行先も変わる）
+    page.set_viewport_size({"width": 1440, "height": 800})
+    load_dir(page, tall_rows(tmp_path, 10))
+    expect(page.locator("#showDead")).to_be_checked()
+    many = "looks: " + ", ".join(f"w{i}" for i in range(60))
+    write(page, "r2.png", many)
+    write(page, "r6.png", many)
+    jump = page.locator("#tokenJumpButton")
+    expect(jump).to_have_attribute("title", re.compile("r6.png"))
+    row(page, "r2.png").locator("td.thumb .tokens").click()
+    row(page, "r6.png").locator("td.thumb .tokens").click()
+    expect(page.locator("#selectionInfo")).to_have_text("選択1行")
+    page.locator("#deleteImagesButton").hover()
+    page.mouse.down()
+    page.wait_for_timeout(1300)
+    page.mouse.up()
+    expect(row(page, "r6.png")).to_have_class(re.compile(r"\bdead\b"))
+    expect(jump).to_have_attribute("title", re.compile("r6.png"))  # 削除済み表示のときは数える
+    page.locator("#showDead").uncheck()
+    expect(jump).to_have_attribute("title", re.compile("r2.png"))
+    page.locator("#showDead").check()
+    expect(jump).to_have_attribute("title", re.compile("r6.png"))
+
+
+def test_token_jump_pressed_while_writing_waits_for_the_new_token_count(page, tmp_path):
+    # 入力中にそのまま💯を押しても、送った入力のトークン数が戻ってから行先を決める（入力した行が100以上になれば、その行へ）
+    page.set_viewport_size({"width": 1440, "height": 800})
+    load_dir(page, tall_rows(tmp_path, 200))
+    open_side(page)
+    many = "looks: " + ", ".join(f"w{i}" for i in range(60))
+    write(page, "r2.png", many)
+    jump = page.locator("#tokenJumpButton")
+    expect(jump).to_have_attribute("title", re.compile("r2.png"))
+    page.evaluate("""() => { const send = postJson;
+        postJson = async (url, payload) => {
+            if (url === '/update_text') await new Promise(r => setTimeout(r, 500));  // 入力の戻りを0.5秒遅らせる
+            return send(url, payload);
+        }; }""")
+    other = open_editor(page, "r6.png")
+    for key_field in cell(page, "r6.png", "girl").locator('textarea:not([data-key=""])').all():
+        key_field.fill("")
+    other.fill(many)
+    page.evaluate("() => { $('imagesView').scrollTop = 0; }")
+    jump.click()  # 押すと入力欄から外れて、入力を送る（戻りは0.5秒後）
+    page.wait_for_function("""() => {
+        const head = $('gridHead').querySelector('th').getBoundingClientRect().bottom;
+        const tr = rowElement(state.rows.find(r => r['サムネイル'] === 'r6.png').index);
+        return Math.abs(tr.getBoundingClientRect().top - head) <= 1;
+    }""", timeout=3000)
+
+
 def test_opening_a_folded_cell_keeps_that_row_where_it_was(page, tmp_path):
     # 畳んだ列の欄をクリックすると、列が開いて編集が始まる。クリックした行を、押す前と同じ位置に見せる
     page.set_viewport_size({"width": 1800, "height": 900})
@@ -2002,7 +2096,7 @@ def test_phrase_form_lines_up_and_keeps_its_width_in_every_mode(page, imgs):
     expect(page.locator("#moveButton")).to_have_text("実行")
     expect(page.locator("#bulkForm")).to_have_count(0)
     order = ["#selectionInfo", "#moveMode", "#moveSection", "#moveFrom", "#movePhrase", "#moveArrow", "#moveTo", "#moveButton",
-             "#resumeButton"]
+             "#resumeButton", "#tokenJumpButton"]
     boxes = [page.locator(s).bounding_box() for s in order]
     assert [b["x"] for b in boxes] == sorted(b["x"] for b in boxes)
     assert all(b["y"] < boxes[0]["y"] + boxes[0]["height"] for b in boxes)  # 下の段に落ちない

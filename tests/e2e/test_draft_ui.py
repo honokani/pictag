@@ -307,13 +307,13 @@ ANSWER3 = ("picture:\n  - place: hilltop\n\naction:\n  - girl waves.\n  - girl s
 
 
 def test_head_buttons_sit_right_of_the_pin_with_stop_and_clear_at_the_right_end(page, project, comfyui_mode):
-    # 📍の右に🤖・🔖・🔄・🎲を横に並べ、その右に⏹、右端に🧹。行を選んでいないときは押せない（⏹は頼んでいる間だけ押せる）
+    # 📍・💯の右に🤖・🔖・🔄・🎲を横に並べ、その右に⏹、右端に🧹。行を選んでいないときは押せない（⏹は頼んでいる間だけ押せる）
     open_project(page)
     buttons = page.locator("#draftBatch button")
     expect(buttons).to_have_text(["🤖", "🔖", "🔄", "🎲", "⏹", "🧹"])
-    pin = page.locator("#resumeButton").bounding_box()
+    jump = page.locator("#tokenJumpButton").bounding_box()
     boxes = [buttons.nth(i).bounding_box() for i in range(6)]
-    assert boxes[0]["x"] >= pin["x"] + pin["width"]
+    assert boxes[0]["x"] >= jump["x"] + jump["width"]
     assert all(b["x"] >= a["x"] + a["width"] and abs(b["y"] - a["y"]) < 1 for a, b in pairwise(boxes))  # 横に1列
     for i in range(6):
         expect(buttons.nth(i)).to_be_disabled()

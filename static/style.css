@@ -43,8 +43,10 @@ input[type=text], select, textarea {
     background: #fff;
 }
 
-#resumeButton { padding: 4px; }  /* 📍 は絵文字だけ（1440px で2段目の右端に収める） */
-/* 📍の右の、選んだ行に1行ずつ下書きを頼むボタン（qwen版・muse版だけ）: 🤖🔖🔄🎲と⏹を横に並べ、その下に進み（今/全部） */
+/* 📍・💯は絵文字だけで、間を詰めて並べる（1440pxで2段目の帯に収める） */
+.jump-buttons { display: flex; gap: 2px; }
+#resumeButton, #tokenJumpButton { padding: 4px; }
+/* 💯の右の、選んだ行に1行ずつ下書きを頼むボタン（qwen版・muse版だけ）: 🤖🔖🔄🎲と⏹を横に並べ、その下に進み（今/全部） */
 .draft-batch { display: inline-flex; flex-direction: column; align-items: center; }
 .draft-batch[hidden] { display: none; }
 .draft-batch-buttons { display: flex; gap: 2px; }
