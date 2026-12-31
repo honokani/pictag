@@ -21,11 +21,11 @@ def imgs(tmp_path):
     return make_images(tmp_path / "imgs" / "proj", {"a.png": (100, 100), "b.png": (100, 100), "c.png": (100, 100)})
 
 
-def load_dir(page, imgs):
+def load_dir(page, imgs, rows=3):
     page.goto(page.base_url)
     page.fill("#imageDir", str(imgs))
     page.click("#loadButton")
-    expect(page.locator("#gridBody tr")).to_have_count(3)
+    expect(page.locator("#gridBody tr")).to_have_count(rows)
 
 
 def row(page, name):
@@ -415,7 +415,7 @@ def open_image(page, name):
 
 
 def test_image_dialog_moves_through_the_visible_rows_with_the_arrows_and_the_keys(page, imgs):
-    # 画像の左端・右端の←→とキーボードの←→で、表に見えている行（絞り込みに合う行）を表の順に移る。端の画像では押せない（止まる）
+    # 窓の左端・右端の←→とキーボードの←→で、表に見えている行（絞り込みに合う行）を表の順に移る。端の画像では押せない（止まる）
     load_dir(page, imgs)
     open_image(page, "a.png")
     expect(page.locator("#imagePrev")).to_be_disabled()
@@ -484,20 +484,96 @@ def test_image_dialog_marks_toggle_only_the_shown_row(page, imgs):
     expect(page.locator("#imageMarks .mark-btn.on")).to_have_text(["♤"])
 
 
-def test_image_dialog_puts_the_arrows_on_the_image_edges_and_the_marks_in_a_line_under_it(page, tmp_path):
-    # ←→は画像の左端・右端に重ね（縦は真ん中）、マークは画像の下にA〜L、★〜♤の順に1列で並べる。窓は画面に収まる
-    load_dir(page, make_images(tmp_path / "imgs" / "proj", {name: (900, 600) for name in ["a.png", "b.png", "c.png"]}))
-    open_image(page, "b.png")
-    page.wait_for_function("() => document.getElementById('imageFull').naturalWidth === 900")
-    img = page.locator("#imageFull").bounding_box()
-    prev, nxt = (page.locator(s).bounding_box() for s in ["#imagePrev", "#imageNext"])
-    assert img["x"] <= prev["x"] <= img["x"] + 8  # 左端
-    assert img["x"] + img["width"] - 8 <= nxt["x"] + nxt["width"] <= img["x"] + img["width"]  # 右端
+def test_image_dialog_keeps_the_arrows_and_the_buttons_in_place_whatever_the_image_size(page, tmp_path):
+    # 窓の大きさは画像に関わらず一定。画像は窓の中の枠の真ん中に、縦横の比を保って収める（はみ出すときだけ縮め、小さい画像は拡大しない）。
+    # ←→は枠の左端・右端（縦は真ん中）、枠の下に 行へ・A〜L・★〜♤ を1列に並べ、どの画像でも同じ位置。→と同じ場所を押し続けても、
+    # 窓は閉じずに次の画像へ移る（最後の画像では→が押せず、そのまま）。長いファイル名は1行で切り、位置を変えない。窓は画面に収まる
+    page.set_viewport_size({"width": 1440, "height": 800})
+    sizes = {"a.png": (1600, 500), "b.png": (500, 1600), "c.png": (120, 80), "d.png": (1000, 1000)}
+    load_dir(page, make_images(tmp_path / "imgs" / "proj", sizes), rows=4)
+    marks = page.locator("#imageMarks .mark-btn")
+
+    def layout():
+        boxes = [page.locator(s).bounding_box() for s in ["#imageDialog", "#imageTitle", "#imageStage", "#imagePrev", "#imageNext", "#imageJump"]]
+        return boxes + [marks.nth(i).bounding_box() for i in range(len(ONE) + len(MANY))]
+
+    def same(boxes, base):
+        return all(abs(b[k] - a[k]) <= 0.5 for a, b in zip(base, boxes) for k in ["x", "y", "width", "height"])
+
+    def fits(name):
+        w, h = sizes[name]
+        page.wait_for_function("([w, h]) => { const img = document.getElementById('imageFull'); "
+                               "return img.naturalWidth === w && img.naturalHeight === h; }", arg=[w, h])
+        img, stage = page.locator("#imageFull").bounding_box(), page.locator("#imageStage").bounding_box()
+        scale = min(1, stage["width"] / w, stage["height"] / h)
+        assert abs(img["width"] - w * scale) <= 1 and abs(img["height"] - h * scale) <= 1, name  # 比を保ち、小さい画像は拡大しない
+        assert abs(img["x"] + img["width"] / 2 - (stage["x"] + stage["width"] / 2)) <= 1, name  # 真ん中
+        assert abs(img["y"] + img["height"] / 2 - (stage["y"] + stage["height"] / 2)) <= 1, name
+
+    open_image(page, "a.png")
+    expect(page.locator("#imageJump")).to_have_text("行へ")
+    fits("a.png")
+    base = layout()
+    dialog, title, stage, prev, nxt, jump = base[:6]
+    assert stage["x"] <= prev["x"] <= stage["x"] + 8  # 枠の左端
+    assert stage["x"] + stage["width"] - 8 <= nxt["x"] + nxt["width"] <= stage["x"] + stage["width"]  # 枠の右端
     for box in (prev, nxt):
-        assert abs(box["y"] + box["height"] / 2 - (img["y"] + img["height"] / 2)) <= 1  # 縦の真ん中
-    marks = [page.locator("#imageMarks .mark-btn").nth(i).bounding_box() for i in range(len(ONE) + len(MANY))]
-    assert all(m["y"] >= img["y"] + img["height"] for m in marks)  # 画像の下
-    assert len({round(m["y"]) for m in marks}) == 1  # 1列
-    assert [m["x"] for m in marks] == sorted(m["x"] for m in marks)  # A〜L、★〜♤の順
-    dialog = page.locator("#imageDialog").bounding_box()
-    assert dialog["y"] + dialog["height"] <= page.viewport_size["height"]  # 窓は画面に収まる
+        assert abs(box["y"] + box["height"] / 2 - (stage["y"] + stage["height"] / 2)) <= 1  # 縦の真ん中
+    bar = [jump] + base[6:]
+    assert all(b["y"] >= stage["y"] + stage["height"] for b in bar)  # 枠の下
+    middles = [b["y"] + b["height"] / 2 for b in bar]
+    assert max(middles) - min(middles) <= 1  # 1列
+    assert [b["x"] for b in bar] == sorted(b["x"] for b in bar)  # 行へ・A〜L・★〜♤の順
+    view = page.viewport_size
+    assert dialog["x"] >= 0 and dialog["y"] >= 0
+    assert dialog["x"] + dialog["width"] <= view["width"] and dialog["y"] + dialog["height"] <= view["height"]  # 画面に収まる
+    point = (nxt["x"] + nxt["width"] / 2, nxt["y"] + nxt["height"] / 2)
+    for name in ["b.png", "c.png", "d.png"]:
+        page.mouse.click(*point)  # →と同じ場所を押す
+        expect(page.locator("#imageTitle")).to_have_text(name)
+        fits(name)
+        assert same(layout(), base), name
+    expect(page.locator("#imageNext")).to_be_disabled()
+    page.mouse.click(*point)  # 最後の画像: →は押せず、窓は閉じない
+    expect(page.locator("#imageDialog")).to_be_visible()
+    expect(page.locator("#imageTitle")).to_have_text("d.png")
+    page.evaluate("() => { document.getElementById('imageTitle').textContent = 'a very-long file name '.repeat(30) + '.png'; }")
+    assert same(layout(), base)  # 長いファイル名（空白やハイフン入り）も折り返さず、位置は変えない
+    assert page.evaluate("() => { const d = document.getElementById('imageDialog'); return d.scrollWidth <= d.clientWidth; }")  # 窓の外へはみ出さない
+
+
+def below_head(page, name):
+    """行の上端の、列の見出しの下端からの距離"""
+    head = page.evaluate("() => $('gridHead').querySelector('th').getBoundingClientRect().bottom")
+    return row(page, name).evaluate("tr => tr.getBoundingClientRect().top") - head
+
+
+def test_image_dialog_jump_shows_the_shown_row_right_below_the_head_behind_the_dialog(page, tmp_path):
+    # A〜Lの左の「行へ」: 背後の表を、窓で見ている画像の行へ動かす（列の見出しのすぐ下に出す）。窓は開いたままで、閉じても表はそのまま。
+    # 見ている行が絞り込みで隠れたら（窓でマークを外したときなど）押せない
+    page.set_viewport_size({"width": 1440, "height": 800})
+    names = [f"r{i:02d}.png" for i in range(30)]
+    load_dir(page, make_images(tmp_path / "imgs" / "proj", {name: (100, 100) for name in names}), rows=30)
+    open_image(page, "r00.png")
+    for _ in range(12):
+        page.keyboard.press("ArrowRight")
+    expect(page.locator("#imageTitle")).to_have_text("r12.png")
+    jump = page.locator("#imageJump")
+    expect(jump).to_be_enabled()
+    assert below_head(page, "r12.png") > 100  # 押す前は下の方
+    jump.click()
+    expect(page.locator("#imageDialog")).to_be_visible()  # 窓は開いたまま
+    assert abs(below_head(page, "r12.png")) <= 1
+    page.keyboard.press("Escape")
+    expect(page.locator("#imageDialog")).to_be_hidden()
+    assert abs(below_head(page, "r12.png")) <= 1  # 閉じても表は戻らない
+
+    mark(page, "r03.png", "A").click()
+    expect(mark(page, "r03.png", "A")).to_have_class(ON)
+    filter_button(page, "A").click()
+    expect(row(page, "r04.png")).to_be_hidden()
+    open_image(page, "r03.png")
+    expect(jump).to_be_enabled()
+    image_mark(page, "A").click()  # Aを外すと、絞り込みで隠れる
+    expect(row(page, "r03.png")).to_be_hidden()
+    expect(jump).to_be_disabled()
