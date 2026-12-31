@@ -1294,7 +1294,7 @@ def fold_button(page, section):
 
 
 def test_section_column_folds_narrow_and_opens_again(page, imgs):
-    # 見出しの右端の ◀ で列を細く畳み（入力のある行に ●）、▶ で元の幅に戻す
+    # 見出しの左端の ◀ で列を細く畳み（入力のある行に ●）、▶ で元の幅に戻す
     load_dir(page, imgs)
     write(page, "a.png", "looks: standing")
     width = "el => el.getBoundingClientRect().width"
@@ -1308,6 +1308,22 @@ def test_section_column_folds_narrow_and_opens_again(page, imgs):
     fold_button(page, "girl").click()
     expect(filled(page, "a.png")).to_have_text(["looks: standing"])
     assert cell(page, "a.png").evaluate(width) >= 220
+
+
+def test_fold_button_sits_at_the_left_end_of_the_section_head(page, imgs):
+    # 段落の列の ◀ は見出しの左端（◀ picture）。サムネイルの ▶ と、右端の列を開いたときの ◀ は、見出しの右端のまま
+    load_dir(page, imgs)
+    for section in ["picture", "girl", "action"]:
+        head = page.locator(f'#gridHead th[data-section="{section}"]').bounding_box()
+        fold = fold_button(page, section).bounding_box()
+        name = page.locator(f'#gridHead th[data-section="{section}"] .section-name').bounding_box()
+        assert fold["x"] - head["x"] <= 10, section  # 見出しの余白だけ
+        assert fold["x"] + fold["width"] <= name["x"], section  # 名前の左
+    open_side(page)
+    for button, th in [(".thumb-zoom", "th.thumb-head"), (".fold-side", "th.hint-head")]:
+        right = page.locator(f"#gridHead {th} {button}").bounding_box()
+        head = page.locator(f"#gridHead {th}").bounding_box()
+        assert head["x"] + head["width"] - (right["x"] + right["width"]) <= 10, button  # 右端（見出しの余白だけ）
 
 
 def test_clicking_a_folded_cell_opens_the_column_and_starts_editing(page, imgs):
