@@ -1236,7 +1236,7 @@ def test_add_and_remove_phrases_on_the_selected_rows(page, imgs):
     load_dir(page, imgs)
     row(page, "a.png").locator("td.thumb .tokens").click()
     row(page, "c.png").locator("td.thumb .tokens").click(modifiers=["Shift"])
-    expect(page.locator("#selectionInfo")).to_have_text("選択3行")
+    expect(page.locator("#moveButton")).to_have_text("実行3行")
 
     phrase_op(page, "add", "girl", "looks", "standing")
     expect(page.locator("#status")).to_have_text("3行に追加しました")
@@ -1244,7 +1244,7 @@ def test_add_and_remove_phrases_on_the_selected_rows(page, imgs):
         expect(filled(page, name)).to_have_text(["looks: standing"])
 
     row(page, "b.png").locator("td.thumb .tokens").click(modifiers=["Control"])
-    expect(page.locator("#selectionInfo")).to_have_text("選択2行")
+    expect(page.locator("#moveButton")).to_have_text("実行2行")
     phrase_op(page, "remove", "girl", "looks", "standing")
     expect(filled(page, "a.png")).to_have_count(0)
     expect(filled(page, "b.png")).to_have_text(["looks: standing"])
@@ -1954,7 +1954,7 @@ def test_token_jump_counts_deleted_rows_only_while_they_are_shown(page, tmp_path
     expect(jump).to_have_attribute("title", re.compile("r6.png"))
     row(page, "r2.png").locator("td.thumb .tokens").click()
     row(page, "r6.png").locator("td.thumb .tokens").click()
-    expect(page.locator("#selectionInfo")).to_have_text("選択1行")
+    expect(page.locator("#moveButton")).to_have_text("実行1行")
     page.locator("#deleteImagesButton").hover()
     page.mouse.down()
     page.wait_for_timeout(1300)
@@ -2015,14 +2015,14 @@ def test_editing_selects_the_row(page, imgs):
     load_dir(page, imgs)
     cell(page, "b.png").click()
     expect(row(page, "b.png")).to_have_class("selected")
-    expect(page.locator("#selectionInfo")).to_have_text("選択1行")
+    expect(page.locator("#moveButton")).to_have_text("実行1行")
 
 
 def test_phrase_form_is_always_shown_and_asks_for_rows_when_none_is_selected(page, imgs):
-    # 帯の語句の操作は、行を選んでいないときも出ている（選択0行）。行を選ばずに実行すると、行を選ぶよう伝え、何も変えない
+    # 帯の語句の操作は、行を選んでいないときも出ている（実行0行）。行を選ばずに実行すると、行を選ぶよう伝え、何も変えない
     load_dir(page, imgs)
     expect(page.locator("#moveForm")).to_be_visible()
-    expect(page.locator("#selectionInfo")).to_have_text("選択0行")
+    expect(page.locator("#moveButton")).to_have_text("実行0行")
     for mode, target in [("move", "body"), ("replace", "smile"), ("add", None), ("remove", None)]:
         page.evaluate("() => setStatus('')")
         phrase_op(page, mode, "girl", "looks", "standing", target)
@@ -2074,7 +2074,7 @@ def test_move_on_action_asks_for_replace(page, imgs):
     # actionはキーが無いので、移す先のキーが無い。移すで実行すると、置換を使うよう伝える（何も変えない）
     load_dir(page, imgs)
     write(page, "a.png", "girl waves.", section="action")
-    expect(page.locator("#selectionInfo")).to_have_text("選択1行")  # 入力欄を開いた行は選択中
+    expect(page.locator("#moveButton")).to_have_text("実行1行")  # 入力欄を開いた行は選択中
     page.select_option("#moveSection", "action")
     page.fill("#movePhrase", "girl waves")
     page.click("#moveButton")
@@ -2104,7 +2104,7 @@ def test_deselect_needs_a_long_press(page, imgs):
     row(page, "c.png").locator("td.thumb .tokens").click(modifiers=["Shift"])
     page.click("#deselectButton")
     expect(page.locator("#status")).to_have_text("1秒長押しすると、選択を解除します")
-    expect(page.locator("#selectionInfo")).to_have_text("選択3行")
+    expect(page.locator("#moveButton")).to_have_text("実行3行")
 
     page.locator("#deselectButton").hover()
     page.mouse.down()
@@ -2121,20 +2121,21 @@ def test_selecting_rows_does_not_shift_the_table(page, imgs):
     load_dir(page, imgs)
     before = page.locator("#grid").bounding_box()["y"]
     row(page, "a.png").locator("td.thumb .tokens").click()
-    expect(page.locator("#selectionInfo")).to_have_text("選択1行")
+    expect(page.locator("#moveButton")).to_have_text("実行1行")
     assert page.locator("#grid").bounding_box()["y"] == before
 
 
 def test_phrase_form_lines_up_and_keeps_its_width_in_every_mode(page, imgs):
-    # 2段目の帯の語句の操作: 選択N行・モード（移す・置換・追加・削除）・段落・キー・語句・→・移す先のキー・実行の順に、📍と同じ1行に並ぶ
+    # 2段目の帯の語句の操作: モード（移す・置換・追加・削除）・段落・キー・語句・→・移す先のキー・実行N行の順に、📍と同じ1行に並ぶ
     # （窓の幅1440px）。移す先のキーは移すのときだけ出し、置換ではその場所に置換後の語句を出す。追加・削除では→も隠す。
-    # 隠した欄も場所は取り、実行の位置は変わらない。一括入力の欄は語句の操作にまとめた
+    # 隠した欄も場所は取り、実行の位置は変わらない。一括入力の欄は語句の操作に、選択N行は実行のボタン（実行N行）にまとめた
     page.set_viewport_size({"width": 1440, "height": 800})
     load_dir(page, imgs)
     expect(page.locator("#moveMode option")).to_have_text(["移す", "置換", "追加", "削除"])
-    expect(page.locator("#moveButton")).to_have_text("実行")
+    expect(page.locator("#moveButton")).to_have_text("実行0行")
     expect(page.locator("#bulkForm")).to_have_count(0)
-    order = ["#selectionInfo", "#moveMode", "#moveSection", "#moveFrom", "#movePhrase", "#moveArrow", "#moveTo", "#moveButton",
+    expect(page.locator("#selectionInfo")).to_have_count(0)
+    order = ["#moveMode", "#moveSection", "#moveFrom", "#movePhrase", "#moveArrow", "#moveTo", "#moveButton",
              "#resumeButton", "#tokenJumpButton"]
     boxes = [page.locator(s).bounding_box() for s in order]
     assert [b["x"] for b in boxes] == sorted(b["x"] for b in boxes)
@@ -2188,4 +2189,4 @@ def test_hold_button_fills_while_pressed_and_resets_when_released_early(page, im
     assert 0 < width < button.evaluate("el => el.getBoundingClientRect().width")  # 途中まで伸びている
     page.mouse.up()
     expect(button).to_have_class("hold")
-    expect(page.locator("#selectionInfo")).to_have_text("選択1行")  # 1秒未満で離したので解除しない
+    expect(page.locator("#moveButton")).to_have_text("実行1行")  # 1秒未満で離したので解除しない
