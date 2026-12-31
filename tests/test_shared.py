@@ -787,6 +787,52 @@ def test_move_overlays_moves_only_once(api, tmp_path, base_dir):
     assert {p: p.stat().st_mtime_ns for p in files} == stamps
 
 
+# ---- 記号のエフェクト（0.6.25で、ハート・星・キラキラの記号もpictureのoverlayにした） ----
+
+def test_move_effect_symbols_moves_them_from_extra_to_overlay_even_after_the_overlays_were_moved(api, tool, tmp_path, base_dir):
+    # 起動したときに1回だけ、保存済みの全プロジェクトの、pictureのextraの語句のうち、記号として描いたハート・星・キラキラを
+    # overlayへ移す（0.6.18の移し替えを終えたデータでも。表・キャプション・単語のマークの設定と、共用辞書の語句）。星空の星は
+    # extraに残し、ほかの段落（guyのextra）は見ない。2回目の起動からは移さない（1回目のあとにextraに書いた記号は、書いたとおりに残す）
+    (base_dir / "data_work").mkdir(parents=True, exist_ok=True)
+    (base_dir / "data_work" / "overlays_moved").write_text("extra -> overlay\n", encoding="utf-8")
+    tool.shared = {**tool.shared, "phrases": [{"section": "picture", "key": "extra", "phrase": "floating hearts"},
+                                              {"section": "picture", "key": "extra", "phrase": "starry sky"}]}
+    tool.save_shared()
+    rows = load_scenes(api, tmp_path / "imgs" / "first", ["titanic.png"])
+    api.write(rows["titanic.png"], "extra: starry sky, floating hearts, sparkles\noverlay: speech bubble", section="picture")
+    api.write(rows["titanic.png"], "extra: floating hearts", section="guy")
+    api.post("/set_auto_mark", {"index": 0, "mark": {"section": "picture", "key": "extra", "phrase": "sparkles"}})
+    api.save()
+    out = base_dir / "data_out"
+
+    assert pictag.CaptionTool(base_dir=base_dir).move_effect_symbols() == 1  # 起動し直したとき
+    first = saved_table(base_dir, "first")
+    assert first["rows"][0]["texts"]["picture"] == "extra: starry sky\noverlay: speech bubble, floating hearts, sparkles"
+    assert first["rows"][0]["texts"]["guy"] == "extra: floating hearts"
+    caption = (out / "first" / "captions" / "titanic.caption").read_text(encoding="utf-8")
+    assert "  - extra: starry sky\n  - overlay: speech bubble, floating hearts, sparkles\n" in caption
+    assert first["auto_marks"][0] == {"section": "picture", "key": "overlay", "phrase": "sparkles"}
+    assert shared_of(base_dir)["phrases"] == [{"section": "picture", "key": "overlay", "phrase": "floating hearts"},
+                                              {"section": "picture", "key": "extra", "phrase": "starry sky"}]
+
+    rows = load_scenes(api, tmp_path / "imgs" / "second", ["roman_holiday.png"])
+    api.write(rows["roman_holiday.png"], "extra: vespa, floating hearts", section="picture")
+    api.save()
+    assert pictag.CaptionTool(base_dir=base_dir).move_effect_symbols() == 0
+    assert saved_table(base_dir, "second")["rows"][0]["texts"]["picture"] == "extra: vespa, floating hearts"
+
+
+def test_migrate_saved_data_moves_effect_symbols_on_start_after_the_overlays_were_moved(api, tmp_path, base_dir):
+    # 起動したときに、0.6.18の移し替えを終えたデータでも、pictureのextraの記号のエフェクトをoverlayへ移す
+    (base_dir / "data_work").mkdir(parents=True, exist_ok=True)
+    (base_dir / "data_work" / "overlays_moved").write_text("extra -> overlay\n", encoding="utf-8")
+    rows = load_scenes(api, tmp_path / "imgs" / "first", ["roman_holiday.png"])
+    api.write(rows["roman_holiday.png"], "extra: vespa, floating hearts", section="picture")
+    api.save()
+    pictag.migrate_saved_data(pictag.CaptionTool(base_dir=base_dir))
+    assert saved_table(base_dir, "first")["rows"][0]["texts"]["picture"] == "extra: vespa\noverlay: floating hearts"
+
+
 def test_migrate_saved_data_moves_part_states_and_overlays_on_start(api, tmp_path, base_dir):
     # 起動したときに、前のデータを今の形にする（girlのlooksの部位の状態はheadへ、pictureのextraの吹き出しはoverlayへ）
     rows = load_scenes(api, tmp_path / "imgs" / "first", ["roman_holiday.png"])

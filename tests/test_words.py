@@ -196,6 +196,21 @@ def test_names_overlay_finds_phrases_naming_what_is_drawn_over_the_picture():
             if names_overlay(p)] == []
 
 
+def test_names_effect_symbol_finds_hearts_stars_and_sparkles_drawn_as_symbols():
+    # 記号として描いたハート・星・キラキラ: ハート・キラキラの語が語句の終わりか、そのあとに場所・つなぎ・記号の印の語が続くもの
+    # （pink hearts・hearts in the air・heart symbols）と、星の語がそうで、floating・effect・symbolなどの印が付くもの
+    # （floating stars・star effect）。星だけの語句（夜空の星）・ハートなどの形の物（heart balloon）・人物の部位を含む語句
+    # （sparkles in eyes）・光の効果は除く。画像の上に描いた物（names_overlay）にも入る
+    from words import names_effect_symbol, names_overlay
+    symbols = ["hearts", "pink hearts", "Floating Hearts", "hearts in the air", "hearts and stars", "heart symbols", "spoken heart",
+               "heart (symbol)", "star effect", "star symbols", "floating stars", "sparkles", "pink sparkles", "sparkle effects"]
+    assert [p for p in symbols if not names_effect_symbol(p)] == []
+    assert [p for p in symbols if not names_overlay(p)] == []
+    assert [p for p in ["stars", "twinkling stars", "stars in the sky", "starry sky", "shooting star", "heart balloon",
+                        "floating heart balloons", "heart-shaped balloon", "star-shaped pillow", "sparkling eyes",
+                        "sparkles in eyes", "light effects", "lens flare"] if names_effect_symbol(p)] == []
+
+
 @pytest.mark.parametrize("text, expected", [
     # extraの行の、画像の上に描いた物の語句だけを、確定タグの並びの位置（extraの次）のoverlayの行へ。ほかのキーの語句は見ない
     ("place: beach, text\nview: from side\nextra: palm tree, speech bubble, Japanese text",
