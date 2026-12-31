@@ -32,7 +32,7 @@ WORD_COUNT = 10     # 段落ごとに渡す語句の数（多い順）
 IMAGE_SIDE = 1024   # 送る画像の長辺（画像のトークン数を抑える）
 
 # 指示文。省く指示のすぐあとに、主演・助演の人物は上半身だけ・下半身だけ・大半が画面外でも段落を書くと頼む（肩を組む・
-# 手をつなぐ・腰に抱きつく・お姫様抱っこのように、ほかの人物と関わる人物は特に。大半が画面外の人物は、当てはまらない
+# 手をつなぐ・腰に抱きつく・お姫様抱っこのように、主演と関わる人物は特に。大半が画面外の人物は、当てはまらない
 # 段落として省かれることが多かった）。群衆のような背景の人は背景で、人物の段落にしない（全員と頼むと、背景の人まで
 # 人物の段落に入るおそれがあるので）
 INSTRUCTIONS = ("You write training captions for an image generation model. Describe the image in exactly this structured "
@@ -45,9 +45,9 @@ INSTRUCTIONS = ("You write training captions for an image generation model. Desc
                 "clothes and body are only for permanent features. "
                 "Match the vocabulary and level of detail of the example captions. Leave out sections and keys that do not "
                 "apply. Write a section for each person in a main or supporting role, even one with only the upper or "
-                "lower body drawn or mostly out of frame, especially one who interacts with another character, such as by "
-                "putting an arm around their shoulders, holding hands, hugging their waist or giving a princess carry; "
-                "people in the background, such as a crowd, are part of the background, not characters. "
+                "lower body drawn or mostly out of frame, especially one who interacts with a main character, such as "
+                "by putting an arm around their shoulders, holding hands, hugging their waist or giving them a princess "
+                "carry. People in the background, such as a crowd, are part of the background, not characters. "
                 "Output only the caption.")
 # 指示文のあとに置く断り（何行かは、もう正しく書けているかもしれない）
 CAUTION = 'caution: It is possible that some parts (a few lines) have been filled in correctly.'

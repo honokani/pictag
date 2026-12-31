@@ -132,14 +132,14 @@ def test_system_prompt_puts_the_state_of_a_face_part_in_head_and_other_temporary
 
 def test_system_prompt_asks_for_each_person_in_a_main_or_supporting_role_even_when_mostly_out_of_frame():
     # 主演・助演の人物は、上半身だけ・下半身だけ・大半が画面外でも段落を書く（肩を組む・手をつなぐ・腰に抱きつく・
-    # お姫様抱っこのように、ほかの人物と関わる人物は特に）。群衆のような背景の人は背景で、人物の段落にしない。
+    # お姫様抱っこのように、主演と関わる人物は特に）。群衆のような背景の人は背景で、人物の段落にしない。
     # 省く指示のすぐあとに置く（大半が画面外の人物を、当てはまらない段落として省かないように）
     prompt = system_prompt([("girl", SUBJECT)])
     assert ("Leave out sections and keys that do not apply. "
             "Write a section for each person in a main or supporting role, even one with only the upper or lower body "
-            "drawn or mostly out of frame, especially one who interacts with another character, such as by putting "
-            "an arm around their shoulders, holding hands, hugging their waist or giving a princess carry; "
-            "people in the background, such as a crowd, are part of the background, not characters. "
+            "drawn or mostly out of frame, especially one who interacts with a main character, such as by putting "
+            "an arm around their shoulders, holding hands, hugging their waist or giving them a princess carry. "
+            "People in the background, such as a crowd, are part of the background, not characters. "
             "Output only the caption.") in prompt
 
 
