@@ -9,8 +9,8 @@ import pytest
 import app as pictag
 from comfyui import words_prompt
 from draft import (CAUTION, EXAMPLE_COUNT, INSTRUCTIONS, REWRITE_INTRO, SAMPLE_COUNT, WORD_ROW_COUNT, characters_note,
-                   clear_drafts, count_sentences, drop_overlaps, fill_section, frequent_words, is_sparse, keep_word_marks, match_section,
-                   overlaps, parse_caption, pick_random_samples, pick_samples, pick_tiered_samples, reference_words,
+                   clear_drafts, count_sentences, drop_character_overlaps, drop_overlaps, fill_section, frequent_words, is_sparse,
+                   keep_word_marks, match_section, overlaps, parse_caption, pick_random_samples, pick_samples, pick_tiered_samples, reference_words,
                    skeleton, system_prompt, tidy_sentences, tidy_view, user_prompt, view_groups, view_rule,
                    written_skeleton)
 from helpers import FakeComfy, FakeMuse, make_images
@@ -21,10 +21,11 @@ from subjects import base_name
 PICTURE = ["place", "characters", "vibes", "view", "extra", "overlay"]
 SUBJECT = ["looks", "clothes", "body"]
 # ひな形のpictureのextra・overlayとelseに添える、書くもの（extraは場面の物で、吹き出し・文字・記号（ハートなど）・隠しはoverlayへ。
-# overlayは画像の上に描いた物（ハート・星・キラキラの記号も）で、人物に描いた汗などはその人物のlooksへ。elseの例には、actionの文に
-# 書く姿勢を入れない）
+# 人物の汗や涙などは、その人物の段落へ。overlayは画像の上に描いた物（ハート・星・キラキラの記号も）で、人物に描いた汗などはその
+# 人物のlooksへ。elseの例には、actionの文に書く姿勢を入れない）
 EXTRA_LINE = ("  - extra: (other notable things in the scene that place does not name, such as objects; "
-              "speech bubbles, text, symbols such as floating hearts, and censoring go to overlay; nothing about the characters)")
+              "speech bubbles, text, symbols such as floating hearts, and censoring go to overlay; "
+              "nothing about the characters, such as sweat drops or tears, which go to that character's section)")
 OVERLAY_LINE = ("  - overlay: (what is drawn over the picture rather than in the scene, such as speech bubbles, text, "
                 "sound effects, symbols such as floating hearts, stars or sparkles, or censoring such as a mosaic; "
                 "a mark drawn on a character, such as a sweat drop, goes to that character's looks)")
@@ -479,6 +480,17 @@ def test_overlaps_when_either_phrase_contains_the_other_by_words():
     assert not overlaps("panel", "pane") and not overlaps("floor lamp", "tiled floor")
 
 
+def test_overlaps_does_not_ask_the_word_form_but_compares_a_single_word_only_with_a_single_word():
+    # 複数形・-ing・-edの違いは同じ語とみる（sweat dropsとsweat dropping、white dressesとwhite dress、smileとsmiling）。
+    # ただし1語の語句は、ほかの1語の語句とだけ形違いで比べる（人物のglassesで、場面のlarge glass paneを外さない）。
+    # 短い語（ring・red）は形をそろえない
+    assert overlaps("sweat drops", "Sweat dropping") and overlaps("sweat drops", "big sweat dropping on forehead")
+    assert overlaps("white dresses", "white dress") and overlaps("blushed cheeks", "blushing cheeks")
+    assert overlaps("sweat", "sweating") and overlaps("tears", "tear") and overlaps("smile", "smiling")
+    assert not overlaps("glasses", "large glass pane") and not overlaps("standing", "microphone stand")
+    assert not overlaps("ring", "red")
+
+
 def test_drop_overlaps_leaves_out_extra_phrases_found_elsewhere_in_the_caption():
     # 答えのpictureのextraから、キャプションのほかの所（答えのほかの行と、その行の入力。pictureのほかのキー・action・
     # 人物の段落）と重なる語句を外す。placeかextraかは決めず、重なったらextraから外す。今のextraとは比べない
@@ -492,6 +504,23 @@ def test_drop_overlaps_leaves_out_extra_phrases_found_elsewhere_in_the_caption()
         ("girl", ["looks: standing", "extra: hairclip"])]
     # 語句が残らなければ、extraの行ごと外す
     assert drop_overlaps([("picture", ["extra: tiled floor"])], {"picture": "place: tiled floor"}) == [("picture", [])]
+
+
+def test_drop_overlaps_leaves_out_what_a_character_section_says_in_another_word_form():
+    # 人物の段落に書いたこと（looksのsweat dropping）を、答えのextraで語の形を変えてくり返したもの（sweat drops）も外す
+    blocks = [("picture", ["extra: palm tree, sweat drops"]), ("guy", ["looks: sweat dropping"])]
+    assert drop_overlaps(blocks, {}) == [("picture", ["extra: palm tree"]), ("guy", ["looks: sweat dropping"])]
+
+
+def test_drop_character_overlaps_leaves_out_extra_phrases_that_a_character_section_of_the_row_says():
+    # pictureの入力のextraの行から、人物の段落の入力（elseも）の語句と重なる語句を外す（語の形の違いは問わない）。ほかの行は
+    # そのまま（overlayの行は、重なっても外さない）。語句が残らなければ行ごと外し、外すものが無ければ入力のまま（書き方も変えない）
+    others = ["looks: sweat dropping\nclothes: white socks", "dog: brown fur"]
+    assert drop_character_overlaps("place: beach\nextra: palm tree, Sweat drops, white socks, brown fur\noverlay: sweat drops",
+                                   others) == "place: beach\nextra: palm tree\noverlay: sweat drops"
+    assert drop_character_overlaps("extra: sweat drops", others) == ""
+    assert drop_character_overlaps("place: beach,palm tree\nextra: palm tree,  blue sky", others) == \
+        "place: beach,palm tree\nextra: palm tree,  blue sky"
 
 
 def test_tidy_sentences_splits_ends_and_orders_the_sentences_of_action():
