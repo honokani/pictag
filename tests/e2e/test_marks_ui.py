@@ -398,3 +398,106 @@ def test_unset_word_mark_button_shows_a_hint_instead_of_filtering(page, imgs):
     without_button(page, "㉔").click()  # 下の段の ☓ も同じ
     expect(page.locator("#status")).to_have_text("右クリックで、段落・キー・語句を選びます（その語句のある行に付きます）")
     expect(without_button(page, "㉔")).not_to_have_class(ON)
+
+
+# ---- 大きい画像の窓（行のサムネイルの画像を押すと開く）: ←→で移り、画像の下でマークを付け外しする ----
+
+def image_mark(page, symbol):
+    """大きい画像の窓の、画像の下のマークのボタン（記号で指す）"""
+    kind, number = ("one", ONE.index(symbol)) if symbol in ONE else ("many", MANY.index(symbol))
+    return page.locator(f'#imageMarks .mark-btn[data-kind="{kind}"][data-mark="{number}"]')
+
+
+def open_image(page, name):
+    row(page, name).locator("td.thumb img").click()
+    expect(page.locator("#imageDialog")).to_be_visible()
+    expect(page.locator("#imageTitle")).to_have_text(name)
+
+
+def test_image_dialog_moves_through_the_visible_rows_with_the_arrows_and_the_keys(page, imgs):
+    # 画像の左端・右端の←→とキーボードの←→で、表に見えている行（絞り込みに合う行）を表の順に移る。端の画像では押せない（止まる）
+    load_dir(page, imgs)
+    open_image(page, "a.png")
+    expect(page.locator("#imagePrev")).to_be_disabled()
+    page.click("#imageNext")
+    expect(page.locator("#imageTitle")).to_have_text("b.png")
+    expect(page.locator("#imageFull")).to_have_attribute("src", "/image/b.png")
+    expect(page.locator("#imagePrev")).to_be_enabled()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#imageTitle")).to_have_text("c.png")
+    expect(page.locator("#imageNext")).to_be_disabled()
+    page.keyboard.press("ArrowRight")  # 端では止まる
+    expect(page.locator("#imageTitle")).to_have_text("c.png")
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator("#imageTitle")).to_have_text("b.png")
+    page.click("#imagePrev")
+    expect(page.locator("#imageTitle")).to_have_text("a.png")
+    page.keyboard.press("Escape")
+    expect(page.locator("#imageDialog")).to_be_hidden()
+
+    mark(page, "a.png", "A").click()  # 絞り込みで隠れた行（b）は飛ばす
+    expect(mark(page, "a.png", "A")).to_have_class(ON)
+    mark(page, "c.png", "A").click()
+    expect(mark(page, "c.png", "A")).to_have_class(ON)
+    filter_button(page, "A").click()
+    expect(row(page, "b.png")).to_be_hidden()
+    open_image(page, "a.png")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#imageTitle")).to_have_text("c.png")
+    expect(page.locator("#imageNext")).to_be_disabled()
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator("#imageTitle")).to_have_text("a.png")
+
+
+def test_image_dialog_marks_toggle_only_the_shown_row(page, imgs):
+    # 画像の下のA〜L・★〜♤は、見ている画像の行だけに付け外しする（選択中の行でも、ほかの選択中の行には付けない）。
+    # 付いているマークは押された見た目で、A〜Lは1つだけ。行を移ると、その行のマークに変わる
+    load_dir(page, imgs)
+    select(page, "a.png")
+    select(page, "b.png", ["Control"])
+    expect(page.locator("#selectionInfo")).to_have_text("選択2行")
+    open_image(page, "a.png")
+    expect(page.locator('#imageMarks .mark-btn[data-kind="one"]')).to_have_text(list(ONE))
+    expect(page.locator('#imageMarks .mark-btn[data-kind="many"]')).to_have_text(list(MANY))
+    expect(page.locator("#imageMarks .mark-btn.on")).to_have_count(0)
+    image_mark(page, "A").click()
+    expect(image_mark(page, "A")).to_have_class(ON)
+    expect(mark(page, "a.png", "A")).to_have_class(ON)
+    expect(mark(page, "b.png", "A")).not_to_have_class(ON)  # 選択中でも、見ていない行には付けない
+    image_mark(page, "B").click()  # A〜Lは1つだけ
+    expect(image_mark(page, "B")).to_have_class(ON)
+    expect(image_mark(page, "A")).not_to_have_class(ON)
+    image_mark(page, "B").click()  # もう一度押すと外す
+    expect(image_mark(page, "B")).not_to_have_class(ON)
+    expect(mark(page, "a.png", "B")).not_to_have_class(ON)
+    image_mark(page, "★").click()
+    image_mark(page, "♤").click()
+    expect(page.locator("#imageMarks .mark-btn.on")).to_have_text(["★", "♤"])
+    image_mark(page, "★").click()
+    expect(page.locator("#imageMarks .mark-btn.on")).to_have_text(["♤"])
+    expect(mark(page, "a.png", "♤")).to_have_class(ON)
+    expect(mark(page, "b.png", "♤")).not_to_have_class(ON)
+    page.click("#imageNext")  # bのマークに変わる（何も無い）
+    expect(page.locator("#imageTitle")).to_have_text("b.png")
+    expect(page.locator("#imageMarks .mark-btn.on")).to_have_count(0)
+    page.click("#imagePrev")
+    expect(page.locator("#imageMarks .mark-btn.on")).to_have_text(["♤"])
+
+
+def test_image_dialog_puts_the_arrows_on_the_image_edges_and_the_marks_in_a_line_under_it(page, tmp_path):
+    # ←→は画像の左端・右端に重ね（縦は真ん中）、マークは画像の下にA〜L、★〜♤の順に1列で並べる。窓は画面に収まる
+    load_dir(page, make_images(tmp_path / "imgs" / "proj", {name: (900, 600) for name in ["a.png", "b.png", "c.png"]}))
+    open_image(page, "b.png")
+    page.wait_for_function("() => document.getElementById('imageFull').naturalWidth === 900")
+    img = page.locator("#imageFull").bounding_box()
+    prev, nxt = (page.locator(s).bounding_box() for s in ["#imagePrev", "#imageNext"])
+    assert img["x"] <= prev["x"] <= img["x"] + 8  # 左端
+    assert img["x"] + img["width"] - 8 <= nxt["x"] + nxt["width"] <= img["x"] + img["width"]  # 右端
+    for box in (prev, nxt):
+        assert abs(box["y"] + box["height"] / 2 - (img["y"] + img["height"] / 2)) <= 1  # 縦の真ん中
+    marks = [page.locator("#imageMarks .mark-btn").nth(i).bounding_box() for i in range(len(ONE) + len(MANY))]
+    assert all(m["y"] >= img["y"] + img["height"] for m in marks)  # 画像の下
+    assert len({round(m["y"]) for m in marks}) == 1  # 1列
+    assert [m["x"] for m in marks] == sorted(m["x"] for m in marks)  # A〜L、★〜♤の順
+    dialog = page.locator("#imageDialog").bounding_box()
+    assert dialog["y"] + dialog["height"] <= page.viewport_size["height"]  # 窓は画面に収まる
