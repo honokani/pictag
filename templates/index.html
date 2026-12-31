@@ -211,10 +211,17 @@
         <button type="button" id="autoMarkClear">外す</button>
     </form>
 
+    <!-- 大きい画像（行のサムネイルの画像を押すと開く）: 画像の左端・右端の←→（キーボードの←→も）で、表に見えている行を表の順に移る。
+         画像の下のA〜L・★〜♤は、見ている画像の行だけに付け外しする -->
     <dialog id="imageDialog">
         <form method="dialog"><button class="close" aria-label="閉じる">×</button></form>
         <p id="imageTitle"></p>
-        <img id="imageFull" alt="">
+        <div id="imageStage">
+            <img id="imageFull" alt="">
+            <button type="button" id="imagePrev" class="image-nav" aria-label="前の画像" title="前の画像（←）">←</button>
+            <button type="button" id="imageNext" class="image-nav" aria-label="次の画像" title="次の画像（→）">→</button>
+        </div>
+        <div id="imageMarks"></div>
     </dialog>
 
     <dialog id="verbDialog" aria-label="動詞の形をそろえる">
