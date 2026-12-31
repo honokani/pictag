@@ -19,7 +19,7 @@ RESERVED_SECTIONS = {'サムネイル', 'is_dead', 'mark', 'marks', 'edited_at',
 
 # 確定タグ: 段落ごとのキーの並び（空の欄にも出す）。段落の名前（A, B を除いた名前でも）の組が無い人物などの段落
 # （guy / dog …）にはsubjectを使う。girlだけhead（顔と髪。変わらないものも、部位の今の状態（closed eyesなど）も。looksは人物全体の一時的なもの）をlooksの次に置く。
-# pictureのextraはplaceに書かない場面の物、overlayは画像の上に描いた物（吹き出し・文字・隠しなど）
+# pictureのextraはplaceに書かない場面の物、overlayは画像の上に描いた物（吹き出し・文字・隠し・ハートなどの記号など）
 DEFAULT_TEMPLATES = {'picture': ['place', 'characters', 'vibes', 'view', 'extra', 'overlay'], 'subject': ['looks', 'clothes', 'body'],
                      'girl': ['looks', 'head', 'clothes', 'body']}
 AUTO_KEYS = ['characters']  # 自動で作るキー（入力欄には出さない）
@@ -50,6 +50,15 @@ PLACING_WORDS = frozenset({'on', 'with', 'in', 'of', 'at'})
 OVERLAY_WORDS = frozenset({'subtitle', 'subtitles', 'onomatopoeia', 'sfx', 'watermark', 'watermarks', 'signature',
                            'signatures'})
 EFFECT_WORDS = frozenset({'effect', 'effects'})
+# 記号のエフェクト（names_effect_symbol）: 記号として描いたハート・星・キラキラ。記号の語が語句の終わりか、そのあとに場所・つなぎ・
+# 記号の印の語（AROUND_WORDS・SYMBOL_MARKS）が続くとき、その語を語句の主（あるじ）とみる。主がハート・キラキラの語なら記号
+# （pink hearts・hearts in the air・heart symbols）。星の語は夜空の星にも使うので、印（floating・effect・symbolなど）が付くときだけ
+# （floating stars・star effect）。主でないもの（heart balloon・heart-shaped pillowなどの形の物）と、人物の部位（HEAD_PARTS）を
+# 含む語句（sparkles in eyes。その人物の段落に書く）は除く。0.6.25で、登場人物に見えていない記号の多くを画像の上に描いた物にした
+SYMBOL_WORDS = frozenset({'heart', 'hearts', 'star', 'stars', 'sparkle', 'sparkles'})
+LONE_SYMBOL_WORDS = frozenset({'heart', 'hearts', 'sparkle', 'sparkles'})  # 主なら、それだけで記号
+SYMBOL_MARKS = frozenset({'symbol', 'symbols', 'effect', 'effects', 'floating', 'spoken'})
+AROUND_WORDS = frozenset({'in', 'on', 'at', 'around', 'above', 'over', 'behind', 'all', 'everywhere', 'and', 'or'})
 
 
 def count_words(section_texts):
@@ -409,15 +418,27 @@ def names_head_part(phrase):
     return bool(words & HEAD_PARTS) and not words & NOT_HEAD_STATES
 
 
+def names_effect_symbol(phrase):
+    """語句が、記号として描いたハート・星・キラキラ（SYMBOL_WORDSなどの決まり）を名指しするか（人物の部位を含むものは除く。
+    大文字小文字は問わない）"""
+    words = [w.lower() for w in WORD.findall(phrase)]
+    found = set(words)
+    heads = {w for w, after in zip(words, [*words[1:], None])
+             if w in SYMBOL_WORDS and (after is None or after in AROUND_WORDS or after in SYMBOL_MARKS)}
+    return not found & HEAD_PARTS and (bool(heads & LONE_SYMBOL_WORDS) or (bool(heads) and bool(found & SYMBOL_MARKS)))
+
+
 def names_overlay(phrase):
-    """語句が画像の上に描いた物（吹き出し・文字・効果音・隠しなど。OVERLAY_WORDSなどの決まり）を名指しするか（大文字小文字は問わない）"""
+    """語句が画像の上に描いた物（吹き出し・文字・効果音・隠し・記号のエフェクトなど。OVERLAY_WORDSなどの決まり）を名指しするか
+    （大文字小文字は問わない）"""
     words = [w.lower() for w in WORD.findall(phrase)]
     found = set(words)
     return any((bool(found & SPEECH_WORDS) and bool(found & BUBBLE_WORDS),
                 bool(words) and words[-1] in TEXT_WORDS and not found & PLACING_WORDS,
                 bool(found & OVERLAY_WORDS),
                 'sound' in found and bool(found & EFFECT_WORDS),
-                any(w.startswith('censor') for w in words)))
+                any(w.startswith('censor') for w in words),
+                names_effect_symbol(phrase)))
 
 
 def move_named(text, src, dst, keys, names):

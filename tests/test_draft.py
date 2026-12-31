@@ -20,13 +20,14 @@ from subjects import base_name
 
 PICTURE = ["place", "characters", "vibes", "view", "extra", "overlay"]
 SUBJECT = ["looks", "clothes", "body"]
-# ひな形のpictureのextra・overlayとelseに添える、書くもの（extraは場面の物で、吹き出し・文字・隠しはoverlayへ。overlayは画像の
-# 上に描いた物で、人物に描いた汗などはその人物のlooksへ。elseの例には、actionの文に書く姿勢を入れない）
+# ひな形のpictureのextra・overlayとelseに添える、書くもの（extraは場面の物で、吹き出し・文字・記号（ハートなど）・隠しはoverlayへ。
+# overlayは画像の上に描いた物（ハート・星・キラキラの記号も）で、人物に描いた汗などはその人物のlooksへ。elseの例には、actionの文に
+# 書く姿勢を入れない）
 EXTRA_LINE = ("  - extra: (other notable things in the scene that place does not name, such as objects; "
-              "speech bubbles, text and censoring go to overlay; nothing about the characters)")
+              "speech bubbles, text, symbols such as floating hearts, and censoring go to overlay; nothing about the characters)")
 OVERLAY_LINE = ("  - overlay: (what is drawn over the picture rather than in the scene, such as speech bubbles, text, "
-                "sound effects or censoring such as a mosaic; a mark drawn on a character, such as a sweat drop, "
-                "goes to that character's looks)")
+                "sound effects, symbols such as floating hearts, stars or sparkles, or censoring such as a mosaic; "
+                "a mark drawn on a character, such as a sweat drop, goes to that character's looks)")
 ELSE_LINE = "  - (only main characters that are not people, such as an animal or a monster; e.g. dog: brown fur, long ears)"
 # ひな形の人物の段落のキーに添える、書くもの（looksは一時的なもの（視線はactionへ）。headは顔と髪で、変わらないものと部位の今の状態（closed eyesなど）。clothes・bodyは普遍的なもの。headの無い段落では、髪はbody、部位の状態はlooks）
 LOOKS_LINE = ("  - looks: (temporary states only, such as expression; the state of a part of the face or hair, such as open mouth, "
