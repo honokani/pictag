@@ -388,15 +388,20 @@ dialog { max-width: 92vw; max-height: 92vh; padding: 8px 12px; border: 1px solid
 dialog::backdrop { background: rgba(0, 0, 0, .55); }
 dialog .close { float: right; border: none; font-size: 20px; line-height: 1; }
 dialog img { display: block; max-width: 88vw; max-height: 80vh; margin: 0 auto; }
-#imageTitle { margin: 0 0 6px; font-weight: 600; }
-/* 大きい画像の窓: ←→は画像の左端・右端に重ねる（縦は真ん中。端の画像では押せない）。画像の下にA〜L・★〜♤を1列に並べる。
-   画像の高さは、名前の行とマークの列を足しても窓（画面の高さの92%まで）に収まるまで */
-#imageStage { position: relative; width: fit-content; margin: 0 auto; }
-#imageFull { max-height: min(80vh, calc(92vh - 90px)); }
+/* 大きい画像の窓: 大きさを画面から決めて一定にする（画像の大きさ・縦横で、←→と下のボタンの位置を変えない）。上から ファイル名（1行。
+   長ければ…で切る）・画像の枠（残りの高さ全部）・行へ・A〜L・★〜♤の列。画像は枠の真ん中に、縦横の比を保って収める（はみ出すときだけ
+   縮め、小さい画像は拡大しない）。←→は枠の左端・右端に重ねる（縦は真ん中。端の画像では押せない） */
+#imageDialog[open] { display: flex; flex-direction: column; width: min(92vw, 1600px); height: 92vh; }
+#imageDialog > form { position: absolute; top: 6px; right: 10px; }
+#imageTitle { margin: 0 0 6px; padding-right: 32px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#imageStage { position: relative; flex: 1; min-height: 0; }
+#imageFull { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; }
 .image-nav { position: absolute; top: 50%; transform: translateY(-50%); padding: 10px 8px; font-size: 20px; line-height: 1; background: rgba(255, 255, 255, .85); }
 #imagePrev { left: 4px; }
 #imageNext { right: 4px; }
-#imageMarks { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; margin-top: 6px; }
+#imageBar { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 6px; }
+#imageJump { padding: 0 8px; font-size: 12px; line-height: 1.6; }
+#imageMarks { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; }
 .image-mark-group { display: flex; gap: 2px; }
 /* 動詞の形をそろえる窓: 案の一覧（長ければ中でスクロール）と、入れるボタン */
 #verbDialog { width: 640px; }
