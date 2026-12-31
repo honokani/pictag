@@ -763,7 +763,7 @@ function applyDictionary(body) {
 
 // ---- 表 ----
 
-// 段落の見出し: 名前（固定でない段落はダブルクリックで改名、× で外す）と、右端の ◀（列を細く畳む）。畳んだ列は ▶ だけ。
+// 段落の見出し: 左端の ◀（列を細く畳む）と、名前（固定でない段落はダブルクリックで改名、× で外す）。畳んだ列は ▶ だけ。
 // action には ⇄（文の動詞の形をそろえる）
 function sectionHeadHtml(s) {
     const name = escapeHtml(s);
@@ -779,8 +779,8 @@ function sectionHeadHtml(s) {
         ? '<button type="button" class="verb-forms" title="文の動詞の形（is doing / does）を、動詞ごとに多い方にそろえる（一覧で確かめてから入れる）" ' +
           'aria-label="動詞の形をそろえる">⇄</button>'
         : '';
-    return `<th data-section="${name}"><div class="section-head">${label}${verbs}` +
-        `<button type="button" class="fold-section" title="この列を畳む" aria-label="${name} を畳む">◀</button></div></th>`;
+    return `<th data-section="${name}"><div class="section-head">` +
+        `<button type="button" class="fold-section" title="この列を畳む" aria-label="${name} を畳む">◀</button>${label}${verbs}</div></th>`;
 }
 
 // サムネイルの見出し: 右端の ▶ で1.5倍に広げ、◀ で元の大きさに戻す。titleは欄の上の1行の説明

@@ -188,9 +188,10 @@ td.cell .editor .field.inline > .field-key { flex: none; margin-right: 4px; }
 td.cell .editor .field.inline > .ws { flex: 1; min-width: 0; }
 td.cell .field-key { cursor: default; }
 
-/* 見出しの右端の ◀ で段落の列を細く畳み、▶ で開く。畳んだ列の欄は、入力のある行に ● だけ（picture・action の幅より後ろに置いて優先する） */
+/* 見出しの左端の ◀ で段落の列を細く畳み、▶ で開く。畳んだ列の欄は、入力のある行に ● だけ（picture・actionの幅より後ろに置いて優先する） */
 th .section-head { display: flex; align-items: center; }
-th .fold-section, th .thumb-zoom, th .fold-side { margin-left: auto; border: none; background: none; padding: 0 4px; color: #888; }  /* サムネイルと右端の列の ▶ / ◀ も同じ見た目 */
+th .fold-section, th .thumb-zoom, th .fold-side { border: none; background: none; padding: 0 4px; color: #888; }  /* サムネイルと右端の列の ▶ / ◀ も同じ見た目 */
+th .thumb-zoom, th .fold-side { margin-left: auto; }  /* サムネイルと右端の列の ▶ / ◀ は見出しの右端（段落の列の ◀ は左端） */
 th .verb-forms { border: none; background: none; padding: 0 4px; color: #888; }  /* action の ⇄（名前のすぐ右） */
 th.folded, td.cell.folded { width: 28px; min-width: 28px; max-width: 28px; padding: 4px 0; text-align: center; }
 td.cell.folded { color: #888; cursor: pointer; }
