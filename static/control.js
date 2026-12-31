@@ -30,7 +30,7 @@ const state = {
     draftPublic: 0,        // 見本が足りないときに補う、公開の例の数（サーバーの public_samples.SCENES）
     draftSparseLines: 0,   // actionの行（空行を除く）がこの数以下の行は見本にしない（draft.pyのSPARSE_ACTION_LINES）
     draftBusy: new Map(),  // 下書きを頼んでいる行の index → 押したボタン（near / mark / overwrite / random）
-    draftRun: null,        // 選んだ行に1行ずつ頼んでいる間の {mode, cur, all, stop}（📍の右の🤖🔖🔄🎲。終わればnull）
+    draftRun: null,        // 選んだ行に1行ずつ頼んでいる間の {mode, cur, all, stop}（💯の右の🤖🔖🔄🎲。終わればnull）
     draftLastRun: null,    // 最後に終わったdraftRun（ボタンの下に(終了：今/全部)で、次に押すまで残す）
     thumbBase: null,      // 広げる前のサムネイルの大きさ（px。picture の欄の高さから測る）
     markChoices: {one: [], many: [], auto: []},  // マークの記号（番号の順。排他A〜L、複数★●▲■◆♥♣♠◇♡♧♤、単語①〜㉔）。行のマークは番号で持つ
@@ -1095,7 +1095,7 @@ function showRowBelowHead(index, gap) {
 // 最後に書き換えた行（書き換えた時刻がいちばん新しい行。記録が無ければ undefined）
 const lastEditedRow = () => state.rows.reduce((last, r) => (r.edited_at && (!last || r.edited_at > last.edited_at) ? r : last), undefined);
 
-// 📍（2段目の右端）を描き直す: 書き換えた行が無ければ押せない。説明に行先の画像の名前
+// 📍（語句の操作の右。すぐ右に💯）を描き直す: 書き換えた行が無ければ押せない。説明に行先の画像の名前
 function paintResumeButton() {
     const row = lastEditedRow();
     $('resumeButton').disabled = !row;
@@ -1114,6 +1114,26 @@ function resume() {
         return;
     }
     showRowBelowHead(row.index, 0);
+}
+
+// 💯（📍のすぐ右）: 表に見えている行（絞り込みに合う行）のうち、トークン数が100以上の一番下の行（無ければundefined）
+const TOKEN_JUMP_MIN = 100;
+const lowestLongRow = () => visibleIndexes().map(i => state.byIndex.get(i)).filter(r => r.tokens >= TOKEN_JUMP_MIN).pop();
+
+// 💯を描き直す: 当てはまる行が無ければ押せない。説明に行先の画像の名前（入力・トークン数・絞り込み・削除済み表示が変わるたび）
+function paintTokenJumpButton() {
+    const row = lowestLongRow();
+    $('tokenJumpButton').disabled = !row;
+    $('tokenJumpButton').title = row ? `トークン数が${TOKEN_JUMP_MIN}以上の一番下の行（${row['サムネイル']}）を見せる`
+        : `表に見えている行に、トークン数が${TOKEN_JUMP_MIN}以上の行はありません`;
+}
+
+// 💯: その行を、列の見出しのすぐ下に見せる（入力中に押されたら、送った入力のトークン数が戻ってから行先を決める）
+async function jumpToLongRow() {
+    commitEdit();
+    await settled();
+    const row = lowestLongRow();
+    if (row) showRowBelowHead(row.index, 0);
 }
 
 // hint の列の中身を切り替える（見出しの hint / preview）。編集中の欄は先に確定し、表を描き直す
@@ -1239,7 +1259,7 @@ const DRAFT_MARKS = {near: '🤖', mark: '🔖', overwrite: '🔄', random: '�
 const DRAFT_BATCH_WAYS = {near: '上の行から見本を選んで', mark: '同じマークの行から見本を選んで',
     overwrite: '同じマークの行から見本を選んで上書きで', random: 'ほかの行からランダムに見本を選んで'};
 
-// 📍の右の🤖🔖🔄🎲と⏹を描き直す: 🤖🔖🔄🎲は、行を選んでいて頼んでいないときだけ押せる（押した方は⏳）。⏹は頼んでいる間だけ。
+// 💯の右の🤖🔖🔄🎲と⏹を描き直す: 🤖🔖🔄🎲は、行を選んでいて頼んでいないときだけ押せる（押した方は⏳）。⏹は頼んでいる間だけ。
 // ボタンの下に、頼んでいる間は(実行中：今/全部)、終われば(終了：今/全部)（次に押すまで残す）。その右に、今選んでいる行の
 // 頼む行（表示中で削除済みでない行）/選んだ行（選んでいないときは出さない）。頼んでいる間に行を選び直しても、進みは残る
 function paintDraftBatch() {
@@ -1264,10 +1284,10 @@ function paintDraftBatch() {
         '右は、今選んでいる行のうち、ボタンで頼む行（表示中で削除済みでない行）/選んだ行';
 }
 
-// 📍の右のボタンで扱う行: 選んだ行のうち、表示中で削除済みでない行（表の上から）
+// 💯の右のボタンで扱う行: 選んだ行のうち、表示中で削除済みでない行（表の上から）
 const batchIndexes = () => visibleIndexes().filter(i => state.selected.has(i) && !state.byIndex.get(i).is_dead);
 
-// 📍の右の🤖🔖🔄🎲: 選んだ行（表示中。削除済みは除く）に、上から1行ずつ、行のボタンと同じ処理で頼む。1行ずつ答えを入れてから
+// 💯の右の🤖🔖🔄🎲: 選んだ行（表示中。削除済みは除く）に、上から1行ずつ、行のボタンと同じ処理で頼む。1行ずつ答えを入れてから
 // 次の行を頼むので、次の行の見本は、入れた行も含めて選び直す。エラーならそこで止め、⏹なら頼んでいる行が終わったところで止める。
 // ボタンの下に進み（(実行中：今/全部)。終わると(終了：今/全部)で、次に押すまで残す。paintDraftBatch）
 async function draftBatch(mode) {
@@ -1531,6 +1551,7 @@ function renderTable() {
     setDirty(state.dirty);
     updateSelectionInfo();
     paintResumeButton();
+    paintTokenJumpButton();
 }
 
 // 行だけ描き直す（kind が変わったときの ⚠ の付け直し）
@@ -1544,6 +1565,7 @@ function replaceRow(row) {
     state.byIndex.set(row.index, row);
     state.rows = state.rows.map(r => (r.index === row.index ? row : r));
     paintResumeButton();
+    paintTokenJumpButton();
     const tr = rowElement(row.index);
     if (!tr) return;
     tr.outerHTML = rowHtml(row);
@@ -1569,7 +1591,7 @@ async function refreshTable() {
     state.candidateGroups = body.candidate_groups;
     state.canDraft = body.can_draft;
     state.drafter = body.drafter || 'comfyui';
-    $('draftBatch').hidden = !state.canDraft;  // 📍の右の、選んだ行に頼むボタンもqwen版・muse版だけ
+    $('draftBatch').hidden = !state.canDraft;  // 💯の右の、選んだ行に頼むボタンもqwen版・muse版だけ
     paintDraftBatch();
     state.viewChoices = body.view_choices;
     if (state.markChoices.one.length === 0) fillMarkFilters(body.mark_choices);
@@ -1834,6 +1856,7 @@ async function sendText(row, section, text) {
     row.characters = res.characters;
     row.edited_at = res.edited_at;
     paintResumeButton();
+    paintTokenJumpButton();
     const tr = rowElement(row.index);
     if (tr) {
         tr.querySelector('td.thumb .tokens').outerHTML = tokensHtml(row);
@@ -2211,6 +2234,7 @@ async function deleteImages() {
 function toggleDead() {
     $('grid').classList.toggle('hide-dead', !$('showDead').checked);
     dropHiddenFromSelection();
+    paintTokenJumpButton();
 }
 
 // ---- マーキング ----
@@ -2312,6 +2336,7 @@ function applyFilter() {
         tr.classList.toggle('filtered', !matchesFilter(state.byIndex.get(Number(tr.dataset.index))));
     }
     dropHiddenFromSelection();
+    paintTokenJumpButton();
 }
 
 // 対象の行: 押した行が選択中なら選択中の（見えている）全行、そうでなければその行だけ
@@ -2738,6 +2763,7 @@ function wire() {
     $('saveButton').addEventListener('click', guarded(save));
     $('removeDeadButton').addEventListener('click', guarded(removeDead));
     $('resumeButton').addEventListener('click', resume);
+    $('tokenJumpButton').addEventListener('click', guarded(jumpToLongRow));
     $('draftBatch').addEventListener('click', event => {
         const button = event.target.closest('button[data-mode]');
         if (button) guarded(draftBatch)(button.dataset.mode);
