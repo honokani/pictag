@@ -562,6 +562,45 @@ def test_key_field_suggests_phrases_of_its_key(page, imgs):
     expect(filled(page, "a.png")).to_have_text(["looks: lh", "body: long hair"])
 
 
+def test_a_whole_phrase_typed_stays_the_first_candidate_and_enter_keeps_it(page, imgs):
+    # 語句を最後まで打つと、その語句が候補の先頭に出る（打っている語句は「もう入っている語句」に数えない。打った文字とぴったり同じ候補は、
+    # 件数の多いほかの候補より上）。Enterはその語句のまま確定し、ほかの語句に変わらない。語句の途中を直しているときも、その語句を候補に出す
+    load_dir(page, imgs)
+    write(page, "b.png", "looks: smiling at viewer")
+    write(page, "c.png", "looks: smiling at viewer, smiling")
+    wait_for_phrase(page, "smiling")
+    open_editor(page, "a.png")
+    looks = field(page, "a.png", "looks")
+    looks.press_sequentially("smilin")
+    expect(page.locator("#suggestions:visible li.active")).to_have_text(re.compile(r"^smiling at viewer"))  # 打ちかけは件数の多い順
+    looks.press_sequentially("g")
+    expect(page.locator("#suggestions:visible li.active")).to_have_text(re.compile(r"^smiling\d"))  # ぴったり同じ語句が先頭
+    looks.press("Enter")
+    assert looks.input_value() == "smiling, "
+    looks.fill("smiling")
+    looks.evaluate("el => el.setSelectionRange(4, 4)")
+    looks.press("ArrowLeft")  # smi|ling（語句の途中を直している）
+    expect(page.locator("#suggestions:visible li")).to_have_count(2)  # 直している語句（smiling）も出す
+
+
+def test_phrase_op_keeps_a_whole_phrase_typed_as_the_first_candidate(page, imgs):
+    # 語句の操作（移す）の語句の欄も同じ: 最後まで打った語句が候補の先頭で、Enterはその語句のまま確定する
+    load_dir(page, imgs)
+    write(page, "b.png", "looks: smiling at viewer")
+    write(page, "c.png", "looks: smiling at viewer, smiling")
+    wait_for_phrase(page, "smiling")
+    page.select_option("#moveMode", "move")
+    page.select_option("#moveSection", "girl")
+    page.select_option("#moveFrom", "looks")
+    phrase = page.locator("#movePhrase")
+    phrase.press_sequentially("smilin")
+    expect(page.locator("#suggestions:visible li.active")).to_have_text(re.compile(r"^smiling at viewer"))
+    phrase.press_sequentially("g")
+    expect(page.locator("#suggestions:visible li.active")).to_have_text(re.compile(r"^smiling\d"))
+    phrase.press("Enter")
+    assert phrase.input_value() == "smiling, "
+
+
 def test_enter_after_accepting_makes_a_new_line(page, imgs):
     load_dir(page, imgs)
     write(page, "b.png", "body: long hair, bare hands")
