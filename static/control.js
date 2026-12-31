@@ -1577,6 +1577,7 @@ function replaceRow(row) {
     state.rows = state.rows.map(r => (r.index === row.index ? row : r));
     paintResumeButton();
     paintTokenJumpButton();
+    paintMoveButton();  // マークや語句が変わって絞り込みから隠れた行は、実行N行の数から外す
     const tr = rowElement(row.index);
     if (!tr) return;
     tr.outerHTML = rowHtml(row);
@@ -1848,8 +1849,9 @@ function commitEdit() {
     track(sendText(row, editor.section, text)).catch(e => setStatus(String(e.message || e), 'error'));
 }
 
-// 入力が変わった行の単語のマークを付け直す（単語のマークの絞り込みにも合わせる）
+// 入力が変わった行の単語のマークを付け直す（単語のマークの絞り込みにも合わせる。隠れた行は、実行N行の数から外す）
 function refreshAutoMarks(row) {
+    paintMoveButton();
     const tr = rowElement(row.index);
     if (!tr) return;
     tr.querySelector('td.marks').outerHTML = marksHtml(row);
@@ -2021,7 +2023,7 @@ function paintSelection() {
 }
 
 function updateSelectionInfo() {
-    $('selectionInfo').textContent = `選択${state.selected.size}行`;
+    paintMoveButton();  // 選んだ行の数は、語句の操作の実行のボタンに出す（実行N行）
     $('selectAllButton').classList.toggle('on', state.allSelected);
     $('selectAllButton').setAttribute('aria-pressed', String(state.allSelected));
     $('deselectButton').hidden = state.selected.size === 0;  // 行を選んでいる間だけ、選択解除を出す
@@ -2562,11 +2564,20 @@ function paintMoveMode() {
 
 const moveContext = el => keyPhraseContext(el, $('moveFrom').value);
 
-// 実行: 全選択なら、移す・置換は全体、追加・削除は全行。そうでなければ、選んだ行のうち表に見えている行
+// 実行が効く行: 全選択なら選んだ全行（移す・置換は、開いているプロジェクトの全行と共用辞書に効く）。そうでなければ、
+// 選んだ行のうち表に見えている行
+const phraseRows = () => (state.allSelected ? [...state.selected] : visibleIndexes().filter(i => state.selected.has(i)));
+
+// 実行のボタンに、実行が効く行の数を出す（実行N行。押す前に、何行に効くかが分かる）
+function paintMoveButton() {
+    $('moveButton').textContent = `実行${phraseRows().length}行`;
+}
+
+// 実行: 全選択なら、移す・置換は全体、追加・削除は全行。そうでなければ、選んだ行のうち表に見えている行（phraseRows）
 async function runPhraseOp() {
     commitEdit();
     const mode = $('moveMode').value;
-    const rows = state.allSelected ? [...state.selected] : visibleIndexes().filter(i => state.selected.has(i));
+    const rows = phraseRows();
     if (!rows.length) return setStatus('行を選んでください', 'error');
     await settled();
     if (mode === 'add' || mode === 'remove') return bulkEdit(mode, rows);
