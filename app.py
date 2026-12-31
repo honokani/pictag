@@ -34,7 +34,8 @@ from tokens import TOKEN_LIMIT, TokenCounter
 from verbs import PRESENT, PROGRESSIVE, convert, count_forms, majority, survey
 from words import (AUTO_KEYS, OVERLAY_KEYS, PART_STATE_KEYS, RENAMED_KEY, add_phrase, add_template_key, check_group_traits, check_key,
                    check_phrase, check_section_name, count_sentence_words, count_words, delete_group, empty_shared, freeze,
-                   group_phrases, merge_key, move_named, move_phrases, move_registered, name_group, names_head_part, names_overlay,
+                   group_phrases, merge_key, move_named, move_phrases, move_registered, name_group, names_effect_symbol,
+                   names_head_part, names_overlay,
                    phrase_entries, register_phrases,
                    register_words, remove_phrase, rename_phrase, rename_registered, rename_shared_key, replace_phrases, replace_registered,
                    replace_registered_sentences, replace_sentences, sentence_entries, set_choice, ungroup_phrases, unregister_phrases,
@@ -58,6 +59,9 @@ PART_STATES_FILE = 'part_states_moved'
 # data_work/直下。起動時に、pictureのextraの画像の上に描いた物（吹き出し・文字・隠しなど）をoverlayへ移し終えたしるし
 # （あれば、2回目からは移さない）
 OVERLAYS_FILE = 'overlays_moved'
+# data_work/直下。起動時に、pictureのextraの記号のエフェクト（ハート・星・キラキラ）をoverlayへ移し終えたしるし（あれば、2回目からは
+# 移さない。0.6.18の移し替えを終えたデータにも効かせるため、OVERLAYS_FILEとは別にする）
+EFFECT_SYMBOLS_FILE = 'effect_symbols_moved'
 SDXL_DUMP = 'df_isflaged.dump'  # SDXL 版の表。これだけがあるフォルダは SDXL 版のプロジェクト
 CAPTION_EXT = '.caption'  # 書き出すキャプションの拡張子（captions/<画像名>.caption）
 HINT_EXT = '.txt'  # 画像フォルダの、画像と同じ名前のこの拡張子のファイルは hint（読むだけ）
@@ -675,6 +679,14 @@ class CaptionTool:
         src, dst = OVERLAY_KEYS
         shared = add_template_key(self.shared, 'picture', src, dst)
         return self.move_named_once(OVERLAYS_FILE, lambda s: s == 'picture', src, dst, names_overlay, shared, 'overlays')
+
+    def move_effect_symbols(self):
+        """起動時に1回だけ: pictureのextraの語句のうち、記号として描いたハート・星・キラキラ（names_effect_symbol）をoverlayへ移す
+        （OVERLAY_KEYS。0.6.25で、登場人物に見えていない記号の多くを画像の上に描いた物にした。確定タグのoverlayは、0.6.18の移し替え
+        （move_overlays）で足してある）。移し方・しるし（EFFECT_SYMBOLS_FILE）・返す数はmove_named_onceと同じ"""
+        src, dst = OVERLAY_KEYS
+        return self.move_named_once(EFFECT_SYMBOLS_FILE, lambda s: s == 'picture', src, dst, names_effect_symbol, self.shared,
+                                    'effect symbols')
 
     def move_named_once(self, done_name, belongs, src, dst, names, shared, label):
         """起動時に1回だけ: belongs(段落)が真の段落のキーsrcの語句のうち、names(語句)が真のものをdstへ移す。共用辞書（shared。
@@ -2119,10 +2131,11 @@ def drafter_urls(argv):
 
 def migrate_saved_data(tool):
     """起動したときに、前のデータを今の形にする: 前のキーfaceをheadへまとめ、顔と髪の部位の今の状態をlooksからheadへ、
-    pictureのextraの画像の上に描いた物をoverlayへ移し（どちらも1回だけ）、仲間の語句が1つも無いkind（オーファン）は消す"""
+    pictureのextraの画像の上に描いた物と記号のエフェクトをoverlayへ移し（どれも1回だけ）、仲間の語句が1つも無いkind（オーファン）は消す"""
     tool.merge_renamed_key()
     tool.move_head_part_states()
     tool.move_overlays()
+    tool.move_effect_symbols()
     tool.drop_orphan_kinds()
 
 
