@@ -53,6 +53,7 @@ const state = {
     suggest: null,        // {el, section, ctx, items, active, moved}
     pending: new Set(),   // 送信中の入力（保存の前に待つ）
     verbChanges: [],      // ⇄ の窓に出した、動詞の形をそろえる案（/verb_forms の changes）
+    imageIndex: null,     // 大きい画像の窓で見ている行のindex（閉じているときはnull）
 };
 
 // ---- 通信 ----
@@ -871,12 +872,13 @@ function autoMarkTitle(i) {
 
 // マークの欄: 縦長の4列×12行。左から排他（A〜Lのどれか1つ）、複数（★●▲■◆♥♣♠◇♡♧♤）、単語（①〜⑫と⑬〜㉔。
 // 入力から付く。押すとその語句を入れ、マウスを載せると設定だけ見える。語句を決めていない番号は何も出さない）
-// ボタンは番号を持ち、記号を見せる
+// ボタンは番号を持ち、記号を見せる（大きい画像の窓の、画像の下のマークも同じボタン）
+const markButton = (kind, mark, label, on) =>
+    `<button type="button" class="mark-btn${on ? ' on' : ''}" data-kind="${kind}" data-mark="${mark}">${escapeHtml(label)}</button>`;
+
 function marksHtml(row) {
-    const button = (kind, mark, label, on) =>
-        `<button type="button" class="mark-btn${on ? ' on' : ''}" data-kind="${kind}" data-mark="${mark}">${escapeHtml(label)}</button>`;
-    const one = state.markChoices.one.map((label, i) => button('one', i, label, row.mark === i)).join('');
-    const many = state.markChoices.many.map((label, i) => button('many', i, label, row.marks.includes(i))).join('');
+    const one = state.markChoices.one.map((label, i) => markButton('one', i, label, row.mark === i)).join('');
+    const many = state.markChoices.many.map((label, i) => markButton('many', i, label, row.marks.includes(i))).join('');
     const on = autoMarksOf(row);
     const setting = i => (state.autoMarks[i] ? ` title="${escapeHtml(autoMarkSetting(state.autoMarks[i]))}"` : '');
     const auto = state.markChoices.auto.map((label, i) =>
@@ -2667,10 +2669,54 @@ async function applyVerbForms() {
     setStatus(`${res.changed} 行の文の動詞をそろえました（保存はまだです）`, 'ok');
 }
 
-function openImage(name) {
+// ---- 大きい画像の窓（行のサムネイルの画像を押すと開く） ----
+// 画像の左端・右端の←→（キーボードの←→も）で、表に見えている行（絞り込みに合う行）を表の順に移る（端の画像では止まる）。
+// 画像の下のA〜L・★〜♤は、見ている画像の行だけに付け外しする（行のマークのボタンと違い、選択中の全行には効かせない）
+function openImage(index) {
+    state.imageIndex = index;
+    showImage();
+    $('imageDialog').showModal();
+}
+
+function showImage() {
+    const name = state.byIndex.get(state.imageIndex)['サムネイル'];
     $('imageTitle').textContent = name;
     $('imageFull').src = `/image/${encodeURIComponent(name)}`;
-    $('imageDialog').showModal();
+    paintImage();
+}
+
+// ←→（端なら押せない）と画像の下のマーク（付いているものは押された見た目）を、見ている行に合わせる
+function paintImage() {
+    const row = state.byIndex.get(state.imageIndex);
+    $('imagePrev').disabled = nextImage(-1) === null;
+    $('imageNext').disabled = nextImage(1) === null;
+    const group = (kind, on) =>
+        `<span class="image-mark-group">${state.markChoices[kind].map((label, i) => markButton(kind, i, label, on(i))).join('')}</span>`;
+    $('imageMarks').innerHTML = group('one', i => row.mark === i) + group('many', i => row.marks.includes(i));
+}
+
+// 見ている行から表の順にstep（-1か1）の向きで、いちばん近い表に見えている行（見ている行が絞り込みで隠れても、表の並びから探す）
+function nextImage(step) {
+    const order = state.rows.map(r => r.index);
+    const visible = new Set(visibleIndexes());
+    for (let i = order.indexOf(state.imageIndex) + step; i >= 0 && i < order.length; i += step) {
+        if (visible.has(order[i])) return order[i];
+    }
+    return null;
+}
+
+function moveImage(step) {
+    const index = nextImage(step);
+    if (index === null) return;
+    state.imageIndex = index;
+    showImage();
+}
+
+async function clickImageMark(button) {
+    const rows = [state.imageIndex];
+    const mark = Number(button.dataset.mark);
+    await (button.dataset.kind === 'one' ? markOne(rows, mark) : markMany(rows, mark));
+    if ($('imageDialog').open) paintImage();
 }
 
 // ---- つなぎ込み ----
@@ -2838,7 +2884,7 @@ function wire() {
         const index = Number(td.closest('tr').dataset.index);
         if (td.classList.contains('thumb')) {
             // 画像は大きい画像。画像とボタンの外（上の1行のトークン数・サムネイルの下の空き）は行を選ぶ
-            if (event.target.tagName === 'IMG') openImage(td.closest('tr').dataset.name);
+            if (event.target.tagName === 'IMG') openImage(index);
             else if (!event.target.closest('button')) selectRow(index, event);
         } else if (td.classList.contains('folded')) {
             openSection(td.dataset.section, index);
@@ -2894,6 +2940,21 @@ function wire() {
 
     $('imageDialog').addEventListener('click', event => {
         if (event.target === $('imageDialog')) $('imageDialog').close();
+    });
+    $('imageDialog').addEventListener('close', () => { state.imageIndex = null; });
+    $('imagePrev').addEventListener('click', () => moveImage(-1));
+    $('imageNext').addEventListener('click', () => moveImage(1));
+    $('imageMarks').addEventListener('click', event => {
+        const button = event.target.closest('.mark-btn');
+        if (button) guarded(clickImageMark)(button);
+    });
+    // 大きい画像の窓を開いている間は、キーボードの←→で前後の画像へ（修飾キーとの組み合わせは使わない）。端で→が押せなくなると
+    // フォーカスが窓の外へ出ることがあるので、窓でなくdocumentで受ける
+    document.addEventListener('keydown', event => {
+        if (!$('imageDialog').open || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        moveImage(event.key === 'ArrowLeft' ? -1 : 1);
     });
     document.addEventListener('keydown', event => {
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
