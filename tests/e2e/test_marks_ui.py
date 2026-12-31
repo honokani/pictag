@@ -129,7 +129,7 @@ def test_filter_then_select_visible_and_add(page, imgs):
     filter_button(page, "A").click()
     expect(row(page, "b.png")).to_be_hidden()
     page.click("#selectVisibleButton")
-    expect(page.locator("#selectionInfo")).to_have_text("選択2行")
+    expect(page.locator("#moveButton")).to_have_text("実行2行")
 
     phrase_op(page, "add", "picture", "view", "from above")
     filter_button(page, "A").click()  # もう一度押すと外す
@@ -147,7 +147,7 @@ def test_select_all_takes_rows_hidden_by_the_filter_and_stays_pressed_until_the_
     button = page.locator("#selectAllButton")
     expect(button).to_have_attribute("aria-pressed", "false")
     button.click()
-    expect(page.locator("#selectionInfo")).to_have_text("選択3行")
+    expect(page.locator("#moveButton")).to_have_text("実行3行")
     expect(button).to_have_attribute("aria-pressed", "true")
     phrase_op(page, "add", "picture", "view", "from above")
     expect(page.locator("#status")).to_have_text("3行に追加しました")
@@ -160,15 +160,77 @@ def test_select_all_takes_rows_hidden_by_the_filter_and_stays_pressed_until_the_
     expect(button).to_have_attribute("aria-pressed", "false")
     button.click()
     page.click("#selectVisibleButton")
-    expect(page.locator("#selectionInfo")).to_have_text("選択3行")
+    expect(page.locator("#moveButton")).to_have_text("実行3行")
     expect(button).to_have_attribute("aria-pressed", "false")
     button.click()
     page.locator("#deselectButton").hover()
     page.mouse.down()
     page.wait_for_timeout(1300)
     page.mouse.up()
-    expect(page.locator("#selectionInfo")).to_have_text("選択0行")
+    expect(page.locator("#moveButton")).to_have_text("実行0行")
     expect(button).to_have_attribute("aria-pressed", "false")
+
+
+def test_run_button_counts_the_rows_the_phrase_op_changes(page, imgs):
+    # 語句の操作の実行のボタンは、押すと書き換わる行の数を出す（実行N行。選んだ行の数の表示は、このボタンにまとめた）。
+    # 全選択なら、絞り込みで隠れた行も数える。全選択から行を外すと、選んだ行のうち表に見えている行だけを数え、実行もその行だけに効く
+    load_dir(page, imgs)
+    run = page.locator("#moveButton")
+    expect(run).to_have_text("実行0行")
+    mark(page, "a.png", "A").click()
+    mark(page, "c.png", "A").click()
+    filter_button(page, "A").click()
+    expect(row(page, "b.png")).to_be_hidden()
+    page.click("#selectAllButton")
+    expect(run).to_have_text("実行3行")
+    select(page, "a.png", ["Control"])  # 全選択から外れる（隠れたb.pngは選んだまま）
+    expect(run).to_have_text("実行1行")
+    phrase_op(page, "add", "picture", "view", "from above")
+    expect(page.locator("#status")).to_have_text("1行に追加しました")
+    filter_button(page, "A").click()  # 絞り込みを外すと、隠れていたb.pngも数える
+    expect(run).to_have_text("実行2行")
+    for name, expected in [("a.png", 0), ("b.png", 0), ("c.png", 1)]:
+        expect(row(page, name).locator('td.cell[data-section="picture"] .ln', has_text="view: from above")).to_have_count(expected)
+
+
+def test_run_button_drops_a_selected_row_hidden_by_its_mark(page, imgs):
+    # 選んだ行が、マークを外して絞り込みから隠れたら、実行N行の数から外す
+    load_dir(page, imgs)
+    mark(page, "a.png", "A").click()
+    mark(page, "c.png", "A").click()
+    filter_button(page, "A").click()
+    page.click("#selectVisibleButton")
+    run = page.locator("#moveButton")
+    expect(run).to_have_text("実行2行")
+    open_image(page, "a.png")
+    image_mark(page, "A").click()  # 画像の窓のマークは、見ている行だけに付け外しする
+    expect(row(page, "a.png")).to_be_hidden()
+    expect(run).to_have_text("実行1行")
+
+
+def test_run_button_drops_a_selected_row_hidden_by_its_input(page, imgs):
+    # 選んだ行が、入力を変えて単語のマークが外れ、絞り込みから隠れたら、実行N行の数から外す
+    load_dir(page, imgs)
+    write(page, "a.png", "looks: smile")
+    write(page, "c.png", "looks: smile")
+    setting = page.locator('#autoMarks .auto-mark[data-mark="0"]')
+    setting.click(button="right")
+    page.select_option("#autoMarkSection", "girl")
+    page.select_option("#autoMarkKey", "looks")
+    page.locator("#autoMarkPhrase").fill("smile")
+    page.locator('#autoMarkForm button[type="submit"]').click()
+    expect(page.locator("#autoMarkForm")).to_be_hidden()
+    setting.click()  # 左クリックは絞り込み（①の行だけ）
+    expect(row(page, "b.png")).to_be_hidden()
+    page.click("#selectVisibleButton")
+    run = page.locator("#moveButton")
+    expect(run).to_have_text("実行2行")
+    cell = row(page, "a.png").locator('td.cell[data-section="girl"]')
+    cell.click()  # 選んだ行の中なので、選択はそのまま
+    cell.locator('textarea[data-key="looks"]').fill("")
+    page.evaluate("document.activeElement.blur()")
+    expect(row(page, "a.png")).to_be_hidden()  # ①が外れて隠れる
+    expect(run).to_have_text("実行1行")
 
 
 def test_filter_none_and_ctrl_a(page, imgs):
@@ -178,7 +240,7 @@ def test_filter_none_and_ctrl_a(page, imgs):
     expect(row(page, "a.png")).to_be_hidden()
     page.locator("#grid").click(position={"x": 5, "y": 5})  # 入力欄の外にフォーカス
     page.keyboard.press("Control+a")
-    expect(page.locator("#selectionInfo")).to_have_text("選択2行")
+    expect(page.locator("#moveButton")).to_have_text("実行2行")
 
 
 def test_clear_needs_a_long_press(page, imgs):
@@ -455,7 +517,7 @@ def test_image_dialog_marks_toggle_only_the_shown_row(page, imgs):
     load_dir(page, imgs)
     select(page, "a.png")
     select(page, "b.png", ["Control"])
-    expect(page.locator("#selectionInfo")).to_have_text("選択2行")
+    expect(page.locator("#moveButton")).to_have_text("実行2行")
     open_image(page, "a.png")
     expect(page.locator('#imageMarks .mark-btn[data-kind="one"]')).to_have_text(list(ONE))
     expect(page.locator('#imageMarks .mark-btn[data-kind="many"]')).to_have_text(list(MANY))

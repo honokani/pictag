@@ -47,9 +47,9 @@
              （保存はまだ）。移す・置換の段落はA, Bを除いた名前（girl＝girl A・girl B）、追加・削除は段落ごと。全選択のときは、移す・置換は
              開いているプロジェクトの全行と共用辞書（移すは、ほかの保存済みのプロジェクトも）、追加・削除は全行（絞り込みで隠れた行も）。
              移す先のキー（移す）と置換後の語句（置換）は同じ場所に出し、モードに無い欄も場所は取る（実行の位置を変えない）。
+             実行のボタンには、実行が効く行の数を出す（実行N行。全選択なら全行、そうでなければ選んだ行のうち表に見えている行）。
              actionはキーが無いので「（キーなし）」だけ（文の置き換えは置換で） -->
         <form id="moveForm" class="group" data-mode="move" title="選んだ行の段落のキーの語句を、移す・置換・追加・削除します（保存はまだ）。全選択のときは、移す・置換は開いているプロジェクトの全行と共用辞書（移すは、ほかの保存済みのプロジェクトも）、追加・削除は全行に効きます">
-            <span id="selectionInfo">選択0行</span>
             <select id="moveMode" aria-label="語句の操作">
                 <option value="move">移す</option>
                 <option value="replace">置換</option>
@@ -65,7 +65,7 @@
                 <!-- 置換後の語句（空白の印の包みごと、移す先のキーと同じ場所） -->
                 <span id="moveNewField"><input id="moveNew" type="text" placeholder="置換後の語句" autocomplete="off" aria-label="置換後の語句"></span>
             </span>
-            <button id="moveButton" type="submit">実行</button>
+            <button id="moveButton" type="submit">実行0行</button>
         </form>
         <!-- 📍 続きへ: 最後に書き換えた行（書き換えた時刻がいちばん新しい行）を、列の見出しのすぐ下に見せる。
              💯: 表に見えている行のうち、トークン数が100以上の一番下の行を、列の見出しのすぐ下に見せる。説明はどちらも表を読んだときに入れる -->
