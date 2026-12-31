@@ -67,9 +67,12 @@ OVERLAY = ('picture', 'overlay')
 # ひな形のキーの行に添える、そのキーに書くもの（段落, キー）→ 説明。pictureのextraは名前だけだと「おまけ」と読まれ、
 # 人物の服や見た目（white socks・muscular warrior）まで入るので、placeに書かない場面の目に付く物で、人物のことは書かないと添える。
 # 吹き出し・文字・隠しと、記号のエフェクト（ハート・星・キラキラ。登場人物に見えていないものが多い）は、場面の物でなく画像の上に
-# 描いた物なのでoverlayへ（extraにも、overlayへと添える）。人物に描いた汗などは、その人物のlooks
+# 描いた物なのでoverlayへ（extraにも、overlayへと添える）。人物に描いた汗などは、その人物のlooks。extraは、人物のlooksに書いた
+# 汗（sweat dropping）をsweat dropsとくり返すことが多いので、人物の汗や涙はその人物の段落へと例を添える（答えの重なりも、
+# drop_overlapsで語の形の違いを問わずに外す）
 KEY_NOTES = {EXTRA: ('(other notable things in the scene that place does not name, such as objects; '
-                     'speech bubbles, text, symbols such as floating hearts, and censoring go to overlay; nothing about the characters)'),
+                     'speech bubbles, text, symbols such as floating hearts, and censoring go to overlay; '
+                     "nothing about the characters, such as sweat drops or tears, which go to that character's section)"),
              OVERLAY: ('(what is drawn over the picture rather than in the scene, such as speech bubbles, text, '
                        'sound effects, symbols such as floating hearts, stars or sparkles, or censoring such as a mosaic; '
                        "a mark drawn on a character, such as a sweat drop, goes to that character's looks)")}
@@ -347,13 +350,31 @@ def words_of(phrase):
     return re.findall(r'[a-z0-9]+', phrase.lower())
 
 
-def overlaps(a, b):
-    """語句aとbの、どちらかがもう片方を語の単位で含むか（tiled floorとWhite tiled floor。大文字・小文字は問わない）"""
-    def within(part, whole):
-        return any(whole[i:i + len(part)] == part for i in range(len(whole) - len(part) + 1))
+def word_forms(word):
+    """語と、複数形・-ing・-edを外した形の候補（drops・dropping → drop、smiling → smile、dresses → dress）。語尾を外した残りが
+    短い語（ring・red）は、語尾を外さない"""
+    forms = {word}
+    if len(word) > 3 and word.endswith('s'):
+        forms |= {word[:-1], *([word[:-2]] if word.endswith('es') else [])}
+    for suffix in ('ing', 'ed'):
+        stem = word[:-len(suffix)]
+        if word.endswith(suffix) and len(stem) >= 3:
+            forms |= {stem, stem + 'e', *([stem[:-1]] if stem[-1] == stem[-2] else [])}
+    return forms
 
-    wa, wb = words_of(a), words_of(b)
-    return bool(wa and wb) and (within(wa, wb) or within(wb, wa))
+
+def same_word(a, b):
+    """語aとbが、形の違い（複数形・-ing・-ed）を除いて同じか"""
+    return bool(word_forms(a) & word_forms(b))
+
+
+def overlaps(a, b):
+    """語句aとbの、どちらかがもう片方を語の単位で含むか（tiled floorとWhite tiled floor。大文字・小文字は問わない）。短い方が
+    2語以上か、どちらも1語なら、語の形の違いは問わない（sweat dropsとsweat dropping、sweatとsweating）。1語の語句を、2語以上の
+    語句の中の1語と比べるときは、形も同じものだけ（人物のglassesで、場面のlarge glass paneを外さないため）"""
+    part, whole = sorted((words_of(a), words_of(b)), key=len)
+    same = same_word if len(part) >= 2 or len(whole) == 1 else str.__eq__
+    return bool(part) and any(all(map(same, part, whole[i:i + len(part)])) for i in range(len(whole) - len(part) + 1))
 
 
 def drop_overlaps(blocks, texts):
@@ -377,6 +398,23 @@ def drop_overlaps(blocks, texts):
 
     return [(section, [line for line in (kept(section, line) for line in lines) if line is not None])
             for section, lines in blocks]
+
+
+def drop_character_overlaps(text, others):
+    """pictureの入力textのextraの行から、人物の段落の入力others（[入力]）の語句と重なる語句（overlaps）を外す（語句が残らなければ
+    行ごと）。ほかの行と、外すもののない行はそのまま（外すものが無ければtextのまま）"""
+    seen = [phrase for other in others for _, phrase in phrases_of(other)]
+
+    def kept(line):
+        key, found = parse_line(line)
+        if key != EXTRA[1]:
+            return line
+        left = [phrase for phrase in found if not any(overlaps(phrase, other) for other in seen)]
+        return line if left == found else f'{key}: {", ".join(left)}' if left else None
+
+    lines = text.splitlines()
+    left = [line for line in map(kept, lines) if line is not None]
+    return text if left == lines else '\n'.join(left)
 
 
 def drop_bullet(line):

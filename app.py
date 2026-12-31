@@ -18,9 +18,9 @@ from PIL import Image
 from caption_format import parse_line, phrases_of, render_caption, with_line
 import comfyui
 from draft import (ACTION, EXAMPLE_COUNT, REWRITE_INTRO, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES, SPARSE_ACTION_LINES,
-                   VIEW, WORD_SECTIONS, WRITTEN_INTRO, characters_note, clear_drafts, count_sentences, drop_overlaps, fill_section,
-                   frequent_words, is_sparse, jpeg_of, keep_word_marks, match_section, parse_caption,
-                   pick_random_samples, pick_samples, pick_tiered_samples, reference_words, system_prompt,
+                   VIEW, WORD_SECTIONS, WRITTEN_INTRO, characters_note, clear_drafts, count_sentences, drop_character_overlaps,
+                   drop_overlaps, fill_section, frequent_words, is_sparse, jpeg_of, keep_word_marks, match_section,
+                   parse_caption, pick_random_samples, pick_samples, pick_tiered_samples, reference_words, system_prompt,
                    tidy_sentences, tidy_view, user_prompt, view_groups, written_skeleton)
 from groups import blocked_by, clean_groups, drop_orphan_groups, group_of, label
 import muse
@@ -62,6 +62,8 @@ OVERLAYS_FILE = 'overlays_moved'
 # data_work/直下。起動時に、pictureのextraの記号のエフェクト（ハート・星・キラキラ）をoverlayへ移し終えたしるし（あれば、2回目からは
 # 移さない。0.6.18の移し替えを終えたデータにも効かせるため、OVERLAYS_FILEとは別にする）
 EFFECT_SYMBOLS_FILE = 'effect_symbols_moved'
+# data_work/直下。起動時に、pictureのextraの、同じ行の人物の段落と重なる語句を外し終えたしるし（あれば、2回目からは外さない）
+EXTRA_OVERLAPS_FILE = 'extra_overlaps_dropped'
 SDXL_DUMP = 'df_isflaged.dump'  # SDXL 版の表。これだけがあるフォルダは SDXL 版のプロジェクト
 CAPTION_EXT = '.caption'  # 書き出すキャプションの拡張子（captions/<画像名>.caption）
 HINT_EXT = '.txt'  # 画像フォルダの、画像と同じ名前のこの拡張子のファイルは hint（読むだけ）
@@ -687,6 +689,44 @@ class CaptionTool:
         src, dst = OVERLAY_KEYS
         return self.move_named_once(EFFECT_SYMBOLS_FILE, lambda s: s == 'picture', src, dst, names_effect_symbol, self.shared,
                                     'effect symbols')
+
+    def drop_extra_character_overlaps(self):
+        """起動時に1回だけ: 保存済みの全プロジェクトの表の、pictureのextraの語句のうち、同じ行の人物の段落（pictureとactionの
+        ほか。elseも）の語句と重なるもの（drop_character_overlaps。語の形の違いは問わない）を外す（0.6.26で、人物の段落に書いた
+        ことをextraでくり返した語句を外すようにした）。表とキャプションを書き直し（前の表はtable.json.bakに控える）、外すものの
+        ないプロジェクトは書かない。共用辞書の語句は触らない。終えたらdata_workにしるし（EXTRA_OVERLAPS_FILE）を書き、2回目の
+        起動からは何もしない。書き直したプロジェクトの数を返す（書けなかったものがあれば、しるしは書かず、次の起動でまた外す）"""
+        done = self.data_work_dir / EXTRA_OVERLAPS_FILE
+        if done.exists():
+            return 0
+        projects, failed = 0, False
+        for path, table in self.other_tables():
+            sections = section_names(table) if 'サムネイル' in table.columns else []
+            if 'picture' not in sections:
+                continue
+            others = [s for s in sections if s not in FIXED_SECTIONS]
+            before = table['picture'].map(to_text)
+            after = pd.Series([drop_character_overlaps(text, [to_text(table.at[i, s]) for s in others])
+                               for i, text in before.items()], index=before.index)
+            rows = before != after
+            if not rows.any():
+                continue
+            table['picture'] = after
+            try:
+                self.rewrite_saved(path, table, rows)
+            except OSError as e:
+                logger.warning(f"Failed to drop overlaps of picture extra with characters: {path} ({e})")
+                failed = True
+                continue
+            projects += 1
+        if not failed:
+            try:
+                done.parent.mkdir(parents=True, exist_ok=True)
+                done.write_text('picture extra: dropped overlaps with characters\n', encoding='utf-8')
+            except OSError as e:
+                logger.warning(f"Failed to write {done}: {e}")
+        logger.info(f"Dropped overlaps of picture extra with characters (projects: {projects})")
+        return projects
 
     def move_named_once(self, done_name, belongs, src, dst, names, shared, label):
         """起動時に1回だけ: belongs(段落)が真の段落のキーsrcの語句のうち、names(語句)が真のものをdstへ移す。共用辞書（shared。
@@ -2131,11 +2171,13 @@ def drafter_urls(argv):
 
 def migrate_saved_data(tool):
     """起動したときに、前のデータを今の形にする: 前のキーfaceをheadへまとめ、顔と髪の部位の今の状態をlooksからheadへ、
-    pictureのextraの画像の上に描いた物と記号のエフェクトをoverlayへ移し（どれも1回だけ）、仲間の語句が1つも無いkind（オーファン）は消す"""
+    pictureのextraの画像の上に描いた物と記号のエフェクトをoverlayへ移し、extraの同じ行の人物の段落と重なる語句を外し（どれも
+    1回だけ）、仲間の語句が1つも無いkind（オーファン）は消す"""
     tool.merge_renamed_key()
     tool.move_head_part_states()
     tool.move_overlays()
     tool.move_effect_symbols()
+    tool.drop_extra_character_overlaps()
     tool.drop_orphan_kinds()
 
 

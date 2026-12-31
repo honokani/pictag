@@ -833,6 +833,52 @@ def test_migrate_saved_data_moves_effect_symbols_on_start_after_the_overlays_wer
     assert saved_table(base_dir, "first")["rows"][0]["texts"]["picture"] == "extra: vespa\noverlay: floating hearts"
 
 
+# ---- extraの人物の重なり（0.6.26で、人物の段落に書いたことをextraでくり返した語句を外すようにした） ----
+
+def test_drop_extra_character_overlaps_drops_them_from_extra_in_every_saved_project_once(api, tmp_path, base_dir):
+    # 起動したときに1回だけ、保存済みの全プロジェクトの、pictureのextraの語句のうち、同じ行の人物の段落の語句と重なるもの
+    # （sweat dropsとsweat dropping、white socks）を外す（表・キャプション。前の表はtable.json.bakに控える）。placeやactionと
+    # 重なる語句（palm tree）と、ほかの行の人物と重なる語句は残す。外すもののないプロジェクトは書かない。2回目の起動からは外さない
+    # （1回目のあとにextraに書いた語句は、書いたとおりに残す）
+    rows = load_scenes(api, tmp_path / "imgs" / "first", ["titanic.png", "roman_holiday.png"])
+    api.write(rows["titanic.png"], "place: beach, palm tree\nextra: palm tree, sweat drops, white socks", section="picture")
+    api.write(rows["titanic.png"], "looks: sweat dropping\nclothes: white socks", section="guy")
+    api.write(rows["titanic.png"], "guy stands under palm tree.", section="action")
+    api.write(rows["roman_holiday.png"], "extra: sweat drops", section="picture")
+    api.save()
+    load_scenes(api, tmp_path / "imgs" / "plain", ["roman_holiday.png"])
+    api.save()
+    out = base_dir / "data_out"
+    before = (out / "first" / "table.json").read_text(encoding="utf-8")
+    plain = (out / "plain" / "table.json").stat().st_mtime_ns
+
+    assert pictag.CaptionTool(base_dir=base_dir).drop_extra_character_overlaps() == 1  # 起動し直したとき
+    texts = {row["image"]: row["texts"] for row in saved_table(base_dir, "first")["rows"]}
+    assert texts["titanic.png"]["picture"] == "place: beach, palm tree\nextra: palm tree"
+    assert texts["roman_holiday.png"]["picture"] == "extra: sweat drops"
+    caption = (out / "first" / "captions" / "titanic.caption").read_text(encoding="utf-8")
+    assert "  - extra: palm tree\n" in caption and "sweat drops" not in caption
+    assert (out / "first" / "table.json.bak").read_text(encoding="utf-8") == before
+    assert (out / "plain" / "table.json").stat().st_mtime_ns == plain and not (out / "plain" / "table.json.bak").exists()
+
+    rows = load_scenes(api, tmp_path / "imgs" / "second", ["titanic.png"])
+    api.write(rows["titanic.png"], "extra: sweat drops", section="picture")
+    api.write(rows["titanic.png"], "looks: sweat dropping", section="guy")
+    api.save()
+    assert pictag.CaptionTool(base_dir=base_dir).drop_extra_character_overlaps() == 0
+    assert saved_table(base_dir, "second")["rows"][0]["texts"]["picture"] == "extra: sweat drops"
+
+
+def test_migrate_saved_data_drops_extra_character_overlaps_on_start(api, tmp_path, base_dir):
+    # 起動したときに、pictureのextraの、同じ行の人物の段落と重なる語句を外す
+    rows = load_scenes(api, tmp_path / "imgs" / "first", ["titanic.png"])
+    api.write(rows["titanic.png"], "extra: palm tree, sweat drops", section="picture")
+    api.write(rows["titanic.png"], "looks: sweat dropping", section="guy")
+    api.save()
+    pictag.migrate_saved_data(pictag.CaptionTool(base_dir=base_dir))
+    assert saved_table(base_dir, "first")["rows"][0]["texts"]["picture"] == "extra: palm tree"
+
+
 def test_migrate_saved_data_moves_part_states_and_overlays_on_start(api, tmp_path, base_dir):
     # 起動したときに、前のデータを今の形にする（girlのlooksの部位の状態はheadへ、pictureのextraの吹き出しはoverlayへ）
     rows = load_scenes(api, tmp_path / "imgs" / "first", ["roman_holiday.png"])
