@@ -43,15 +43,15 @@
             <button type="submit">追加</button>
         </form>
         <button id="freezeButton" type="button" title="今使っている語句・単語を共用辞書に入れます（使われなくなっても候補に残ります）">共用辞書へ</button>
-        <!-- 語句の操作: 選んだ行（表に見えている行）の、段落のキーの語句を、移す（ほかのキーへ）・置換（置換後の語句1つへ）・追加・削除する
-             （保存はまだ）。移す・置換の段落はA, Bを除いた名前（girl＝girl A・girl B）、追加・削除は段落ごと。全選択のときは、移す・置換は
-             開いているプロジェクトの全行と共用辞書（移すは、ほかの保存済みのプロジェクトも）、追加・削除は全行（絞り込みで隠れた行も）。
-             移す先のキー（移す）と置換後の語句（置換）は同じ場所に出し、モードに無い欄も場所は取る（実行の位置を変えない）。
+        <!-- 語句の操作: 選んだ行（表に見えている行）の、段落のキーの語句を、移動（ほかのキーへ）・置換（置換後の語句1つへ）・追加・削除する
+             （保存はまだ）。移動・置換の段落はA, Bを除いた名前（girl＝girl A・girl B）、追加・削除は段落ごと。全選択のときは、移動・置換は
+             開いているプロジェクトの全行と共用辞書（移動は、ほかの保存済みのプロジェクトも）、追加・削除は全行（絞り込みで隠れた行も）。
+             移す先のキー（移動）と置換後の語句（置換）は同じ場所に出し、モードに無い欄も場所は取る（実行の位置を変えない）。
              実行のボタンには、実行が効く行の数を出す（実行N行。全選択なら全行、そうでなければ選んだ行のうち表に見えている行）。
              actionはキーが無いので「（キーなし）」だけ（文の置き換えは置換で） -->
-        <form id="moveForm" class="group" data-mode="move" title="選んだ行の段落のキーの語句を、移す・置換・追加・削除します（保存はまだ）。全選択のときは、移す・置換は開いているプロジェクトの全行と共用辞書（移すは、ほかの保存済みのプロジェクトも）、追加・削除は全行に効きます">
+        <form id="moveForm" class="group" data-mode="move" title="選んだ行の段落のキーの語句を、移動・置換・追加・削除します（保存はまだ）。全選択のときは、移動・置換は開いているプロジェクトの全行と共用辞書（移動は、ほかの保存済みのプロジェクトも）、追加・削除は全行に効きます">
             <select id="moveMode" aria-label="語句の操作">
-                <option value="move">移す</option>
+                <option value="move">移動</option>
                 <option value="replace">置換</option>
                 <option value="add">追加</option>
                 <option value="remove">削除</option>
@@ -98,8 +98,8 @@
             <span id="autoMarks" class="filter-group" data-kind="auto" data-label="単語"></span>
         </span>
         <button id="selectVisibleButton" type="button" title="見えている行をすべて選ぶ（Ctrl+A）">表示中を選択</button>
-        <!-- 全選択: 絞り込みで隠れた行も選ぶ。押された見た目の間（行の選び方を変えるまで）、語句の操作の移す・置換は全体に効く -->
-        <button id="selectAllButton" type="button" aria-pressed="false" title="絞り込みで隠れた行も含めて、全行を選ぶ（押されている間、語句の操作の移す・置換は、開いているプロジェクトの全行と共用辞書に効く）">全選択</button>
+        <!-- 全選択: 絞り込みで隠れた行も選ぶ。押された見た目の間（行の選び方を変えるまで）、語句の操作の移動・置換は全体に効く -->
+        <button id="selectAllButton" type="button" aria-pressed="false" title="絞り込みで隠れた行も含めて、全行を選ぶ（押されている間、語句の操作の移動・置換は、開いているプロジェクトの全行と共用辞書に効く）">全選択</button>
         <!-- 行を選んでいる間だけ出す -->
         <button type="button" id="deselectButton" class="hold" title="1秒長押しで、選択を解除" hidden>選択解除</button>
         <!-- マークのクリア（右端）。名前（A〜Lなど）は表を読んだときにmarks.pyの記号の表から入れる -->

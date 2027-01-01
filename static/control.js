@@ -504,11 +504,12 @@ function sentenceIndex() {
     return sentenceIndex.index;
 }
 
-// action の文の候補（kind は line。選ぶと行の頭から置き換える）。ほかの文がカンマで続く文は、文末の . ! ? を外して出す（選ぶと続きを出す）
-function sentenceItems(section, extra = {}) {
+// actionの文の候補（kindはline。選ぶと行の頭から置き換える）。ほかの文がカンマで続く文は、文末の . ! ? を外して出す（選ぶと続きを出す）。
+// bare（帯の語句の操作の欄）なら、どの文も文末の「.」を外して出す（「.」は実行するときに足す）
+function sentenceItems(section, extra = {}, bare = false) {
     const {stems} = sentenceIndex();
     return state.sentences.map(s => {
-        const label = stems.has(s.sentence) ? withoutEnd(s.sentence) : s.sentence;
+        const label = stems.has(s.sentence) ? withoutEnd(s.sentence) : bare ? withoutPeriod(s.sentence) : s.sentence;
         return {kind: 'line', label, match: label, phrase: label, count: s.count, here: s.here, bonus: wordBonus(s, section), ...extra};
     });
 }
@@ -518,14 +519,17 @@ function sentenceItems(section, extra = {}) {
 const stemTyped = typed => (/,\s*$/.test(typed) ? typed.replace(/[\s,]+$/, '') : /[^\s,.!?]$/.test(typed) ? typed : '');
 
 // action で、行頭から打った所が使っている文の . ! ? の前かカンマの前と同じなら、その文の続きだけを出す（文末の . ! ? が上、あとは
-// 使用回数の多い順）。選ぶと、行の頭から打った所までをその文にする。後ろに語が続く所では出さない
+// 使用回数の多い順）。選ぶと、行の頭から打った所までをその文にする。後ろに語が続く所では出さない。bare（帯の語句の操作の欄）なら、
+// 続きの文末の「.」を外し、「.」だけの続きは出さない
 function continuationCandidates(section, ctx) {
     if (section !== 'action' || ctx.typed === undefined || ctx.after.trim()) return [];
     const typed = stemTyped(ctx.typed);
     const found = (typed && sentenceIndex().continuations.get(sentenceKey(typed))) || [];
     const ending = item => /^[.!?]$/.test(item.label);
-    return keepBest(found.map(s => ({kind: 'line', label: s.rest, phrase: s.sentence, count: s.count, here: s.here,
-        bonus: wordBonus(s, section), from: ctx.sentenceStart, continuing: true})))
+    const bare = s => (ctx.bare ? {...s, rest: withoutPeriod(s.rest), sentence: withoutPeriod(s.sentence)} : s);
+    return keepBest(found.map(bare).filter(s => s.rest)
+        .map(s => ({kind: 'line', label: s.rest, phrase: s.sentence, count: s.count, here: s.here, bonus: wordBonus(s, section),
+            from: ctx.sentenceStart, continuing: true})))
         .sort((a, b) => ending(b) - ending(a) || b.count - a.count || a.label.localeCompare(b.label))
         .slice(0, 20);
 }
@@ -535,15 +539,22 @@ function continuationCandidates(section, ctx) {
 function sentenceCandidates(section, ctx) {
     if (!ctx.query || ctx.after.trim()) return [];
     const extra = {query: ctx.sentence, from: ctx.sentenceStart};
-    if (section === 'action') return keepBest(sentenceItems(section, extra));
+    if (section === 'action') return keepBest(sentenceItems(section, extra, ctx.bare));
     return keepBest(state.phrases.filter(p => !p.key).map(p => ({kind: 'line', label: p.phrase, match: p.phrase, phrase: p.phrase,
         count: p.count, here: p.here, bonus: wordBonus(p, section), ...extra})));
 }
 
-// キーなしの文の途中: 単語と、行頭から打った所までに合う文（合う度合いの順に混ぜる）。action は単語が全部の文より上（rank）
+// 空白とカンマを潰し、小文字にする（行頭から打った所で始まる文を探す。guy is, looking a → guyislookinga）
+const squashed = text => text.toLowerCase().replace(/[\s,]+/g, '');
+
+// キーなしの文の途中: 単語と、行頭から打った所までに合う文（合う度合いの順に混ぜる）。actionは、行頭から打った所で始まる文
+// （空白とカンマを潰して比べる。guy is looking a → guy is looking at girl.）が全部の単語より上で、ほかの文は全部の単語より下（rank）
 function inSentenceCandidates(section, ctx) {
     const sentences = sentenceCandidates(section, ctx);
-    return [...wordCandidates(section, ctx), ...(section === 'action' ? sentences.map(item => ({...item, rank: 1})) : sentences)];
+    if (section !== 'action') return [...wordCandidates(section, ctx), ...sentences];
+    const typed = squashed(ctx.sentence);
+    return [...wordCandidates(section, ctx).map(item => ({...item, rank: 1})),
+        ...sentences.map(item => ({...item, rank: squashed(item.match).startsWith(typed) ? 0 : 2}))];
 }
 
 // 行頭: キー、キー付きの語句（同じ種類の段落のもの。その欄の同じキーにもう入っているものは出さない）、キーなしの文、単語（1文字以上打ったときだけ）。
@@ -567,10 +578,13 @@ function lineStartCandidates(section, ctx) {
     ]);
 }
 
-// 語句の操作の追加・削除でキーなしを選んだとき: 文と単語（1文字以上打ったときだけ）。actionの文は使っている文で、全部の単語より上（rank）
+// 語句の操作の追加・削除でキーなしを選んだとき: 文と単語（1文字以上打ったときだけ）。actionの文は使っている文（文末の「.」を外して
+// 出す）で、全部の単語より上（rank）
 function keylessCandidates(section, ctx) {
     if (!ctx.query) return [];
-    if (section === 'action') return keepBest([...sentenceItems(section), ...wordCandidates(section, ctx).map(item => ({...item, rank: 1}))]);
+    if (section === 'action') {
+        return keepBest([...sentenceItems(section, {}, ctx.bare), ...wordCandidates(section, ctx).map(item => ({...item, rank: 1}))]);
+    }
     return keepBest([
         ...state.phrases.filter(p => !p.key)
             .map(p => ({kind: 'line', label: p.phrase, match: p.phrase, phrase: p.phrase, count: p.count, here: p.here, bonus: wordBonus(p, section)})),
@@ -1444,11 +1458,13 @@ function zoomThumbnails() {
 // サムネイルの欄にまとめた、tokenの欄と下書きの欄（qwen版・muse版だけ）の幅
 const TOKEN_COLUMN = 56;
 const DRAFT_COLUMN = 28;
-// actionの列: 220pxにpictureの空けた幅（--picture-free。測れていなければ0）を足した幅の84%（--action-extra = その幅 − 220px）
+// actionの列: 220pxにpictureの空けた幅（--picture-free。測れていなければ0）を足した幅の100%（--action-extra = その幅 − 220px）。
+// ACTION_SHAREを1より小さくすると縮め、空けた分はgirl Aからelseまでの列へ配る
 const ACTION_BASE = 220;
-const ACTION_SHARE = 0.84;
+const ACTION_SHARE = 1;
 
-// まとめて空いた幅と、actionの空けた16%を、girl Aからelseまで（固定の段落を除く）の畳んでいない列に等分して渡す（--spare）。
+// まとめて空いた幅（actionを縮めているときは、actionの空けた分も）を、girl Aからelseまで（固定の段落を除く）の畳んでいない列に
+// 等分して渡す（--spare）。
 // 上の1行がサムネイルより広ければ、サムネイルの欄がその分広がるので、その分を引く（1行の幅は、描いた行でいちばん広いもの）。
 // サムネイルの大きさを変えたときも配り直す（大きくなって1行が収まれば、その分も渡すので、表の幅は変わらない）。actionを
 // 畳んでいるときは、actionの分は配らない。画像の画面を隠している間は測らない
@@ -2033,13 +2049,20 @@ function updateSelectionInfo() {
 
 // ---- 操作 ----
 
-// 語句の操作の追加・削除: 選んだ行（rows）の段落のキーに、語句を足す・消す（消す語句の無い行は何もしない）
+// actionのキーなしの文を、入力欄で確定したときと同じく「.」で終える（. ! ?で終わらなければ「.」を足す。帯の候補は「.」を外して出すため）
+function endedSentence(text) {
+    const ended = endSentence(text);
+    return /[.!?]$/.test(ended) ? ended : `${ended}.`;
+}
+
+// 語句の操作の追加・削除: 選んだ行（rows）の段落のキーに、語句を足す・消す（消す語句の無い行は何もしない）。actionのキーなしの文は、
+// 「.」で終えて送る（endedSentence）
 async function bulkEdit(op, rows) {
     const phrases = $('movePhrase').value.trim();
-    const key = $('moveFrom').value;
+    const [key, section] = [$('moveFrom').value, $('moveSection').value];
     if (!phrases) return setStatus('語句を入力してください', 'error');
-    const text = key ? `${key}: ${spacesToCommas(phrases)}` : phrases;
-    const res = await postJson(op === 'add' ? '/add_phrase' : '/remove_phrase', {rows, section: $('moveSection').value, text});
+    const text = key ? `${key}: ${spacesToCommas(phrases)}` : section === 'action' ? endedSentence(phrases) : phrases;
+    const res = await postJson(op === 'add' ? '/add_phrase' : '/remove_phrase', {rows, section, text});
     if (!res.success) return setStatus(res.message || `${op === 'add' ? '追加' : '削除'}できませんでした`, 'error');
     res.rows.forEach(replaceRow);
     $('movePhrase').value = '';
@@ -2465,7 +2488,7 @@ function bulkKeys(section) {
     return template.length ? [...keys, ''] : ['', ...keys];
 }
 
-// 語句の操作の追加・削除の語句の欄の文脈: キーは選んだもの。キーなしなら文と単語
+// 語句の操作の追加・削除の語句の欄の文脈: キーは選んだもの。キーなしなら文と単語（bare: actionの文は、文末の「.」を外して出す）
 // 入力欄と同じく、選んだ範囲は無いものとして見る
 function bulkContext(el) {
     const key = $('moveFrom').value;
@@ -2475,7 +2498,7 @@ function bulkContext(el) {
     const before = value.slice(0, caret);
     const after = value.slice(caret);
     const current = key ? splitPhrases(spacesToCommas(value)) : [];
-    const base = {end, after, current, cellPhrases: key ? {[key]: current} : {}};
+    const base = {end, after, current, cellPhrases: key ? {[key]: current} : {}, bare: true};
     if (key) {
         const segment = before.lastIndexOf(',') + 1;
         return {...base, mode: 'phrase', key, ...phraseQuery(before.slice(segment), segment)};

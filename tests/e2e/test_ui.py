@@ -697,8 +697,8 @@ def test_action_suggests_sentences_by_the_whole_line(page, imgs):
     editor.press("Enter")
     assert editor.input_value() == "girl is talking."
     editor.fill("")
-    editor.press_sequentially("girl, i")  # 候補で girl を選ぶと後ろに ", " が付く。文の途中は単語が上で、文はその下
-    expect_labels(page, ["is", "girl", "talking", "girl is talking."])
+    editor.press_sequentially("girl, i")  # 行頭から打った文字（空白とカンマを潰す。girli）で始まる文は、文の途中でも単語より上
+    expect_labels(page, ["girl is talking.", "is", "girl", "talking"])
 
     editor.fill("girl arms")
     editor.evaluate("el => el.setSelectionRange(5, 5)")  # girl |arms
@@ -715,9 +715,9 @@ def test_add_keyless_text_suggests_sentences_by_the_whole_line(page, imgs):
     page.select_option("#moveSection", "action")
     bulk = page.locator("#movePhrase")
     bulk.press_sequentially("girl it")
-    expect(page.locator("#suggestions:visible li.active")).to_contain_text("girl is talking.")
+    expect(page.locator("#suggestions:visible li.active")).to_contain_text("girl is talking")
     bulk.press("Tab")
-    assert bulk.input_value() == "girl is talking."
+    assert bulk.input_value() == "girl is talking"  # 帯の語句の操作では、文末の「.」を外して出す（実行するときに足す）
 
 
 def write_bicycle(page):
@@ -760,7 +760,7 @@ def test_action_suggests_whole_sentences_and_the_rest_of_a_sentence_others_go_on
 
 def test_action_puts_sentences_first_at_the_line_start_and_words_first_inside_a_sentence(page, imgs):
     # 行頭（1語目）は文の候補が全部の単語より上（by で bicycle より guy is standing, with bicycle. が上）。
-    # 文の途中（2語目から）は、単語が全部の文より上
+    # 文の途中（2語目から）は、行頭から打った文字で始まる文のほかは、単語が文より上
     load_dir(page, imgs)
     write_bicycle(page)
     editor = open_editor(page, "b.png", section="action")
@@ -783,8 +783,10 @@ def test_action_suggests_the_rest_of_a_sentence_after_a_chosen_word_and_its_comm
     load_dir(page, imgs)
     write_bicycle(page)
     editor = open_editor(page, "b.png", section="action")
-    editor.press_sequentially("guy is stan")
-    expect(page.locator("#suggestions:visible li.active")).to_have_text(re.compile(r"^standing"))
+    editor.press_sequentially("guy is stan")  # 行頭から打った文字で始まる文が上で、単語はその下
+    expect_labels(page, ["guy is standing", "guy is standing, with bicycle.", "standing"])
+    editor.press("ArrowDown")
+    editor.press("ArrowDown")
     editor.press("Enter")
     assert editor.input_value() == "guy is standing, "
     expect_labels(page, [".", ", with bicycle."])
@@ -808,8 +810,29 @@ def test_action_suggests_the_rest_of_a_sentence_after_a_chosen_word_and_its_comm
     expect_labels(page, ["standing"])
 
 
+def test_action_puts_sentences_starting_with_the_typed_text_above_words_inside_a_sentence(page, imgs):
+    # 文の途中でも、行頭から打った文字で始まる文（空白とカンマを潰して比べる。大文字と小文字は問わない）は、単語より上
+    # （guy is looking a → guy is looking at girl.。単語のatはその下）。Enterはその文を選び、行の頭から置き換える
+    load_dir(page, imgs)
+    write(page, "a.png", "guy is looking at girl.", section="action")
+    write(page, "c.png", "girl waves at guy.\nguy is hugging girl, with smile.", section="action")
+    wait_for_word(page, "smile")
+    editor = open_editor(page, "b.png", section="action")
+    editor.press_sequentially("guy is looking a")
+    expect_labels(page, ["guy is looking at girl.", "at", "waves"])
+    editor.press("Enter")
+    assert editor.input_value() == "guy is looking at girl."
+    editor.fill("")
+    editor.press_sequentially("Guy is, looking a")  # 大文字とカンマも問わない
+    expect_labels(page, ["guy is looking at girl.", "at", "waves"])
+    editor.fill("")
+    editor.press_sequentially("guy is hugging girl w")  # 文の中のカンマも潰して比べる
+    expect_labels(page, ["guy is hugging girl, with smile.", "with", "waves"])
+
+
 def test_add_keyless_text_suggests_sentences_of_action_like_the_cell(page, imgs):
-    # 帯の語句の操作の追加も同じ: 行頭は文が上、ほかの文がカンマで続く文は「.」を外して出し、選ぶと続きを出す
+    # 帯の語句の操作の追加も同じ: 行頭は文が上、ほかの文がカンマで続く文は選ぶと続きを出す。ただし、どの文も文末の「.」を外して出し、
+    # 「.」だけの続きは出さない（「.」は実行するときに足す）
     load_dir(page, imgs)
     write_bicycle(page)
     row(page, "b.png").locator("td.thumb .tokens").click()
@@ -817,16 +840,50 @@ def test_add_keyless_text_suggests_sentences_of_action_like_the_cell(page, imgs)
     page.select_option("#moveSection", "action")
     bulk = page.locator("#movePhrase")
     bulk.press_sequentially("by")
-    expect_labels(page, ["guy is standing, with bicycle.", "bicycle"])
+    expect_labels(page, ["guy is standing, with bicycle", "bicycle"])
     bulk.fill("")
     bulk.press_sequentially("gust")
-    expect_labels(page, ["guy is standing", "guy is standing, with bicycle."])
+    expect_labels(page, ["guy is standing", "guy is standing, with bicycle"])
     bulk.press("Tab")
     assert bulk.input_value() == "guy is standing"
-    expect_labels(page, [".", ", with bicycle."])
-    bulk.press("ArrowDown")
+    expect_labels(page, [", with bicycle"])
     bulk.press("Tab")
-    assert bulk.input_value() == "guy is standing, with bicycle."
+    assert bulk.input_value() == "guy is standing, with bicycle"
+
+
+def test_phrase_op_suggests_action_sentences_without_the_period_and_adds_it_when_run(page, imgs):
+    # 帯の語句の操作でactionを選んだときは、文の候補の文末の「.」を外し、「.」だけの続きも出さない（置換の候補も「.」無し）。
+    # 追加・削除は、実行するときに文末に「.」を足して送る（入力欄で確定したときと同じ文になる）
+    load_dir(page, imgs)
+    write(page, "a.png", "guy is standing.", section="action")
+    write(page, "c.png", "guy is looking at girl.\nguy is standing, with bicycle.", section="action")
+    wait_for_word(page, "bicycle")
+    row(page, "b.png").locator("td.thumb .tokens").click()
+    page.select_option("#moveMode", "add")
+    page.select_option("#moveSection", "action")
+    bulk = page.locator("#movePhrase")
+    bulk.press_sequentially("gu")
+    expect_labels(page, ["guy is standing", "guy is looking at girl", "guy is standing, with bicycle", "guy"])
+    bulk.press("Tab")
+    assert bulk.input_value() == "guy is standing"
+    expect_labels(page, [", with bicycle"])  # 続きの「.」は出さない
+    bulk.fill("")
+    bulk.press_sequentially("guy is looking a")  # 文の途中でも、行頭から打った文字で始まる文が上
+    expect_labels(page, ["guy is looking at girl", "at", "standing"])
+    bulk.press("Tab")
+    assert bulk.input_value() == "guy is looking at girl"
+    page.click("#moveButton")
+    expect(page.locator("#status")).to_have_text("1行に追加しました")
+    expect(filled(page, "b.png", "action")).to_have_text(["guy is looking at girl."])  # 文末に「.」を足して送る
+    page.select_option("#moveMode", "remove")
+    bulk.press_sequentially("guy is looking at girl")
+    page.click("#moveButton")
+    expect(page.locator("#status")).to_have_text("1行から削除しました")
+    expect(filled(page, "b.png", "action")).to_have_count(0)  # 「.」を足して送るので、「.」の付いた文が消える
+    page.select_option("#moveMode", "replace")
+    page.select_option("#moveSection", "action")
+    bulk.press_sequentially("gu")
+    expect_labels(page, ["guy is standing", "guy is looking at girl"])  # 置換の候補も「.」無し（サーバーが「.」を外して比べる）
 
 
 def test_enter_after_a_period_breaks_the_line(page, imgs):
@@ -874,8 +931,8 @@ def test_add_and_remove_do_not_run_on_enter(page, imgs):
     page.evaluate("() => { window.bulkSubmits = 0; "
                   "document.getElementById('moveForm').addEventListener('submit', () => window.bulkSubmits++); }")
     bulk = page.locator("#movePhrase")
-    bulk.press_sequentially("she is standing")  # 使っている文の「.」の前まで打ったので、続きの「.」だけを出す
-    expect_labels(page, ["."])
+    bulk.press_sequentially("she is standing")  # 使っている文の「.」の前まで打った（帯では、続きの「.」は出さず、「.」を外した文を出す）
+    expect_labels(page, ["she is standing", "standing"])
     bulk.press_sequentially(".")
     expect(page.locator("#suggestions")).to_be_hidden()
     bulk.press("Enter")
@@ -2142,12 +2199,12 @@ def test_selecting_rows_does_not_shift_the_table(page, imgs):
 
 
 def test_phrase_form_lines_up_and_keeps_its_width_in_every_mode(page, imgs):
-    # 2段目の帯の語句の操作: モード（移す・置換・追加・削除）・段落・キー・語句・→・移す先のキー・実行N行の順に、📍と同じ1行に並ぶ
+    # 2段目の帯の語句の操作: モード（移動・置換・追加・削除）・段落・キー・語句・→・移す先のキー・実行N行の順に、📍と同じ1行に並ぶ
     # （窓の幅1440px）。移す先のキーは移すのときだけ出し、置換ではその場所に置換後の語句を出す。追加・削除では→も隠す。
     # 隠した欄も場所は取り、実行の位置は変わらない。一括入力の欄は語句の操作に、選択N行は実行のボタン（実行N行）にまとめた
     page.set_viewport_size({"width": 1440, "height": 800})
     load_dir(page, imgs)
-    expect(page.locator("#moveMode option")).to_have_text(["移す", "置換", "追加", "削除"])
+    expect(page.locator("#moveMode option")).to_have_text(["移動", "置換", "追加", "削除"])
     expect(page.locator("#moveButton")).to_have_text("実行0行")
     expect(page.locator("#bulkForm")).to_have_count(0)
     expect(page.locator("#selectionInfo")).to_have_count(0)

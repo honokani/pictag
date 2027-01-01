@@ -105,9 +105,9 @@ def test_hint_takes_the_rest_of_the_width(page, imgs):
     assert abs(picture - line * 0.66) <= 1.5
     natural = 220 + line - picture  # pictureが空けた幅を足したactionの幅
     action = width(td(page, 'td.cell[data-section="action"]'))
-    assert abs(action - natural * 0.84) <= 1.5  # actionはその84%
-    for section in ["girl", "guy"]:  # ほかの段落は、tokenの欄（56px）をサムネイルの欄にまとめて空いた幅と、actionの空けた16%を等分して受け取る
-        assert abs(width(td(page, f'td.cell[data-section="{section}"]')) - (220 + (56 + natural - action) / 2)) <= 1.5, section
+    assert abs(action - natural) <= 1.5  # actionはその幅のまま（100%）
+    for section in ["girl", "guy"]:  # ほかの段落は、tokenの欄（56px）をサムネイルの欄にまとめて空いた幅を等分して受け取る
+        assert abs(width(td(page, f'td.cell[data-section="{section}"]')) - (220 + 56 / 2)) <= 1.5, section
     assert abs(width(td(page, "td.thumb")) - (width(td(page, "td.thumb img")) + 13)) <= 0.5  # 上の1行はサムネイルの幅に収まる
     assert width(td(page, "td.hint")) > 400  # 残りは hint（最小は 220）
 
@@ -171,9 +171,9 @@ def test_without_hint_the_preview_takes_the_rest_of_the_width(page, imgs):
     picture, line = picture_widths(page)
     natural = 220 + line - picture
     action = width(td(page, 'td.cell[data-section="action"]'))
-    assert abs(action - natural * 0.84) <= 1.5  # hintがあるときと同じ
+    assert abs(action - natural) <= 1.5  # hintがあるときと同じ
     for section in ["girl", "guy"]:
-        assert abs(width(td(page, f'td.cell[data-section="{section}"]')) - (220 + (56 + natural - action) / 2)) <= 1.5, section
+        assert abs(width(td(page, f'td.cell[data-section="{section}"]')) - (220 + 56 / 2)) <= 1.5, section
     assert width(td(page, "td.hint")) > 400  # 残りは preview
     assert abs(picture - line * 0.66) <= 1.5  # picture は広げない
 
@@ -198,21 +198,20 @@ def test_side_column_starts_folded_as_narrow_as_hint_and_gives_the_rest_to_colum
     assert page.evaluate(FILLED)
     girl, guy = (width(td(page, f'td.cell[data-section="{s}"]')) for s in ["girl", "guy"])
     action = width(td(page, 'td.cell[data-section="action"]'))
-    share = action / 0.84 - action  # actionの空けた16%（actionは元の幅の84%）
-    give = girl - 220 - (56 + share) / 2  # tokenの欄をまとめて空いた幅（56px）とactionの空けた幅を、girlとguyで等分した上に
+    give = girl - 220 - 56 / 2  # tokenの欄をまとめて空いた幅（56px）を、girlとguyで等分した上に
     assert give > 100 and abs(guy - girl) <= 1  # girl と guy に同じだけ
     picture, line = picture_widths(page)
     assert abs(picture - give - line * 0.66) <= 1.5  # picture にも同じだけ
-    assert abs(action - (220 + line - (picture - give)) * 0.84) <= 1.5  # actionには渡さない（元の幅の84%のまま）
+    assert abs(action - (220 + line - (picture - give))) <= 1.5  # actionには渡さない（元の幅のまま）
 
     page.locator('#gridHead th[data-section="guy"] .fold-section').click()  # 畳んだ列には渡さず、picture と girl で分ける
     expect(page.locator('#gridHead th[data-section="guy"]')).to_have_class("folded")
     assert page.evaluate(FILLED)
-    assert width(td(page, 'td.cell[data-section="girl"]')) - 220 - 56 - share > give + (220 - 28) / 2 - 1.5  # まとめて空いた幅はgirlだけに
+    assert width(td(page, 'td.cell[data-section="girl"]')) - 220 - 56 > give + (220 - 28) / 2 - 1.5  # まとめて空いた幅はgirlだけに
 
 
 def test_folded_action_gives_none_of_its_share(page, imgs):
-    # actionを畳んでいるときは、actionの空けた16%は配らない（girlとguyは、tokenの欄をまとめて空いた幅だけを受け取る）
+    # actionを畳んでも、girlとguyが受け取るのは、tokenの欄をまとめて空いた幅だけ（actionの幅は配らない）
     load_dir(page, imgs)
     open_side(page)
     page.locator('#gridHead th[data-section="action"] .fold-section').click()

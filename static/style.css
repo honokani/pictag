@@ -141,8 +141,8 @@ td.thumb img {
 
 /* --lend: サムネイルを広げたときに、picture より右の畳んでいない列と開いている右端の列から借りる幅（JS が入れる。picture と畳んだ列は
    自分の幅が優先）。--give: 右端の列を畳んでいるときに、空いた幅を picture から else までの畳んでいない列（action を除く）に等分して
-   渡す幅（JSが表の素の幅を測って入れる）。--spare: サムネイルの欄にtokenの欄と下書きの欄をまとめて空いた幅と、actionの空けた
-   16%を、girl Aからelseまでの畳んでいない列に等分して渡す幅（JSが入れる。pictureとactionは、それぞれの幅の決まりのまま）。
+   渡す幅（JSが表の素の幅を測って入れる）。--spare: サムネイルの欄にtokenの欄と下書きの欄をまとめて空いた幅を、girl Aからelseまでの
+   畳んでいない列に等分して渡す幅（JSが入れる。pictureとactionは、それぞれの幅の決まりのまま）。
    段落の列は決まった幅（中の長い語句では広げない） */
 td.cell { width: calc(220px - var(--lend, 0px) + var(--give, 0px) + var(--spare, 0px));
     min-width: calc(220px - var(--lend, 0px) + var(--give, 0px) + var(--spare, 0px));
@@ -161,8 +161,8 @@ td.cell .clips { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-bottom: 2p
 td.cell .clips button { padding: 0 5px; border-radius: 3px; border-color: #ccc; color: #444; font-size: 12px; line-height: 1.6; }
 
 /* picture の列は、🎥 の行を1行に並べた幅（最後のボタンの右端 + 10px）の 66%（幅は JS が測って --picture-width に入れる。🎥 のボタンは2段に折り返す）。
-   actionの列は、220pxにpictureの空けた幅を足した幅の84%（--action-extra = その幅 − 220px。JSが入れる。空けた16%は--spareで
-   girl Aからelseまでの列へ）。残りの幅はhintの列（hintが無いときはpreview）。右端の列を畳んでいるときは、pictureも、残りの幅を
+   actionの列は、220pxにpictureの空けた幅を足した幅（--action-extra = pictureの空けた幅。JSが入れる）。残りの幅はhintの列
+   （hintが無いときはpreview）。右端の列を畳んでいるときは、pictureも、残りの幅を
    actionのほかの列と同じだけもらう（--give） */
 td.cell[data-section="picture"] { width: calc(var(--picture-width, 420px) + var(--give, 0px)); min-width: calc(var(--picture-width, 420px) + var(--give, 0px)); }
 td.cell[data-section="action"] { width: calc(220px + var(--action-extra, 0px) - var(--lend, 0px)); min-width: calc(220px + var(--action-extra, 0px) - var(--lend, 0px)); max-width: calc(380px + var(--action-extra, 0px) - var(--lend, 0px)); }
