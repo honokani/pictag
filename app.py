@@ -19,7 +19,7 @@ from caption_format import parse_line, phrases_of, render_caption, with_line
 import comfyui
 from draft import (ACTION, EXAMPLE_COUNT, REWRITE_INTRO, SAMPLE_COUNT, SENTENCE_EXAMPLE, SENTENCE_EXAMPLES, SPARSE_ACTION_LINES,
                    VIEW, WORD_SECTIONS, WRITTEN_INTRO, characters_note, clear_drafts, count_sentences, drop_character_overlaps,
-                   drop_overlaps, fill_section, frequent_words, is_sparse, jpeg_of, keep_word_marks, match_section,
+                   drop_overlaps, fill_section, frequent_words, is_sparse, jpeg_of, keep_word_marks, keyless_sentences, match_section,
                    parse_caption, pick_random_samples, pick_samples, pick_tiered_samples, reference_words, system_prompt,
                    tidy_sentences, tidy_view, user_prompt, view_groups, written_skeleton)
 from groups import blocked_by, clean_groups, drop_orphan_groups, group_of, label
@@ -32,14 +32,13 @@ from marks import (ANY, AUTO, AUTO_COUNT, MANY, ONE, auto_marks_from_file, auto_
                    renamed_mark_key, toggle_many)
 from tokens import TOKEN_LIMIT, TokenCounter
 from verbs import PRESENT, PROGRESSIVE, convert, count_forms, majority, survey
-from words import (AUTO_KEYS, OVERLAY_KEYS, PART_STATE_KEYS, RENAMED_KEY, add_phrase, add_template_key, check_group_traits, check_key,
-                   check_phrase, check_section_name, count_sentence_words, count_words, delete_group, empty_shared, freeze,
-                   group_phrases, merge_key, move_named, move_phrases, move_registered, name_group, names_effect_symbol,
-                   names_head_part, names_overlay,
-                   phrase_entries, register_phrases,
-                   register_words, remove_phrase, rename_phrase, rename_registered, rename_shared_key, replace_phrases, replace_registered,
-                   replace_registered_sentences, replace_sentences, sentence_entries, set_choice, ungroup_phrases, unregister_phrases,
-                   unregister_words, without_period, word_entries)
+from words import (AUTO_KEYS, OVERLAY_KEYS, PART_STATE_KEYS, RENAMED_KEY, add_phrase, add_sentence, add_template_key, check_group_traits,
+                   check_key, check_phrase, check_section_name, check_sentence, count_sentence_words, count_words, delete_group,
+                   empty_shared, freeze, group_phrases, merge_key, move_named, move_phrases, move_registered, name_group,
+                   names_effect_symbol, names_head_part, names_overlay, phrase_entries, register_phrases, register_words,
+                   remove_phrase, remove_sentence, rename_phrase, rename_registered, rename_shared_key, replace_phrases,
+                   replace_registered, replace_registered_sentences, replace_sentence_line, replace_sentences, sentence_entries,
+                   set_choice, ungroup_phrases, unregister_phrases, unregister_words, word_entries)
 
 # ログ設定
 logging.basicConfig(level=logging.INFO)
@@ -139,6 +138,14 @@ def rewritten(df, belongs, rewrite):
 def reordered_sentences(before, after):
     """actionの入力beforeを書き換えたafter: 変わっていれば、確定したときと同じく並べ直す（同じ文は1つに）"""
     return after if after == before else '\n'.join(dict.fromkeys(tidy_sentences(after.splitlines())))
+
+def edit_units(section, text):
+    """語句の操作の追加・削除で足す・消すもの (キー, 語句か文の並び, 文か)。actionのキーなしの文は、カンマで分けず1文ずつ
+    （keyless_sentences。. ! ?で終わらない文には「.」を足す）。ほかはカンマで分けた語句"""
+    key, phrases = parse_line(text)
+    if key or base_name(section) != ACTION:
+        return key, phrases, False
+    return key, keyless_sentences(text.splitlines()), True
 
 def with_fixed_sections(sections):
     """固定の段落を先頭に揃える（無ければ足す）"""
@@ -802,7 +809,8 @@ class CaptionTool:
     def replace_phrases(self, section, key, phrases, new, rows=None):
         """段落 section（A, B を除いた名前が同じ段落すべて）のキー key の語句 phrases を、語句 new 1つにする（今ある語句でもよい）
 
-        actionはキーなし（keyが空）の文の語句も置き換える（文末の「.」を外して比べ、元の語句の「.」は残す）。置き換えた行の
+        actionはキーなし（keyが空）の文を置き換える（replace_sentences: カンマで区切った語句の続きで比べるので、カンマの入った
+        文の全体も、文のカンマの前までも置き換えられる。文末の「.」を外して比べ、行の「.」は残す）。置き換えた行の
         actionは、確定したときと同じく並べ直す（同じ文は1つに）。
         開いているプロジェクトの全行（削除済みも）と、共用辞書のその段落の語句を置き換える。入力を変えた行の数を返す（失敗はNone）。
         rows（行のindexの並び。帯の語句の操作で、全選択でないときに選んだ行）を渡すと、開いているプロジェクトのその行だけを
@@ -819,9 +827,9 @@ class CaptionTool:
                 raise ValueError('置き換える語句を入力してください')
             if not isinstance(new, str) or not new.strip():
                 raise ValueError('置換後の語句を入力してください')
-            core = without_period if sentences else (lambda p: p)
-            new = core(check_phrase(key, new))
-            phrases = [p for p in dict.fromkeys(core(check_phrase(key, p)) for p in phrases) if p != new]
+            check = check_sentence if sentences else (lambda p: check_phrase(key, p))
+            new = check(new)
+            phrases = [p for p in dict.fromkeys(map(check, phrases)) if p != new]
             if not phrases:
                 raise ValueError('置換後の語句が今と同じです')
             if rows is not None and not self.are_rows(rows):
@@ -831,7 +839,7 @@ class CaptionTool:
             return None
         belongs = lambda s: base_name(s) == base
         if sentences:
-            hit = lambda p: not p['key'] and without_period(p['phrase']) in phrases
+            hit = lambda p: not p['key'] and replace_sentence_line(p['phrase'], phrases, new) != p['phrase']
             rewrite = lambda text: reordered_sentences(text, replace_sentences(text, phrases, new))
         else:
             hit = lambda p: p['key'] == key and p['phrase'] in phrases
@@ -1278,22 +1286,25 @@ class CaptionTool:
         logger.info(f"Cleared the captions of {len(set(rows))} rows")
         return True
 
-    def edit_rows(self, rows, section, text, edit):
-        """複数行の段落に、入力1行分（キー: 語句, 語句）の語句をまとめて足す・消す"""
+    def edit_rows(self, rows, section, text, edit, edit_sentence):
+        """複数行の段落に、入力1行分（キー: 語句, 語句）の語句をまとめて足す・消す（edit(入力, キー, 語句)）。actionのキーなしの
+        文は、カンマで分けず1文ずつ（edit_sentence(入力, 文)。edit_units）"""
         self.last_error = ''
         if section not in section_names(self.df):
             return self.fail(f'段落「{section}」がありません')
         if not isinstance(rows, list) or not rows or not all(self.is_row(r) for r in rows):
             return self.fail('行の指定が正しくありません')
-        key, phrases = parse_line(text if isinstance(text, str) else '')
-        if not phrases:
+        key, units, sentences = edit_units(section, text if isinstance(text, str) else '')
+        if not units:
             return self.fail('語句を入力してください')
+        step = edit_sentence if sentences else (lambda current, phrase: edit(current, key, phrase))
         for r in dict.fromkeys(rows):
-            self.df.at[r, section] = reduce(lambda t, p: edit(t, key, p), phrases, to_text(self.df.at[r, section]))
+            self.df.at[r, section] = reduce(step, units, to_text(self.df.at[r, section]))
         return True
 
     def add_to_rows(self, rows, section, text):
-        """語句の操作の追加で語句を足す。排他制限のkindの別の語句がある行には、その語句を足さない
+        """語句の操作の追加で語句を足す。排他制限のkindの別の語句がある行には、その語句を足さない（actionのキーなしの文は、
+        カンマで分けず1文を1行で足す。排他制限は無いので、いつも足す）
 
         足さなかった語句のある行の数を返す（失敗は None）
         """
@@ -1302,12 +1313,12 @@ class CaptionTool:
         def add(current, key, phrase):
             return current if blocked_by(groups, current, key, phrase) else add_phrase(current, key, phrase)
 
-        if not self.edit_rows(rows, section, text, add):
+        if not self.edit_rows(rows, section, text, add, add_sentence):
             return None
-        key, phrases = parse_line(text)
+        key, phrases, sentences = edit_units(section, text)
 
         def has_all(r):
-            return set(phrases) <= {p for k, p in phrases_of(to_text(self.df.at[r, section])) if k == key}
+            return sentences or set(phrases) <= {p for k, p in phrases_of(to_text(self.df.at[r, section])) if k == key}
 
         return sum(1 for r in dict.fromkeys(rows) if not has_all(r))
 
@@ -2075,10 +2086,10 @@ def add_phrase_to_rows():
 
 @app.route('/remove_phrase', methods=['POST'])
 def remove_phrase_from_rows():
-    """複数行から語句をまとめて消す（{rows, section, text}）"""
+    """複数行から語句をまとめて消す（{rows, section, text}。actionのキーなしの文は、同じ文の行だけ消す）"""
     data = request.get_json() or {}
     rows = data.get('rows')
-    if not caption_tool.edit_rows(rows, data.get('section'), data.get('text'), remove_phrase):
+    if not caption_tool.edit_rows(rows, data.get('section'), data.get('text'), remove_phrase, remove_sentence):
         return jsonify({'success': False, 'message': caption_tool.last_error})
     return jsonify({'success': True, 'rows': caption_tool.row_views(rows)})
 

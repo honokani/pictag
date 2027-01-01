@@ -344,6 +344,22 @@ def test_replace_sentences_of_action_rejects_the_same_sentence_or_unknown_ones(a
     assert action_texts(api)["titanic.png"] == "girl spreads arms."
 
 
+def test_replace_sentences_of_action_takes_a_whole_sentence_with_commas(api, tmp_path):
+    # 文の全体（カンマ入り）も置き換えられる（カンマで続く文のその部分も）。置換後の文もカンマを使える（カンマの前後の空白はそろえる）
+    rows = load_scenes(api, movies(tmp_path), ["titanic.png", "roman_holiday.png"])
+    api.write(rows["titanic.png"], "guy is standing, with bicycle.\nguy is standing.", section="action")
+    api.write(rows["roman_holiday.png"], "guy is standing, with bicycle, smiling.", section="action")
+
+    res = api.post("/replace_phrases", {"section": "action", "key": "", "phrases": ["guy is standing, with bicycle."],
+                                        "to_phrase": "guy rides bicycle"})
+    assert res["success"] and res["changed"] == 2, res
+    assert action_texts(api)["titanic.png"] == "guy is standing.\nguy rides bicycle."
+    assert action_texts(api)["roman_holiday.png"] == "guy rides bicycle, smiling."
+    res = api.post("/replace_phrases", {"section": "action", "key": "", "phrases": ["guy is standing"], "to_phrase": "guy sits ,with dog"})
+    assert res["success"] and res["changed"] == 1, res
+    assert action_texts(api)["titanic.png"] == "guy rides bicycle.\nguy sits, with dog."
+
+
 # ---- 排他制限のグループ ----
 
 def test_group_registers_its_phrases_and_is_listed(api, tmp_path, base_dir):

@@ -592,8 +592,8 @@ function keylessCandidates(section, ctx) {
     ]);
 }
 
-// 語句の操作の移す・置換の語句の欄: その段落（A, Bも。sectionはA, Bを除いた名前）のそのキーで使っている語句
-// キーなし（単語のマークの文）は、文末の「.」を外して出す。単語のマークのanyは、どの段落・どのキーの語句も出す
+// 語句の操作の移動・置換の語句の欄（actionを除く。actionはwholeSentenceCandidates）: その段落（A, Bも。sectionはA, Bを除いた名前）の
+// そのキーで使っている語句。キーなし（単語のマークの文）は、文末の「.」を外して出す。単語のマークのanyは、どの段落・どのキーの語句も出す
 function movingCandidates(section, ctx) {
     const any = section === ANY_SECTION;
     return keepBest(state.phrases
@@ -604,8 +604,14 @@ function movingCandidates(section, ctx) {
         }));
 }
 
+// 語句の操作の移動・置換でactionを選んだときの語句の欄: 使っている文（文の全体と、ほかの文がカンマで続く文のカンマの前まで。文末の
+// 「.」を外して出す）だけ（カンマの後ろだけの語句と単語は出さない。置換後の語句を打ち終えたEnterで実行できるよう）
+function wholeSentenceCandidates(section, ctx) {
+    return ctx.query ? keepBest(sentenceItems(section, {}, true)) : [];
+}
+
 const CANDIDATE_SOURCES = {phrase: phraseCandidates, word: inSentenceCandidates, start: lineStartCandidates, keyless: keylessCandidates,
-    moving: movingCandidates};
+    moving: movingCandidates, sentence: wholeSentenceCandidates};
 
 // 打った文字とぴったり同じ候補か（大文字小文字と前後の空白は問わない）
 const exactly = (query, item) => query.trim().toLowerCase() === item.match.toLowerCase();
@@ -2553,6 +2559,19 @@ function keyPhraseContext(el, key) {
 
 const autoMarkContext = el => keyPhraseContext(el, $('autoMarkKey').value);
 
+// 語句の操作の移動・置換でactionを選んだときの語句の欄の文脈: 欄の頭から打った所まで（カンマでは区切らない）で文を探す
+// （bare: 文末の「.」を外して出す）。選んだ範囲は無いものとして見る
+function sentenceFieldContext(el) {
+    const caret = el.selectionStart;
+    const end = el.selectionEnd;
+    const value = el.value.slice(0, caret) + el.value.slice(end);
+    const before = value.slice(0, caret);
+    const query = before.trimStart();
+    const queryStart = before.length - query.length;
+    return {end, after: value.slice(caret), current: [], cellPhrases: {}, mode: 'sentence', key: '', bare: true, query, queryStart,
+        typed: query, sentenceStart: queryStart};
+}
+
 // ---- 語句の操作（帯の「共用辞書へ」の右）: 選んだ行の段落のキーの語句を、移す・置換・追加・削除する。全選択のときは、
 // 移す・置換は今までどおり開いているプロジェクトの全行と共用辞書（移すは、ほかの保存済みのプロジェクトも）、追加・削除は全行 ----
 
@@ -2640,10 +2659,12 @@ async function movePhrases(rows) {
 }
 
 // 置換: その段落（A, B も）のキーの語句を、置換後の語句 1つにする（今ある語句でもよい）。候補を選ぶと行末に付く「, 」は外して送る
-// actionはキーなしの文の語句（文末の「.」はサーバーで外して比べ、置き換えた行の文は並べ直す）。rowsは移すと同じ
+// actionはキーなしの文で、カンマで区切らず欄の全体を1つの文として送る（guy is standing, with bicycle。文末の「.」はサーバーで外して
+// 比べ、置き換えた行の文は並べ直す）。rowsは移すと同じ
 async function replacePhrases(rows) {
     const [section, key] = [$('moveSection').value, $('moveFrom').value];
-    const phrases = splitPhrases($('movePhrase').value);
+    const value = $('movePhrase').value;
+    const phrases = section === 'action' ? [value.replace(/[\s,]+$/, '').trim()].filter(Boolean) : splitPhrases(value);
     const to = $('moveNew').value.replace(/[\s,]+$/, '').trim();
     const res = await postJson('/replace_phrases', {section, key, phrases, to_phrase: to, ...(rows && {rows})});
     if (!res.success) return setStatus(res.message, 'error');
@@ -2853,14 +2874,16 @@ function wire() {
         event.preventDefault();
         guarded(runPhraseOp)();
     });
-    // 語句の欄と置換後の語句の欄: 移す・置換の候補は、その段落（A, Bも）のそのキーの語句。追加・削除は入力欄と同じ候補
-    // （「.」で終えた所（文を書き終えた所）では出さない）。追加・削除はEnterで実行しない（実行のボタンだけ。候補が出ていればEnterで選ぶ）
+    // 語句の欄と置換後の語句の欄: 移動・置換の候補は、その段落（A, Bも）のそのキーの語句（actionは、文の全体とカンマの前までの文だけ）。
+    // 追加・削除は入力欄と同じ候補（「.」で終えた所（文を書き終えた所）では出さない。actionの移動・置換も）。追加・削除はEnterで実行しない
+    // （実行のボタンだけ。候補が出ていればEnterで選ぶ）
     for (const el of [$('movePhrase'), $('moveNew')]) {
         withWhitespaceMarks(el);
         el.addEventListener('input', () => {
-            if (joinsSections()) showSuggestions(el, $('moveSection').value, moveContext);
+            const section = $('moveSection').value;
+            if (joinsSections() && section !== 'action') showSuggestions(el, section, moveContext);
             else if (el.value.slice(0, el.selectionStart).endsWith('.')) hideSuggestions();
-            else showSuggestions(el, $('moveSection').value, bulkContext);
+            else showSuggestions(el, section, joinsSections() ? sentenceFieldContext : bulkContext);
         });
         el.addEventListener('keydown', event => {
             if (!handleSuggestKey(event) && event.key === 'Enter' && !joinsSections()) event.preventDefault();

@@ -10,7 +10,7 @@ import re
 from collections import Counter
 from functools import reduce
 
-from caption_format import SENTENCE_END, parse_line, phrases_of, with_line
+from caption_format import SENTENCE_END, parse_line, phrases_of, split_phrases, with_line
 from groups import assigned, group_of, in_group, naming, normalize_groups
 from marks import ANY
 
@@ -243,23 +243,26 @@ def replace_registered(shared, belongs, key, olds, new):
 
 
 def replace_registered_sentences(shared, belongs, olds, new):
-    """共用辞書の、belongs(段落)が真の段落のキーなしの語句olds（文末の「.」を外して比べる）をnewにする（「.」は元の語句のまま。
-    重なれば1つに）。kindはそのまま"""
+    """共用辞書の、belongs(段落)が真の段落のキーなしの語句を、replace_sentence_lineで置き換える（oldsとnewはカンマの入った文でも
+    よい。共用辞書の語句は文をカンマで分けた語句なので、カンマの入った文になれば、カンマで分けた語句にする。重なれば1つに）。
+    kindはそのまま"""
     def replace(p):
-        return {**p, 'phrase': replace_sentence_phrase(p['phrase'], olds, new)} if belongs(p['section']) and not p['key'] else p
+        if not belongs(p['section']) or p['key']:
+            return [p]
+        return [{**p, 'phrase': piece} for piece in split_phrases(replace_sentence_line(p['phrase'], olds, new))]
 
-    return {**shared, 'phrases': list({phrase_id(p): p for p in map(replace, shared['phrases'])}.values())}
+    return {**shared, 'phrases': list({phrase_id(q): q for p in shared['phrases'] for q in replace(p)}.values())}
 
 
-def check_phrase(key, phrase):
+def check_phrase(key, phrase, commas=False):
     """語句の前後の空白と頭の「.」を除いて検証する（「.」で始まるのは kind の名前。カンマ・改行は語句の区切り。
-    キーなしの文の「:」はキーと読まれる）"""
+    キーなしの文の「:」はキーと読まれる）。commas（actionのキーなしの文。check_sentence）なら、カンマを使える"""
     phrase = re.sub(r'^\.+\s*', '', phrase.strip()) if isinstance(phrase, str) else ''
     if not phrase:
         raise ValueError('語句を入力してください')
     if '\n' in phrase or '\r' in phrase:
         raise ValueError('語句に改行は使えません')
-    if ',' in phrase:
+    if ',' in phrase and not commas:
         raise ValueError('語句にカンマは使えません（語句の区切りになります）')
     if not key and ':' in phrase:
         raise ValueError('キーのない文に「:」は使えません（キーと読まれます）')
@@ -356,23 +359,60 @@ def without_period(text):
     return text.strip().removesuffix('.').strip()
 
 
-def replace_sentence_phrase(phrase, olds, new):
-    """キーなしの文の語句phraseがoldsのどれか（文末の「.」を外して比べる）ならnewにする。phraseが「.」で終わっていれば、
-    . ! ?で終わらないnewに「.」を付ける"""
-    if without_period(phrase) not in olds:
-        return phrase
-    return f'{new}.' if phrase.endswith('.') and not new.endswith(SENTENCE_END) else new
+def sentence_of(line):
+    """キーなしの行の文を比べる形（カンマで区切った語句をカンマと空白1つでつなぎ直し、文末の「.」を外す。行頭の「- 」も外す。
+    guy is standing ,with bicycle. → guy is standing, with bicycle）。キーのある行はNone"""
+    key, phrases = parse_line(line)
+    return None if key else without_period(', '.join(phrases))
+
+
+def check_sentence(phrase):
+    """actionのキーなしの文を検証し、比べる形（sentence_of）にする。カンマは文の中の区切りなので使える（ほかはcheck_phraseと同じ）"""
+    sentence = sentence_of(check_phrase('', phrase, commas=True))
+    if not sentence:
+        raise ValueError('語句を入力してください')
+    return sentence
+
+
+def add_sentence(text, sentence):
+    """入力に、キーなしの文を1行で足す（カンマで分けない。同じ文（sentence_ofで比べる）の行があれば変えない）"""
+    lines = text.rstrip().splitlines()
+    return text if sentence_of(sentence) in map(sentence_of, lines) else '\n'.join([*lines, sentence])
+
+
+def remove_sentence(text, sentence):
+    """入力から、キーなしの文と同じ文（sentence_ofで比べる）の行を消す（その文にカンマで続く文の行は残す）"""
+    target = sentence_of(sentence)
+    return '\n'.join(line for line in text.splitlines() if sentence_of(line) != target)
+
+
+def replaced_runs(pieces, runs, new):
+    """語句の並びpiecesの、runs（語句の続き。長い順）のどれかに合う所を、語句の並びnewにする（前から順に。置き換えた所の後ろから続ける）"""
+    out, i = [], 0
+    while i < len(pieces):
+        run = next((r for r in runs if tuple(pieces[i:i + len(r)]) == r), None)
+        out, i = (out + new, i + len(run)) if run else (out + [pieces[i]], i + 1)
+    return out
+
+
+def replace_sentence_line(line, olds, new):
+    """キーなしの1行で、カンマで区切った語句の続き（1つ以上。文末の「.」を外して比べる）がolds（カンマの入った文でもよい）のどれか
+    なら、new（カンマの入った文でもよい）にする（長く合う方が先）。同じ語句が重なれば1つに。行が「.」で終わっていれば、. ! ?で
+    終わらない行に「.」を付ける。合わなければ行のまま"""
+    key, phrases = parse_line(line)
+    pieces = [without_period(p) for p in phrases]
+    runs = sorted({tuple(split_phrases(without_period(old))) for old in olds}, key=len, reverse=True)
+    out = pieces if key else replaced_runs(pieces, runs, split_phrases(new))
+    if out == pieces:
+        return line
+    text = ', '.join(dict.fromkeys(out))
+    return f'{text}.' if phrases[-1].endswith('.') and not text.endswith(SENTENCE_END) else text
 
 
 def replace_sentences(text, olds, new):
-    """入力のキーなしの行の語句olds（文末の「.」を外して比べる）を、1つの語句newにする（「.」は元の語句のまま。同じ行で重なれば1つに）"""
-    def edit(line):
-        key, phrases = parse_line(line)
-        if key or not any(without_period(p) in olds for p in phrases):
-            return line
-        return render_input_line('', list(dict.fromkeys(replace_sentence_phrase(p, olds, new) for p in phrases)))
-
-    return '\n'.join(map(edit, text.splitlines()))
+    """入力のキーなしの行を、replace_sentence_lineで置き換える（oldsとnewはカンマの入った文でもよい。guy is standingは、
+    guy is standing, with bicycle.のカンマの前も置き換える）"""
+    return '\n'.join(replace_sentence_line(line, olds, new) for line in text.splitlines())
 
 
 def move_phrases(text, src, dst, phrases, keys):

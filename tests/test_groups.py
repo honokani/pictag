@@ -288,6 +288,29 @@ def test_replace_registered_sentences_in_the_chosen_sections_only():
                               {"section": "else", "key": "", "phrase": "girl sits."}]  # ほかの段落は変えない
 
 
+def test_replace_sentences_replaces_a_run_of_phrases_so_a_sentence_with_commas_too():
+    # oldsとnewはカンマの入った文でもよい（カンマで区切った語句の続きに合えば置き換える。長く合う方が先）。カンマの前までの文は、
+    # その文にカンマで続く文のその部分も置き換える
+    text = "guy is standing.\nguy is standing, with bicycle.\ngirl waves, guy is standing, with bicycle, smiling.\nlooks: guy is standing"
+    assert replace_sentences(text, ["guy is standing, with bicycle"], "guy rides bicycle") == (
+        "guy is standing.\nguy rides bicycle.\ngirl waves, guy rides bicycle, smiling.\nlooks: guy is standing")
+    assert replace_sentences(text, ["guy is standing"], "guy stands") == (
+        "guy stands.\nguy stands, with bicycle.\ngirl waves, guy stands, with bicycle, smiling.\nlooks: guy is standing")
+    assert replace_sentences(text, ["guy is standing", "guy is standing, with bicycle"], "guy rides bicycle") == (
+        "guy rides bicycle.\nguy rides bicycle.\ngirl waves, guy rides bicycle, smiling.\nlooks: guy is standing")
+    # newもカンマを使える。同じ語句が重なれば1つに（文末の「.」は外して比べ、行の「.」は残す）
+    assert replace_sentences("guy is standing.\nguy is standing, with bicycle.", ["guy is standing"],
+                             "guy is standing, with bicycle") == "guy is standing, with bicycle.\nguy is standing, with bicycle."
+
+
+def test_replace_registered_sentences_splits_a_phrase_that_became_a_sentence_with_commas():
+    # 共用辞書の語句は、文をカンマで分けた語句。カンマの入った文に置き換えたら、カンマで分けた語句にする（重なれば1つに）
+    shared = register_phrases(empty_shared(), [("action", "", "guy is standing."), ("action", "", "with dog.")])
+    out = replace_registered_sentences(shared, lambda section: section == "action", ["guy is standing"], "guy sits, with dog")
+    assert out["phrases"] == [{"section": "action", "key": "", "phrase": "guy sits"},
+                              {"section": "action", "key": "", "phrase": "with dog."}]
+
+
 def test_group_phrases_extends_the_group_a_phrase_is_in():
     shared = group_phrases(empty_shared(), "looks", ["standing", "sitting"])
     shared = group_phrases(shared, "looks", ["lying", "sitting"])
