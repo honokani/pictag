@@ -46,7 +46,7 @@ input[type=text], select, textarea {
 /* 📍・💯は絵文字だけで、間を詰めて並べる（1440pxで2段目の帯に収める） */
 .jump-buttons { display: flex; gap: 2px; }
 #resumeButton, #tokenJumpButton { padding: 4px; }
-/* 💯の右の、選んだ行に1行ずつ下書きを頼むボタン（qwen版・muse版だけ）: 🤖🔖🔄🎲と⏹を横に並べ、その下に進み（今/全部） */
+/* 💯の右の、選んだ行に1行ずつ下書きを頼むボタン（qwen版・muse版だけ）: 🔄🎲📝🃏と⏹を横に並べ、その下に進み（今/全部） */
 .draft-batch { display: inline-flex; flex-direction: column; align-items: center; }
 .draft-batch[hidden] { display: none; }
 .draft-batch-buttons { display: flex; gap: 2px; }
@@ -116,7 +116,7 @@ th {
 th .section-name { cursor: text; font-weight: 600; }
 th .remove-section { border: none; background: none; padding: 0 4px; color: #888; }
 
-/* サムネイルの欄: 上の1行（トークン数/上限と、qwen版・muse版なら | 🤖🔖🔄🎲）とサムネイル。画像とボタンの外を押すと行を選ぶ。
+/* サムネイルの欄: 上の1行（トークン数/上限と、qwen版・muse版なら | 🔄🎲📝🃏）とサムネイル。画像とボタンの外を押すと行を選ぶ。
    サムネイルは正方形。大きさはJSがpictureの欄の高さを測って--thumb-sizeに入れる（幅 = 大きさ + 左右の余白12px + 枠線1px。
    上の1行の方が広ければ、その幅） */
 td.thumb { width: calc(var(--thumb-size, 96px) + 13px); }
@@ -134,7 +134,7 @@ td.thumb img {
     cursor: zoom-in;
 }
 
-/* 下書きのボタン（qwen版・muse版だけ。上の1行の | の右）: 🤖🔖🔄🎲を横に並べる。見本が足りない行・書いている行のボタンは押せない */
+/* 下書きのボタン（qwen版・muse版だけ。上の1行の | の右）: 🔄🎲📝🃏を横に並べる。削除済みの行・書いている行のボタンは押せない */
 .draft-buttons { display: inline-flex; gap: 1px; }
 .draft-btn { width: 18px; padding: 0; border: none; background: none; font-size: 13px; line-height: 1.6; }
 .draft-btn:disabled { opacity: .3; }
@@ -219,23 +219,26 @@ span.ws > .ws-marks { white-space: pre; }
 .ws-marks .sp::after { content: ''; position: absolute; left: -.5px; right: -.5px; bottom: .2em; height: .22em; border: 1px solid #bbb; border-top: 0; }
 .ws-marks .nl::after { content: '↵'; position: absolute; left: 2px; color: #bbb; }
 
-/* hint と preview は全文を出す（高さは中身に合わせ、中でスクロールしない）。hint は右上のボタンで畳む */
+/* 右端の列の欄（preview・hint_by_qwen・preview_lst）は全部の行を出す（高さは中身に合わせ、縦にはスクロールしない）。折り返さず、
+   長い行は横にスクロールして見る（幅は列に合わせ、長い行で列を広げない）。hint_by_qwen・preview_lstは欄の1行上に←apply */
 td.hint { min-width: calc(220px - var(--lend, 0px)); width: 100%; position: relative; }
 td.hint textarea {
     display: block;
-    width: 100%;
-    padding-right: 26px;  /* 畳むボタンに文字が隠れないように */
+    width: 0;
+    min-width: 100%;
+    padding-right: 6px;
     font-size: 12px;
     color: #555;
     background: #fafafa;
     resize: none;
-    overflow: hidden;
+    white-space: pre;
+    overflow-x: auto;
+    overflow-y: hidden;
     field-sizing: content;
 }
-.hint-toggle { position: absolute; top: 6px; right: 8px; padding: 0 5px; font-size: 12px; line-height: 1.4; color: #777; }
-td.hint.folded .hint-toggle { position: static; }
-/* hint の列には preview（書き出すキャプション）も出す。hint があれば見出しの hint / preview で切り替える（押している方が黒） */
-td.hint.preview textarea { padding-right: 6px; }  /* preview には畳むボタンが無い */
+.apply-line { margin-bottom: 2px; }
+.apply-btn { padding: 0 6px; font-size: 12px; line-height: 1.6; color: #555; border-color: #ccc; }
+/* 出せるものが2つ以上（qwen版・muse版）なら、見出しのボタンで切り替える（押している方が黒） */
 /* 右端の列を畳んだとき（見ることが少ないので最初は畳む）: 見出しの「hint ▶」の幅だけ（欄は空）。表は画面の幅いっぱいのままで、
    空いた幅は picture から else までの畳んでいない列（action を除く）に等分して渡す（--give。端数は右端の列へ）。
    #grid.natural は、JS が表の素の幅（画面の幅に広げる前）を測る間だけ */

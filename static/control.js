@@ -16,21 +16,19 @@ const state = {
     autoKeys: [],         // 自動で作るキー（characters。入力欄には出さない）
     othersSection: '',    // 人物でない物の段落の名前（else。確定タグを持たない）
     candidateGroups: [],  // 語句の候補をまとめる名前の組（女性・男性。ほかの段落は種類ごと）
-    hasHints: false,      // 画像フォルダに hint（画像と同じ名前の .txt）があるか
-    foldedHints: new Set(),  // hint を畳んだ画像の名前（プロジェクトごとにブラウザに覚える）
     foldedSections: new Set(),  // 畳んだ段落の列（プロジェクトごとにブラウザに覚える）
-    sideView: 'hint',     // hint の列に出すもの（hint / preview / hint_by_qwen。出せないものなら先頭。プロジェクトごとにブラウザに覚える）
-    sideFolded: true,     // 右端の列（hint / preview / hint_by_qwen）を「hint ▶」の幅に畳んでいるか（見ることが少ないので最初は畳む。
+    sideView: '',         // 右端の列に出すもの（hint_by_qwen / preview / preview_lst。出せないものなら先頭。プロジェクトごとにブラウザに覚える）
+    sideFolded: true,     // 右端の列を「hint ▶」の幅に畳んでいるか（見ることが少ないので最初は畳む。
                           // プロジェクトごとにブラウザに覚える）
     thumbZoomed: false,   // サムネイルを 1.5 倍に広げているか（プロジェクトごとにブラウザに覚える）
-    qwen: false,          // qwen版かmuse版で起動したか（下書きの列（🤖🔖🔄🎲）とhint_by_qwenを出す）
+    qwen: false,          // qwen版かmuse版で起動したか（下書きのボタン（🔄🎲📝🃏）とhint_by_qwen・preview_lstを出す）
     drafter: 'comfyui',   // 下書きを頼む先（comfyui / muse。--qwenならcomfyui、--museならmuse。知らせの名前と、答えの列の名前を変える）
     draftSamples: 0,       // 下書きのために選ぶ行の数（サーバーの draft.py の SAMPLE_COUNT。表を読んだときに入れる）
     draftExamples: 0,      // 選んだ行のうち、見本にする行の数（draft.py の EXAMPLE_COUNT。残りの行からは、よく使う語句を渡す）
     draftPublic: 0,        // 見本が足りないときに補う、公開の例の数（サーバーの public_samples.SCENES）
     draftSparseLines: 0,   // actionの行（空行を除く）がこの数以下の行は見本にしない（draft.pyのSPARSE_ACTION_LINES）
-    draftBusy: new Map(),  // 下書きを頼んでいる行の index → 押したボタン（near / mark / overwrite / random）
-    draftRun: null,        // 選んだ行に1行ずつ頼んでいる間の {mode, cur, all, stop}（💯の右の🤖🔖🔄🎲。終わればnull）
+    draftBusy: new Map(),  // 下書きを頼んでいる行のindex → 押したボタン（mark_overwrite / random_overwrite / mark_draft / random_draft）
+    draftRun: null,        // 選んだ行に1行ずつ頼んでいる間の {mode, cur, all, stop}（💯の右の🔄🎲📝🃏。終わればnull）
     draftLastRun: null,    // 最後に終わったdraftRun（ボタンの下に(終了：今/全部)で、次に押すまで残す）
     thumbBase: null,      // 広げる前のサムネイルの大きさ（px。picture の欄の高さから測る）
     markChoices: {one: [], many: [], auto: []},  // マークの記号（番号の順。排他A〜L、複数★●▲■◆♥♣♠◇♡♧♤、単語①〜㉔）。行のマークは番号で持つ
@@ -823,16 +821,17 @@ function thumbHeadHtml() {
         `<button type="button" class="thumb-zoom" title="${title}" aria-label="${title}">${mark}</button></div></th>`;
 }
 
-// サムネイルの欄の上の1行の説明: トークン数/上限（押すと行を選ぶ）と、qwen版・muse版なら下書きのボタン（左から🤖🔖🔄🎲）
+// サムネイルの欄の上の1行の説明: トークン数/上限（押すと行を選ぶ）と、qwen版・muse版なら下書きのボタン（左から🔄🎲📝🃏）
 function thumbLineTitle() {
     const tokens = '上の1行: キャプションのトークン数/上限（押すと行を選ぶ。サムネイルの下の空きも）';
     if (!state.canDraft) return tokens;
-    return `${tokens} | 🤖🔖🔄🎲: ${state.drafter === 'muse' ? 'muse' : 'Qwen（ComfyUI）'}で、その行の空の欄を下書きする。` +
-        `選んだ${state.draftSamples}行のうち${state.draftExamples}行を見本に、残りの行からよく使う語句を渡す。左から ` +
-        `🤖: 上の${state.draftSamples}行 / 🔖: 同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → ` +
-        `単語① → 複数★ → 排他A）を先に、足りなければランダムに${state.draftSamples}行 / ` +
-        `🔄: 🔖と同じ行で、入力のある欄も上書き（外れる単語のマークの語句は残す） / ` +
-        `🎲: ほかの行からランダムに${state.draftSamples}行（見本が足りなければ、公開の例（映画の場面）で補う）`;
+    const n = state.draftSamples;
+    return `${tokens} | 🔄🎲📝🃏: ${state.drafter === 'muse' ? 'muse' : 'Qwen（ComfyUI）'}に下書きを頼む。` +
+        `選んだ${n}行のうち${state.draftExamples}行を見本に、残りの行からよく使う語句を渡す（見本が足りなければ、` +
+        `公開の例（映画の場面）で補う）。🔄📝: 同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → ` +
+        `単語① → 複数★ → 排他A）を先に、足りなければランダムに${n}行 / 🎲🃏: ほかの行からランダムに${n}行。` +
+        `🔄🎲は答えで欄を上書きする（答えにあるキーと文は入力があっても置き換え、外れる単語のマークの語句は残す。` +
+        `変わる前の入力はpreview_lstに残す） / 📝🃏は答えを${answerLabel()}に入れるだけ（あとで${answerLabel()}の←applyで欄に入れる）`;
 }
 
 function headHtml() {
@@ -845,25 +844,27 @@ function headHtml() {
 }
 
 const PREVIEW_TITLE = '書き出すキャプション（保存したときの文面。読むだけ）';
-const SIDE_TITLES = {hint: '画像と同じ名前の .txt（読むだけ。保存には影響しない）', preview: PREVIEW_TITLE};
+const SIDE_TITLES = {preview: PREVIEW_TITLE,
+    preview_lst: '🔄🎲か←applyで欄が変わる前の入力（キャプションの形。読むだけ。1つだけ残す）。←applyを1秒長押しすると、その入力に戻す'};
 
 // 下書きを頼む先の名前（--museならmuse、--qwenならQwen）と、その答えを出す右端の列の名前（中の名前はどちらもhint_by_qwen）
 const drafterName = () => (state.drafter === 'muse' ? 'muse' : 'Qwen');
 const answerLabel = () => (state.drafter === 'muse' ? 'hint_by_muse' : 'hint_by_qwen');
 // 右端の列の見出しのボタンの名前とtitle（hint_by_qwenは、--museならhint_by_muse・museが返した文面）
 const sideLabel = view => (view === 'hint_by_qwen' ? answerLabel() : view);
-const sideTitle = view => (view === 'hint_by_qwen' ? `${drafterName()}が返した文面（読むだけ。🤖 で作る）` : SIDE_TITLES[view]);
+const sideTitle = view => (view === 'hint_by_qwen'
+    ? `${drafterName()}が返した文面（読むだけ。🔄🎲📝🃏で作る）。←applyを1秒長押しすると、答えで欄を上書きする` : SIDE_TITLES[view]);
 
-// hint の列に出せるもの: hint（あるとき）・preview・hint_by_qwen（qwen 版のとき）
-const sideViews = () => [...(state.hasHints ? ['hint'] : []), 'preview', ...(state.canDraft ? ['hint_by_qwen'] : [])];
-// 今出しているもの（選んだものが出せなければ先頭: hint があれば hint、無ければ preview）
+// 右端の列に出せるもの: preview。qwen版・muse版はhint_by_qwen・preview・preview_lst
+const sideViews = () => (state.canDraft ? ['hint_by_qwen', 'preview', 'preview_lst'] : ['preview']);
+// 今出しているもの（選んだものが出せなければ先頭）
 const sideView = () => (sideViews().includes(state.sideView) ? state.sideView : sideViews()[0]);
 
-// hint の列の見出し: 出せるものが2つ以上なら切り替えボタン（押している方が on）、preview だけなら文字だけ。右端の ◀ で列を畳む。
+// 右端の列の見出し: 出せるものが2つ以上なら切り替えボタン（押している方がon）、previewだけなら文字だけ。右端の◀で列を畳む。
 // 畳んだ列は「hint ▶」だけ（押すと開く。見ることが少ないので、最初は畳む）
 function sideHeadHtml() {
     if (state.sideFolded) {
-        return '<th class="hint-head side-folded"><button type="button" class="fold-side" title="右端の列（hint・preview など）を開く" ' +
+        return '<th class="hint-head side-folded"><button type="button" class="fold-side" title="右端の列（previewなど）を開く" ' +
             'aria-label="右端の列を開く">hint ▶</button></th>';
     }
     const views = sideViews();
@@ -941,33 +942,48 @@ function matchesFilter(row) {
     return any && kinds.every(kind => [...state.without[kind]].every(m => (m === 'none' ? !marks[kind].length : !marks[kind].includes(m))));
 }
 
-// hint の欄: 読むだけ（編集できず、保存やキャプションに影響しない）。全文を出し（高さは中身に合わせる）、右上のボタンで畳める
-function hintHtml(row) {
-    if (!row.hint) return '<td class="hint"></td>';
-    if (state.foldedHints.has(row['サムネイル'])) {
-        return '<td class="hint folded"><button type="button" class="hint-toggle" title="この画像の hint を開く">＋ hint</button></td>';
-    }
-    return '<td class="hint"><button type="button" class="hint-toggle" title="この画像の hint を畳む">－</button>' +
-        `<textarea readonly rows="1" aria-label="hint">${escapeHtml(row.hint)}</textarea></td>`;
-}
+// 右端の列の欄（preview・hint_by_qwen・preview_lst）: 読むだけ（編集できず、保存やキャプションに影響しない）。折り返さず（長い行は
+// 横にスクロールして見る）、縦は全部の行を出す（高さは中身に合わせる）
+const sideTextarea = (text, label) => `<textarea readonly rows="1" wrap="off" aria-label="${label}">${escapeHtml(text)}</textarea>`;
 
-// preview の欄: 書き出すキャプションの全文（読むだけ。見た目と動きは hint と同じ）。入力の無い行は空
+// previewの欄: 書き出すキャプションの全文。入力の無い行は空
 function previewHtml(row) {
-    if (!row.caption) return '<td class="hint preview"></td>';
-    return `<td class="hint preview"><textarea readonly rows="1" aria-label="preview">${escapeHtml(row.caption)}</textarea></td>`;
+    if (!row.caption) return '<td class="hint"></td>';
+    return `<td class="hint">${sideTextarea(row.caption, 'preview')}</td>`;
 }
 
-// hint_by_qwen の欄: Qwen が返した文面のまま（読むだけ。見た目と動きは preview と同じ）。答えの無い行は空
+// ←apply（hint_by_qwen・preview_lstの欄の1行上）の説明と、短く押したときの知らせ。その行を書いている間は押せない
+const applyTitle = (row, source) => (state.draftBusy.has(row.index) ? `${drafterName()}が書いています` : source === 'answer'
+    ? `1秒長押しで、${answerLabel()}の答えで、この行の欄を上書きする（🔄と同じく、答えにあるキーと文は入力があっても置き換え、` +
+      '外れる単語のマークの語句は残す。変わる前の入力はpreview_lstに残す）'
+    : '1秒長押しで、この行の欄をpreview_lstの入力に戻す（戻す前の入力がpreview_lstに入る）');
+const applyHint = source => (source === 'answer' ? `1秒長押しすると、${answerLabel()}の答えで、この行の欄を上書きします`
+    : '1秒長押しすると、この行の欄をpreview_lstの入力に戻します');
+
+function applyButtonHtml(row, source) {
+    const busy = state.draftBusy.has(row.index);
+    return `<div class="apply-line"><button type="button" class="apply-btn hold" data-source="${source}" ` +
+        `title="${applyTitle(row, source)}"${busy ? ' disabled' : ''}>←apply</button></div>`;
+}
+
+// hint_by_qwenの欄: Qwen・museが返した文面のまま。1行上の←applyで、答えで欄を上書きする。答えの無い行は空
 function draftHintHtml(row) {
-    if (!row.draft_hint) return '<td class="hint preview"></td>';
-    return `<td class="hint preview"><textarea readonly rows="1" aria-label="${answerLabel()}">${escapeHtml(row.draft_hint)}</textarea></td>`;
+    if (!row.draft_hint) return '<td class="hint"></td>';
+    return `<td class="hint">${applyButtonHtml(row, 'answer')}${sideTextarea(row.draft_hint, answerLabel())}</td>`;
 }
 
-const SIDE_HTML = {hint: hintHtml, preview: previewHtml, hint_by_qwen: draftHintHtml};
+// preview_lstの欄: 🔄🎲・←applyで欄が変わる前の入力（キャプションの形。1つだけ）。1行上の←applyで、その入力に戻す。
+// 残していない行は空（残したのが空の入力なら、空の欄と←apply）
+function lastHtml(row) {
+    if (row.last_caption === null || row.last_caption === undefined) return '<td class="hint"></td>';
+    return `<td class="hint">${applyButtonHtml(row, 'last')}${sideTextarea(row.last_caption, 'preview_lst')}</td>`;
+}
+
+const SIDE_HTML = {hint_by_qwen: draftHintHtml, preview: previewHtml, preview_lst: lastHtml};
 // 右端の列の欄（畳んでいれば空）
 const sideHtml = row => (state.sideFolded ? '<td class="hint side-folded"></td>' : SIDE_HTML[sideView()](row));
 
-// hint の高さを中身に合わせる（CSS の field-sizing が効かないブラウザ向け。先に全部読んでから書き、描き直しを1回にする）
+// 右端の列の欄の高さを中身に合わせる（CSSのfield-sizingが効かないブラウザ向け。先に全部読んでから書き、描き直しを1回にする）
 function fitHints(root) {
     if (!root || CSS.supports('field-sizing', 'content')) return;
     const areas = [...root.querySelectorAll('td.hint textarea')];
@@ -977,7 +993,7 @@ function fitHints(root) {
     });
 }
 
-// 畳んだもの（kind: hints は hint の画像の名前、sections は段落の列）を、プロジェクトごとにブラウザに覚える
+// 畳んだもの（kind: sectionsは段落の列）を、プロジェクトごとにブラウザに覚える
 const foldedKey = (kind, name = state.projectName) => `pictag:folded-${kind}:${name}`;
 
 function loadFolded(kind) {
@@ -996,14 +1012,14 @@ function saveFolded(kind, names) {
     }
 }
 
-// hint の列に出すもの（hint / preview）も、プロジェクトごとにブラウザに覚える
+// 右端の列に出すもの（hint_by_qwen / preview / preview_lst）も、プロジェクトごとにブラウザに覚える
 const sideViewKey = (name = state.projectName) => `pictag:side-view:${name}`;
 
 function loadSideView() {
     try {
-        return localStorage.getItem(sideViewKey()) || 'hint';  // 出せないものは sideView() が先頭に置き換える
+        return localStorage.getItem(sideViewKey()) || '';  // 出せないもの（空も）はsideView()が先頭に置き換える
     } catch {
-        return 'hint';
+        return '';
     }
 }
 
@@ -1053,9 +1069,9 @@ function saveThumbZoom() {
     }
 }
 
-// プロジェクトごとにブラウザに覚えたもの（畳んだもの・hint の列に出すもの・右端の列を畳んだか・サムネイルの大きさ）を、改名した名前へ移す
+// プロジェクトごとにブラウザに覚えたもの（畳んだ段落の列・右端の列に出すもの・右端の列を畳んだか・サムネイルの大きさ）を、改名した名前へ移す
 function moveRemembered(from, to) {
-    const keys = name => [foldedKey('hints', name), foldedKey('sections', name), sideViewKey(name), sideFoldedKey(name), thumbZoomKey(name)];
+    const keys = name => [foldedKey('sections', name), sideViewKey(name), sideFoldedKey(name), thumbZoomKey(name)];
     const targets = keys(to);
     try {
         keys(from).forEach((key, i) => {
@@ -1067,24 +1083,6 @@ function moveRemembered(from, to) {
     } catch {
         // 覚えられなくても改名はできる（畳んだものなどは初めの形に戻る）
     }
-}
-
-// 読み込みで名前を変えた画像（拡張子だけ違う画像。renamed: [[元の名前, 新しい名前]]）の、畳んだ hint を新しい名前へ移す
-function carryFoldedHints(renamed = []) {
-    if (!renamed.length) return;
-    const names = new Map(renamed);
-    state.foldedHints = new Set([...state.foldedHints].map(name => names.get(name) ?? name));
-    saveFolded('hints', state.foldedHints);
-}
-
-function toggleHint(button) {
-    const tr = button.closest('tr');
-    const name = tr.dataset.name;
-    if (state.foldedHints.has(name)) state.foldedHints.delete(name);
-    else state.foldedHints.add(name);
-    saveFolded('hints', state.foldedHints);
-    tr.querySelector('td.hint').outerHTML = hintHtml(state.byIndex.get(Number(tr.dataset.index)));
-    fitHints(tr);
 }
 
 // 段落の列を畳む・開く（見出しの ◀ / ▶）。編集中の欄は先に確定し、表を描き直す
@@ -1180,8 +1178,8 @@ async function jumpToLongRow() {
     if (row) showRowBelowHead(row.index, 0);
 }
 
-// hint の列の中身を切り替える（見出しの hint / preview）。編集中の欄は先に確定し、表を描き直す
-// hint と preview は行ごとに高さが違うので、見えていた最初の行（上が切れていない行）を、押す前と同じ位置に見せ直す
+// 右端の列の中身を切り替える（見出しのhint_by_qwen / preview / preview_lst）。編集中の欄は先に確定し、表を描き直す
+// 行ごとに高さが違うので、見えていた最初の行（上が切れていない行）を、押す前と同じ位置に見せ直す
 function switchSideView(view) {
     commitEdit();
     const anchor = firstWholeRow();
@@ -1205,7 +1203,7 @@ function toggleSide() {
 }
 
 // サムネイルの欄の上の1行: 「トークン数/上限」（超えれば赤。マウスを載せると書き出す文面。ファイル名はサムネイルのtitle）と、
-// qwen版・muse版なら「|」の右に下書きのボタン（🤖🔖🔄🎲を横に並べる）。画像とボタンの外を押すと行を選ぶ
+// qwen版・muse版なら「|」の右に下書きのボタン（🔄🎲📝🃏を横に並べる）。画像とボタンの外を押すと行を選ぶ
 const thumbLineHtml = row => `<div class="thumb-line">${tokensHtml(row)}` +
     `${state.canDraft ? `<span class="thumb-sep">|</span>${draftButtonsHtml(row)}` : ''}</div>`;
 
@@ -1219,58 +1217,54 @@ function tokensHtml(row) {
 const isSample = row => !row.is_dead && Boolean(row.caption)
     && (row.texts.action || '').split('\n').filter(line => line.trim()).length > state.draftSparseLines;
 
-// 行より上にある見本の数（見本の数（state.draftSamples）まで数えれば足りる）
-function samplesAbove(index) {
-    let count = 0;
-    for (const row of state.rows) {
-        if (row.index === index || count >= state.draftSamples) break;
-        if (isSample(row)) count += 1;
-    }
-    return count;
-}
+// 下書きのボタン（左から🔄🎲📝🃏）: 見本の選び方（mark_〜は同じマークの行を先に、random_〜はほかの行からランダムに）と、
+// 答えの入れ方（〜_overwriteは答えで欄を上書きし、〜_draftは答えをhint_by_qwenに入れるだけ。あとで←applyで上書きする）の2×2
+const DRAFT_BUTTONS = [['mark_overwrite', '🔄'], ['random_overwrite', '🎲'], ['mark_draft', '📝'], ['random_draft', '🃏']];
+const DRAFT_MARKS = Object.fromEntries(DRAFT_BUTTONS);
 
-// 下書きのボタン（qwen版・muse版だけ。サムネイルの欄の上の1行）: 左から 🤖 🔖 🔄 🎲。その行の空の欄を下書きする（🔄 は入力のある欄も上書き）。
-// 🤖 は上の行、🔖・🔄 は同じマークの行を先に、🎲 はほかの行からランダムに、選ぶ行の数（state.draftSamples）だけ選び、
-// そのうち state.draftExamples 行を見本に、残りの行からよく使う語句を渡す。見本が足りなければ、足りない分は公開の例（映画の場面）で
-// 補う（何行補うかは title）。書いている間は、押した方が ⏳ で、どれも押せない
+// 下書きのボタン（qwen版・muse版だけ。サムネイルの欄の上の1行）: 選ぶ行の数（state.draftSamples）だけ選び、そのうち
+// state.draftExamples行を見本に、残りの行からよく使う語句を渡す。見本が足りなければ、足りない分は公開の例（映画の場面）で
+// 補う（何行補うかはtitle）。書いている間は、押した方が⏳で、どれも押せない
 function draftButtonsHtml(row) {
     const busy = state.draftBusy.get(row.index);
     const n = state.draftSamples;
     const k = state.draftExamples;
-    const elsewhere = state.rows.filter(isSample).length - (isSample(row) ? 1 : 0);
-    const marked = `同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → 単語① → 複数★ → 排他A）を先に、` +
-        `足りなければランダムに ${n} 行`;
-    const button = (mode, mark, count, source, does = '空の欄を下書きする') => {
+    const count = state.rows.filter(isSample).length - (isSample(row) ? 1 : 0);
+    const short = count < k ? `。見本にできる行（actionが${state.draftSparseLines + 1}行以上）が${count}行なので、` +
+        `公開の例（映画の場面）を${Math.min(k - count, state.draftPublic)}行足す` : '';
+    const source = mode => (mode.startsWith('random_') ? `ほかの行からランダムに${n}行` : '同じマークの行（単語①と複数★の両方 → ' +
+        `単語①だけ・複数★だけを同じ数ずつ → 単語① → 複数★ → 排他A）を先に、足りなければランダムに${n}行`);
+    const does = mode => (mode.endsWith('_overwrite')
+        ? '欄を上書きする。答えにあるキーと文は入力があっても置き換え、外れる単語のマークの語句は残す。変わる前の入力はpreview_lstに残す'
+        : `下書きを作り、答えを${answerLabel()}に入れるだけ。欄は変えず、あとで${answerLabel()}の←applyで欄に入れる`);
+    const button = ([mode, mark]) => {
         const ready = !row.is_dead && !busy;
-        const added = Math.min(k - count, state.draftPublic);
-        const short = count < k ? `。見本にできる行（actionが${state.draftSparseLines + 1}行以上）が ${count} 行なので、` +
-            `公開の例（映画の場面）を ${added} 行足す` : '';
         const title = busy === mode ? `${drafterName()}が書いています` : row.is_dead ? '元の画像がありません'
-            : `${drafterName()}で、この行の${does}（${source}を選び、${k} 行を見本に、残りの行からよく使う語句を渡す${short}）`;
+            : `${drafterName()}で、この行の${does(mode)}（${source(mode)}を選び、${k}行を見本に、残りの行からよく使う語句を渡す${short}）`;
         return `<button type="button" class="draft-btn" data-mode="${mode}" title="${title}"${ready ? '' : ' disabled'}>` +
             `${busy === mode ? '⏳' : mark}</button>`;
     };
-    return '<span class="draft-buttons">' +
-        button('near', '🤖', samplesAbove(row.index), `上の ${n} 行`) +
-        button('mark', '🔖', elsewhere, marked) +
-        button('overwrite', '🔄', elsewhere, marked,
-            '欄を上書きする。答えにあるキーと文は入力があっても置き換え、外れる単語のマークの語句は残す') +
-        button('random', '🎲', elsewhere, `ほかの行からランダムに ${n} 行`) +
-        '</span>';
+    return `<span class="draft-buttons">${DRAFT_BUTTONS.map(button).join('')}</span>`;
 }
 
-// 下書きのボタン（🤖🔖🔄🎲）だけを描き直す（キャプションが変わると、下の行の見本の数も変わる）
+// 下書きのボタン（🔄🎲📝🃏）と←applyだけを描き直す（キャプションが変わると、見本にできる行の数も変わる。書いている行の←applyは
+// 押せない）
 function paintDraftButtons() {
     if (!state.canDraft) return;
     const trs = new Map([...$('gridBody').rows].map(tr => [Number(tr.dataset.index), tr]));
     for (const row of state.rows) {
-        const buttons = trs.get(row.index)?.querySelector('td.thumb .draft-buttons');
+        const tr = trs.get(row.index);
+        const buttons = tr?.querySelector('td.thumb .draft-buttons');
         if (buttons) buttons.outerHTML = draftButtonsHtml(row);
+        for (const apply of tr?.querySelectorAll('td.hint .apply-btn') ?? []) {
+            apply.disabled = state.draftBusy.has(row.index);
+            apply.title = applyTitle(row, apply.dataset.source);
+        }
     }
 }
 
-// 🤖 / 🔖 / 🔄 / 🎲: Qwen（ComfyUI）かmuseに下書きさせ、その行の空の欄に入れる（🔄 は入力のある欄も上書き。数秒。
-// ComfyUI が初めて Qwen を読むときは数十秒）
+// 🔄🎲📝🃏: Qwen（ComfyUI）かmuseに下書きさせる。🔄🎲は答えで欄を上書きし、📝🃏は答えをhint_by_qwenに入れるだけ（数秒。
+// ComfyUIが初めてQwenを読むときは数十秒）
 async function draftFill(index, mode) {
     commitEdit();
     const name = state.byIndex.get(index)['サムネイル'];
@@ -1284,14 +1278,19 @@ async function draftFill(index, mode) {
             return false;
         }
         replaceRow(res.row);
+        const samples = res.public ? `見本のうち${res.public}行は公開の例。` : '';
+        if (mode.endsWith('_draft')) {  // 欄は変えない（答えはサーバーがすぐ書く。保存は要らない）
+            setStatus(`${name}の答えを${answerLabel()}に入れました（${samples}欄は変えていません。${answerLabel()}の←applyで欄に入れます）`, 'ok');
+            return true;
+        }
+        const note = `${samples}${drafterName()}の答えは${answerLabel()}で見られます`;
+        if (!res.filled.length) {
+            setStatus(`${name}: 入れられる答えがありませんでした（${note}）`, 'warn');
+            return true;
+        }
         setDirty(true);
         refreshWords();
-        const overwrite = mode === 'overwrite';
-        const note = `${res.public ? `見本のうち ${res.public} 行は公開の例。` : ''}${drafterName()}の答えは${answerLabel()}で見られます`;
-        setStatus(res.filled.length
-            ? `${name} の ${res.filled.join('・')} ${overwrite ? 'を上書きしました' : 'に下書きを入れました'}（${note}）`
-            : `${name}: ${overwrite ? '入れられる答えがありませんでした' : '入れられる空の欄がありませんでした'}（${note}）`,
-            res.filled.length ? 'ok' : 'warn');
+        setStatus(`${name}の${res.filled.join('・')}を上書きしました（${note}。変わる前の入力はpreview_lstにあります）`, 'ok');
         return true;
     } finally {
         state.draftBusy.delete(index);
@@ -1299,11 +1298,30 @@ async function draftFill(index, mode) {
     }
 }
 
-const DRAFT_MARKS = {near: '🤖', mark: '🔖', overwrite: '🔄', random: '🎲'};
-const DRAFT_BATCH_WAYS = {near: '上の行から見本を選んで', mark: '同じマークの行から見本を選んで',
-    overwrite: '同じマークの行から見本を選んで上書きで', random: 'ほかの行からランダムに見本を選んで'};
+// ←apply（右端の列のhint_by_qwen・preview_lstの欄の1行上。1秒長押し）: hint_by_qwenなら答えで欄を上書きし（🔄と同じ）、
+// preview_lstならその入力に戻す。どちらも、変わる前の入力をpreview_lstに残す（preview_lstの←applyは押すたびに入れ替わる）。
+// その行をQwen・museが書いている間は入れない（答えが来たときに、入れたものを上書きしてしまうので）
+async function applyDraft(index, source) {
+    if (state.draftBusy.has(index)) return setStatus(`${drafterName()}が書き終わってから入れてください`, 'error');
+    commitEdit();
+    await settled();
+    const name = state.byIndex.get(index)['サムネイル'];
+    const res = await postJson('/apply_draft', {row_index: index, source});
+    if (!res.success) return setStatus(res.message, 'error');
+    replaceRow(res.row);
+    if (!res.filled.length) return setStatus(`${name}: 変わる欄がありませんでした`, 'warn');
+    setDirty(true);
+    refreshWords();
+    paintDraftButtons();  // キャプションが変わると、見本にできる行の数も変わる
+    const how = source === 'answer' ? `${answerLabel()}の答えで上書きしました` : 'preview_lstの入力に戻しました';
+    setStatus(`${name}の${res.filled.join('・')}を、${how}（変わる前の入力はpreview_lstにあります）`, 'ok');
+}
 
-// 💯の右の🤖🔖🔄🎲と⏹を描き直す: 🤖🔖🔄🎲は、行を選んでいて頼んでいないときだけ押せる（押した方は⏳）。⏹は頼んでいる間だけ。
+// 💯の右のボタンの説明の、見本の選び方と答えの入れ方（行のボタンと同じ）
+const batchWay = mode => `${mode.startsWith('random_') ? 'ほかの行からランダムに' : '同じマークの行から'}見本を選んで下書きし、` +
+    (mode.endsWith('_overwrite') ? '答えで欄を上書きする' : `答えを${answerLabel()}に入れる（欄は変えない）`);
+
+// 💯の右の🔄🎲📝🃏と⏹を描き直す: 🔄🎲📝🃏は、行を選んでいて頼んでいないときだけ押せる（押した方は⏳）。⏹は頼んでいる間だけ。
 // ボタンの下に、頼んでいる間は(実行中：今/全部)、終われば(終了：今/全部)（次に押すまで残す）。その右に、今選んでいる行の
 // 頼む行（表示中で削除済みでない行）/選んだ行（選んでいないときは出さない）。頼んでいる間に行を選び直しても、進みは残る
 function paintDraftBatch() {
@@ -1313,7 +1331,7 @@ function paintDraftBatch() {
         const mode = button.dataset.mode;
         button.disabled = Boolean(run) || state.selected.size === 0;
         button.textContent = run?.mode === mode ? '⏳' : DRAFT_MARKS[mode];
-        button.title = `選んだ行（表示中）に、上から1行ずつ${DRAFT_MARKS[mode]}と同じく、${DRAFT_BATCH_WAYS[mode]}下書きする` +
+        button.title = `選んだ行（表示中）に、上から1行ずつ${DRAFT_MARKS[mode]}と同じく、${batchWay(mode)}` +
             '（1行ずつ入れてから次の行を頼むので、見本は行ごとに選び直す）';
     }
     $('draftStopButton').disabled = !run || run.stop;
@@ -1331,7 +1349,7 @@ function paintDraftBatch() {
 // 💯の右のボタンで扱う行: 選んだ行のうち、表示中で削除済みでない行（表の上から）
 const batchIndexes = () => visibleIndexes().filter(i => state.selected.has(i) && !state.byIndex.get(i).is_dead);
 
-// 💯の右の🤖🔖🔄🎲: 選んだ行（表示中。削除済みは除く）に、上から1行ずつ、行のボタンと同じ処理で頼む。1行ずつ答えを入れてから
+// 💯の右の🔄🎲📝🃏: 選んだ行（表示中。削除済みは除く）に、上から1行ずつ、行のボタンと同じ処理で頼む。1行ずつ答えを入れてから
 // 次の行を頼むので、次の行の見本は、入れた行も含めて選び直す。エラーならそこで止め、⏹なら頼んでいる行が終わったところで止める。
 // ボタンの下に進み（(実行中：今/全部)。終わると(終了：今/全部)で、次に押すまで残す。paintDraftBatch）
 async function draftBatch(mode) {
@@ -1625,7 +1643,6 @@ async function refreshTable() {
     state.sections = body.sections;
     state.rows = body.data;
     state.byIndex = new Map(body.data.map(r => [r.index, r]));
-    state.hasHints = body.data.some(r => r.hint);
     state.tokenLimit = body.token_limit;
     state.draftSamples = body.draft_samples;
     state.draftExamples = body.draft_examples;
@@ -2159,8 +2176,6 @@ const renamedNote = ({renamed = [], rename_failed: failed = []} = {}) =>
 // report: 読み込みの応答（名前を変えた画像）
 async function opened(name, report = {}) {
     state.projectName = name;
-    state.foldedHints = loadFolded('hints');
-    carryFoldedHints(report.renamed);
     state.foldedSections = loadFolded('sections');
     state.sideView = loadSideView();
     state.sideFolded = loadSideFolded();
@@ -2253,7 +2268,6 @@ async function save() {
     const res = await postJson('/save_data');
     if (!res.success) return setStatus(res.message, 'error');
     state.dirty = false;
-    carryFoldedHints(res.renamed);
     await refreshTable();
     await refreshProjects();
     const note = renamedNote(res);
@@ -2461,26 +2475,30 @@ function handleMarkKey(event) {
 // 長押し（1秒）でマークの列を全行クリア。短く押しただけなら案内だけ出す
 const HOLD_MS = 1000;  // 長押しで実行するまでの時間（ボタンの中の帯もこの時間で満タンになる）
 
-// 長押し（1秒）で run を行う。押している間はボタンの中で帯が伸び、満タンで実行。短く押しただけなら hint を出すだけ
-function holdToRun(button, run, hint) {
+// 長押しの1回（1秒でrunを行う）。押している間はボタンの中で帯が伸び、満タンで実行。短く押しただけならhintを出すだけ
+function holdPress(button, run, hint) {
+    const ends = ['pointerup', 'pointerleave', 'pointercancel'];
     button.style.setProperty('--hold-ms', `${HOLD_MS}ms`);
-    let timer = null;
+    button.classList.add('holding');
+    let timer = setTimeout(() => {
+        timer = null;
+        button.classList.remove('holding');
+        guarded(run)();
+    }, HOLD_MS);
     const cancel = () => {
+        ends.forEach(name => button.removeEventListener(name, cancel));
         if (timer === null) return;
         clearTimeout(timer);
         timer = null;
         button.classList.remove('holding');
         setStatus(hint);
     };
-    button.addEventListener('pointerdown', () => {
-        button.classList.add('holding');
-        timer = setTimeout(() => {
-            timer = null;
-            button.classList.remove('holding');
-            guarded(run)();
-        }, HOLD_MS);
-    });
-    ['pointerup', 'pointerleave', 'pointercancel'].forEach(name => button.addEventListener(name, cancel));
+    ends.forEach(name => button.addEventListener(name, cancel));
+}
+
+// 長押し（1秒）でrunを行うボタンにする（描き直すボタン（行の←apply）は、表の押下からholdPressへ渡す）
+function holdToRun(button, run, hint) {
+    button.addEventListener('pointerdown', () => holdPress(button, run, hint));
 }
 
 async function clearMarks(column) {
@@ -2967,11 +2985,6 @@ function wire() {
     document.addEventListener('keydown', handleMarkKey);
 
     $('gridBody').addEventListener('click', event => {
-        const hintToggle = event.target.closest('.hint-toggle');
-        if (hintToggle) {
-            toggleHint(hintToggle);
-            return;
-        }
         const choice = event.target.closest('.choice');
         if (choice) {
             guarded(choose)(choice);
@@ -3029,9 +3042,17 @@ function wire() {
         peekCell(editable ? td : null);
     });
     $('gridBody').addEventListener('mouseleave', () => peekCell(null));
-    // hint はフォーカスしたら全体を選ぶ（すぐコピーできるように）
+    // 右端の列の欄はフォーカスしたら全体を選ぶ（すぐコピーできるように）
     $('gridBody').addEventListener('focusin', event => {
         if (event.target.matches('td.hint textarea')) event.target.select();
+    });
+    // ←apply（右端の列の欄の1行上）: 1秒長押しで入れる（行を描き直すとボタンも新しくなるので、表の押下から渡す）
+    $('gridBody').addEventListener('pointerdown', event => {
+        const apply = event.target.closest('.apply-btn');
+        if (!apply || apply.disabled) return;
+        const index = Number(apply.closest('tr').dataset.index);
+        const source = apply.dataset.source;
+        holdPress(apply, () => applyDraft(index, source), applyHint(source));
     });
     $('gridHead').addEventListener('click', event => {
         const fold = event.target.closest('.fold-section');

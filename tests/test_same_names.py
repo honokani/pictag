@@ -27,7 +27,7 @@ def test_separated_names(alive, taken, renamed):
 
 
 def test_loading_renames_images_that_differ_only_in_extension(api, tool, client, base_dir, imgs):
-    # a.png に入力・サムネイル・hint・下書きの答えがあるところへ a.jpg が増えた → 名前順で先の a.jpg を残し、a.png を a_png.png に
+    # a.pngに入力・サムネイル・同じ名前の.txt・下書きの答えがあるところへa.jpgが増えた → 名前順で先のa.jpgを残し、a.pngをa_png.pngに
     api.load(imgs)
     api.write(api.row_index("a.png"), "t")
     api.save()
@@ -41,7 +41,7 @@ def test_loading_renames_images_that_differ_only_in_extension(api, tool, client,
     res = api.load(imgs)
     assert res["renamed"] == [["a.png", "a_png.png"]] and res["rename_failed"] == []
     assert sorted(p.name for p in imgs.iterdir()) == ["a.jpg", "a.txt", "a_png.png", "a_png.txt", "b.png"]
-    assert tool.hints == {"a.jpg": "hint of a", "a_png.png": "hint of a"}  # hint は新しい名前にも写す
+    assert (imgs / "a_png.txt").read_text(encoding="utf-8") == "hint of a"  # 同じ名前の.txtは新しい名前にも写す
     assert sorted(p.name for p in drafts.iterdir()) == ["a.txt"]  # 下書きの答えはどちらの画像のものか分からないので写さない
     assert "a_png.png" not in tool.draft_hints
     work = base_dir / "data_work" / "proj"
