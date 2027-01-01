@@ -126,6 +126,23 @@ def test_bulk_add_several_phrases_at_once(api, tool, imgs):
     assert texts(tool) == {"a.png": "looks: full body shot, standing", "b.png": "looks: full body shot, standing"}
 
 
+def test_bulk_add_and_remove_action_sentences_without_splitting_at_commas(api, tool, imgs):
+    # actionのキーなしの文は、カンマで分けず1文ずつ足す・消す（削除は同じ文の行だけ。その文にカンマで続く文の行は残す）
+    api.load(imgs)
+    api.write(api.row_index("a.png"), "guy is standing.\nguy is standing, with dog.", section="action")
+    rows = [api.row_index("a.png"), api.row_index("b.png")]
+
+    res = api.bulk_add(rows, "guy is standing, with bicycle.", section="action")
+    assert res["success"] and res["skipped"] == 0, res
+    assert texts(tool, "action") == {"a.png": "guy is standing.\nguy is standing, with dog.\nguy is standing, with bicycle.",
+                                     "b.png": "guy is standing, with bicycle."}
+    api.bulk_add(rows, "guy is standing ,with bicycle.", section="action")  # 同じ文（カンマの前後の空白は問わない）は足さない
+    api.bulk_remove(rows, "guy is standing, with bicycle.", section="action")
+    assert texts(tool, "action") == {"a.png": "guy is standing.\nguy is standing, with dog.", "b.png": ""}
+    api.bulk_remove(rows, "guy is standing.", section="action")
+    assert texts(tool, "action") == {"a.png": "guy is standing, with dog.", "b.png": ""}
+
+
 @pytest.mark.parametrize("payload", [
     {"rows": [0], "section": "zzz", "text": "a"},
     {"rows": [99], "section": "girl", "text": "a"},

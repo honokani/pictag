@@ -1,8 +1,8 @@
 """使用中の語句（全プロジェクトの入力から作る辞書）と、入力への語句の足し引き"""
 import pytest
 
-from words import (add_phrase, check_section_name, count_sentence_words, count_words, empty_shared, freeze,
-                   merge_key, phrase_entries, remove_phrase, set_choice)
+from words import (add_phrase, add_sentence, check_section_name, count_sentence_words, count_words, empty_shared, freeze,
+                   merge_key, phrase_entries, remove_phrase, remove_sentence, set_choice)
 
 
 def test_count_words_counts_each_section_key_and_phrase():
@@ -56,6 +56,20 @@ def test_add_phrase(text, key, phrase, expected):
 ])
 def test_remove_phrase(text, key, phrase, expected):
     assert remove_phrase(text, key, phrase) == expected
+
+
+def test_add_sentence_adds_a_sentence_with_commas_as_one_line():
+    # actionのキーなしの文は、カンマで分けず1行で足す。同じ文（カンマの前後の空白と文末の「.」は問わない）の行があれば変えない
+    assert add_sentence("", "guy is standing, with bicycle.") == "guy is standing, with bicycle."
+    assert add_sentence("guy is standing.", "guy is standing, with bicycle.") == "guy is standing.\nguy is standing, with bicycle."
+    assert add_sentence("guy is standing, with bicycle.", "guy is standing ,with bicycle") == "guy is standing, with bicycle."
+
+
+def test_remove_sentence_removes_only_the_same_sentence():
+    # 同じ文の行だけ消す（その文にカンマで続く文の行と、キーのある行は残す）
+    text = "guy is standing.\nguy is standing, with bicycle.\nlooks: guy is standing"
+    assert remove_sentence(text, "guy is standing.") == "guy is standing, with bicycle.\nlooks: guy is standing"
+    assert remove_sentence(text, "guy is standing ,with bicycle.") == "guy is standing.\nlooks: guy is standing"
 
 
 @pytest.mark.parametrize("name", ["", "  ", "two\nlines", "サムネイル", "is_dead", "girl:"])
