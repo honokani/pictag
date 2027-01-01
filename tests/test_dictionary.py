@@ -165,22 +165,13 @@ def test_caption_files_use_caption_extension(api, tool, imgs):
     assert sorted(p.name for p in tool.captions_dir.iterdir()) == ["a.caption", "b.caption"]
 
 
-def test_hint_comes_from_same_name_txt_next_to_the_image(api, tool, imgs, base_dir):
+def test_same_name_txt_next_to_the_image_is_not_read(api, tool, imgs, base_dir):
+    # 画像と同じ名前の.txtは読まない（画面の行に出さず、保存にもキャプションにも入れない。ファイルはそのまま）
     (imgs / "a.txt").write_text("1girl, solo, smile\n", encoding="utf-8")
     api.load(imgs)
-    a, b = api.rows()
-    assert a["hint"] == "1girl, solo, smile\n"
-    assert b["hint"] == ""
-
-    # hint は保存にもキャプションにも入らない
+    assert all("hint" not in row and "1girl" not in json.dumps(row) for row in api.rows())
     api.save()
     table = json.loads((base_dir / "data_out" / "proj" / "table.json").read_text(encoding="utf-8"))
-    assert "hint" not in json.dumps(table)
+    assert "1girl" not in json.dumps(table)
     assert (tool.captions_dir / "a.caption").read_text(encoding="utf-8") == ""
     assert (imgs / "a.txt").read_text(encoding="utf-8") == "1girl, solo, smile\n"
-
-
-def test_unreadable_bytes_in_hint_do_not_break_loading(api, imgs):
-    (imgs / "a.txt").write_bytes(b"\xff\xfe broken \x80")
-    assert api.load(imgs)["success"]
-    assert "broken" in api.rows()[0]["hint"]

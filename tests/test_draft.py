@@ -10,7 +10,7 @@ import app as pictag
 from comfyui import words_prompt
 from draft import (CAUTION, EXAMPLE_COUNT, INSTRUCTIONS, REWRITE_INTRO, SAMPLE_COUNT, WORD_ROW_COUNT, characters_note,
                    clear_drafts, count_sentences, drop_character_overlaps, drop_overlaps, fill_section, frequent_words, is_sparse,
-                   keep_word_marks, match_section, overlaps, parse_caption, pick_random_samples, pick_samples, pick_tiered_samples, reference_words,
+                   keep_word_marks, match_section, overlaps, parse_caption, pick_random_samples, pick_tiered_samples, reference_words,
                    skeleton, system_prompt, tidy_sentences, tidy_view, user_prompt, view_groups, view_rule,
                    written_skeleton)
 from helpers import FakeComfy, FakeMuse, make_images
@@ -298,12 +298,6 @@ def test_is_sparse_when_action_has_two_lines_or_fewer_without_empty_lines():
     assert not is_sparse("girl sits.\n\nguy stands.\ndog barks.")
 
 
-def test_pick_samples_takes_the_nearest_ten_non_empty_captions_in_table_order():
-    captions = [f"c{i}" if i % 3 else "" for i in range(20)]  # 空の行が混ざる
-    assert pick_samples(captions, count=10) == ["c5", "c7", "c8", "c10", "c11", "c13", "c14", "c16", "c17", "c19"]
-    assert pick_samples(["c1", "", "c2"], count=10) == ["c1", "c2"]  # 足りなければある分だけ（足りない分は公開の例）
-
-
 def test_pick_random_samples_takes_ten_different_non_empty_captions():
     captions = [f"c{i}" if i % 3 else "" for i in range(30)]  # 空でないものは 20 個
     picked = pick_random_samples(captions, count=10)
@@ -588,6 +582,17 @@ def write_sample(api, name, looks):
 
 
 @pytest.fixture
+def ordered(monkeypatch):
+    """見本を選ぶ順を表の並びにする（ランダムに選ぶrandom.sampleを、先頭からk個に）"""
+    monkeypatch.setattr(random, "sample", lambda population, k: list(population)[:k])
+
+
+def row_of(api, name):
+    """画像名の行（画面に渡す1行）"""
+    return next(r for r in api.rows() if r["サムネイル"] == name)
+
+
+@pytest.fixture
 def comfyui_api(api, comfy, tmp_path, monkeypatch):
     """qwen 版で開いたプロジェクト proj: r00〜r17 の 18 枚（見本の数 + 2）。r00〜r15 が見本（girlのlooks: pose0〜15と、
     actionの3行）"""
@@ -621,18 +626,18 @@ def word_numbers(comfy, fill=0):
     return [int(i) for i in re.findall(r"pose(\d+)", line.group(1))] if line else []
 
 
-def test_draft_fill_sends_format_samples_and_image_then_fills_empty_keys(comfyui_api, comfy, tool):
+def test_draft_fill_sends_format_samples_and_image_then_overwrites(comfyui_api, comfy, tool, ordered):
     table = comfyui_api.table()
     assert table["can_draft"] is True and table["drafter"] == "comfyui"
     row = comfyui_api.row_index(ASK)
     comfyui_api.write(row, "looks: sitting")
-    res = comfyui_api.draft_fill(row)
+    res = comfyui_api.draft_fill(row)  # 既定は🔄（同じマークの行を先に見本に選び、答えで欄を上書きする）
     assert res["success"], res
-    assert res["public"] == 0  # 上に32行あれば、公開の例は使わない
+    assert res["public"] == 0  # ほかに32行あれば、公開の例は使わない
     texts = res["row"]["texts"]
     assert texts["picture"] == "place: hilltop\nview: from side"  # characters は自動なので入れない
     assert texts["action"] == "girl waves."
-    assert texts["girl"] == "looks: sitting\nclothes: red dress"  # girl A → girl。値のあった looks は変えない
+    assert texts["girl"] == "looks: standing\nclothes: red dress"  # girl A → girl。値のあったlooksも答えで置き換える
     assert res["filled"] == ["picture", "action", "girl"]
     assert res["row"]["edited_at"]  # Qwen の下書きも、その行の書き換えとして数える（📍）
     assert res["row"]["draft_hint"] == ANSWER  # 表に無い段落（stick figure）も、答えにはそのまま残る
@@ -641,7 +646,8 @@ def test_draft_fill_sends_format_samples_and_image_then_fills_empty_keys(comfyui
     assert f"girl:\n{LOOKS_LINE}\n{HEAD_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}" in first["system_prompt"]  # head は girl だけ
     assert f"guy:\n{LOOKS_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}" in first["system_prompt"]
     assert second["system_prompt"] == first["system_prompt"]  # 2段目にも同じシステムプロンプト
-    assert sample_numbers(comfy) == [24, 25, 26, 27, 28, 29, 30, 31]  # 選んだ上の32行のうち、近い8行が見本（表の並びのまま）
+    # 選んだ32行のうち、頼む文に近い8行が見本（選ぶ順は表の並びにしてある）
+    assert sample_numbers(comfy) == [24, 25, 26, 27, 28, 29, 30, 31]
     assert word_numbers(comfy) == [23, 22, 21, 20, 19, 18, 17, 16, 15, 14]  # 残りの24行の語句を多い順に10個（同じ数なら近い順）
     assert second["prompt"].startswith("Draft notes written while looking at this image")  # 1段目の思考は下書きとして渡す
     assert f"):\n\n{comfy.thinking}\n\n---\n\nWords often used" in second["prompt"]  # 見出しのあとに思考、そのあとに語句
@@ -655,7 +661,7 @@ def test_draft_fill_sends_format_samples_and_image_then_fills_empty_keys(comfyui
     assert (tool.data_work_target / "qwen" / f"{stem}.txt").read_text(encoding="utf-8") == ANSWER
 
 
-def test_draft_fill_lists_the_words_of_each_key_in_the_template_order(comfyui_api, comfy):
+def test_draft_fill_lists_the_words_of_each_key_in_the_template_order(comfyui_api, comfy, ordered):
     # 2段目の語句は、段落ごと・キーごとに多い順で 10 個まで。キーは書いた順ではなく、ひな形（確定タグのキー）の順
     for i in range(SAMPLE_COUNT):
         comfyui_api.write(comfyui_api.row_index(f"r{i:02}.png"), f"body: hair{i}\nlooks: pose{i}")
@@ -716,12 +722,12 @@ def test_draft_fill_ends_and_orders_the_sentences_of_action(comfyui_api, comfy):
     assert res["row"]["draft_hint"] == ANSWER_ACTION
 
 
-ANSWER2 = ("picture:\n  - place: beach\n\naction:\n  - girl runs.\n\n"
-           "girl:\n  - looks: sitting\n  - clothes: blue coat")
+ANSWER2 = "picture:\n  - place: beach\n\naction:\n  - girl runs.\n\ngirl:\n  - looks: sitting"
 
 
-def test_pressing_again_replaces_only_the_previous_draft(comfyui_api, comfy):
-    # 押し直したら、前に Qwen が入れてそのあと直していない欄だけを、新しい答えで置き換える（開き直しても覚えている）
+def test_pressing_again_clears_only_the_previous_draft_left_as_it_was(comfyui_api, comfy):
+    # 押し直したら、前にQwenが入れてそのあと直していないもの（前の下書き）を消してから、新しい答えで上書きする（開き直しても
+    # 覚えている）。新しい答えに無いキーは、直したものだけ残る
     row = comfyui_api.row_index(ASK)
     comfyui_api.draft_fill(row)  # picture: place・view、action、girl: looks・clothes
     comfyui_api.save()
@@ -731,7 +737,7 @@ def test_pressing_again_replaces_only_the_previous_draft(comfyui_api, comfy):
     res = comfyui_api.draft_fill(row)
     assert res["success"], res
     texts = res["row"]["texts"]
-    assert texts["girl"] == "looks: sitting\nclothes: red dress, hat"  # 直していない looks は置き換え、直した clothes は残す
+    assert texts["girl"] == "looks: sitting\nclothes: red dress, hat"  # looksは答えで置き換え、答えに無いclothesは直したので残す
     assert texts["action"] == "girl runs."
     assert texts["picture"] == "place: beach"  # 新しい答えに無い view は、前の下書きごと消える
 
@@ -746,7 +752,7 @@ def test_draft_fill_sends_what_is_written_but_not_the_previous_draft(comfyui_api
     comfyui_api.write(row, "view: guy POV", section="picture")  # Qwen の place・view を消して書く
     comfyui_api.draft_fill(row)
     # 自分で書いた人物（girl）が分かるので、characters を入れ、空の人物の段落（guy）は送らず、誰がいるかを頼む文の直前に伝える
-    assert ("already written. Keep what is written as it is, and fill in the empty parts by looking at the image:\n\n"
+    assert ("already written. Use what is written as a reference, and rewrite the whole caption by looking at the image:\n\n"
             "picture:\n  - place:\n  - characters: 1 girl\n  - vibes:\n  - view: guy POV\n  - extra:\n  - overlay:\n\n"
             "action:\n\n"  # 直していない Qwen の文も送らない
             "girl:\n  - looks:\n  - head:\n  - clothes: red dress, hat\n  - body:\n\n"
@@ -757,21 +763,22 @@ def test_draft_fill_sends_what_is_written_but_not_the_previous_draft(comfyui_api
 
 @pytest.mark.parametrize("mode", pictag.DRAFT_MODES)
 def test_every_draft_button_sends_what_is_written(comfyui_api, comfy, mode):
-    # 🤖・🔖・🔄・🎲 のどれでも送る（🔄 は頼み方が違う。次のテスト）
+    # 🔄・🎲・📝・🃏 のどれでも送る
     row = comfyui_api.row_index(ASK)
     comfyui_api.write(row, "view: from side, guy POV", section="picture")
     assert comfyui_api.draft_fill(row, mode=mode)["success"]
     assert "  - view: from side, guy POV\n" in stage(comfy)["prompt"]
 
 
-@pytest.mark.parametrize("mode", [mode for mode in pictag.DRAFT_MODES if mode != "overwrite"])
-def test_draft_buttons_but_overwrite_ask_to_keep_what_is_written(comfyui_api, comfy, mode):
-    # 🤖・🔖・🎲 は、書いてあるものはそのまま残して、空いている所を埋めるよう頼む
+@pytest.mark.parametrize("mode", pictag.DRAFT_MODES)
+def test_every_draft_button_asks_to_rewrite_what_is_written(comfyui_api, comfy, mode):
+    # どのボタンも、書いてあるものを参考にして全部書き直すよう頼む（上書きは答えで置き換え、📝・🃏の下書きもあとで←applyで
+    # 上書きするので、「そのまま残して」とは頼まない）
     row = comfyui_api.row_index(ASK)
     comfyui_api.write(row, "view: from side, guy POV", section="picture")
     assert comfyui_api.draft_fill(row, mode=mode)["success"]
     prompt = stage(comfy)["prompt"]
-    assert "Keep what is written as it is" in prompt and "rewrite the whole caption" not in prompt
+    assert "Keep what is written as it is" not in prompt and "rewrite the whole caption" in prompt
 
 
 def test_overwrite_sends_what_is_written_as_a_reference(comfyui_api, comfy):
@@ -781,7 +788,7 @@ def test_overwrite_sends_what_is_written_as_a_reference(comfyui_api, comfy):
     comfyui_api.write(row, "view: from side, guy POV", section="picture")
     comfyui_api.write(row, "looks: sitting")  # 人物の段落に書いてあるので、誰がいるかの1文を付ける
     comfyui_api.write(row, "girl reads a book.\ngirl is smiling.", section="action")
-    res = comfyui_api.draft_fill(row, mode="overwrite")
+    res = comfyui_api.draft_fill(row, mode="mark_overwrite")
     assert res["success"], res
     prompt = stage(comfy)["prompt"]
     assert "Keep what is written as it is" not in prompt
@@ -793,7 +800,7 @@ def test_overwrite_sends_what_is_written_as_a_reference(comfyui_api, comfy):
                            "Write the caption for this image.")
     assert res["row"]["texts"]["action"] == "girl waves."  # 答えの文で置き換わる
     comfyui_api.write(row, "girl waves happily.", section="action")  # 答えの文を直してから、もう一度押す
-    assert comfyui_api.draft_fill(row, mode="overwrite")["success"]
+    assert comfyui_api.draft_fill(row, mode="mark_overwrite")["success"]
     again = stage(comfy, 1)["prompt"]
     assert "Keep what is written as it is" not in again and "rewrite the whole caption" in again
     assert "action:\n  - girl waves happily.\n\n" in again
@@ -807,21 +814,126 @@ def test_draft_sentence_example_follows_the_majority_verb_form(comfyui_api, comf
     assert "action:\n  - (e.g. girl runs.)" in stage(comfy, 1)["system_prompt"]
 
 
-def test_overwrite_replaces_filled_fields_and_keeps_word_mark_words(comfyui_api):
-    # 🔄: 答えにあるキーと文は、入力があっても置き換える（答えに無い body は残す。ボタンで選んだ view も答えで置き換わる）。
-    # 上書きで外れる単語のマーク（①）の語句は足し直す
+def overwrite_by_button(api, row):
+    """🔄で上書きする"""
+    return api.draft_fill(row, mode="mark_overwrite")
+
+
+def overwrite_by_apply(api, row):
+    """📝で下書きだけしてから、hint_by_qwenの←applyで上書きする"""
+    assert api.draft_fill(row, mode="mark_draft")["success"]
+    return api.post("/apply_draft", {"row_index": row, "source": "answer"})
+
+
+OVERWRITES = [overwrite_by_button, overwrite_by_apply]
+
+
+@pytest.mark.parametrize("overwrite", OVERWRITES)
+def test_overwrite_replaces_filled_fields_and_keeps_word_mark_words(comfyui_api, overwrite):
+    # 🔄（hint_by_qwenの←applyも同じ）: 答えにあるキーと文は、入力があっても置き換える（答えに無いbodyは残す。ボタンで選んだ
+    # viewも答えで置き換わる）。上書きで外れる単語のマーク（①）の語句は足し直す
     row = comfyui_api.row_index(ASK)
     comfyui_api.write(row, "view: from behind", section="picture")
     comfyui_api.write(row, "girl spread arms", section="action")
     comfyui_api.write(row, "looks: sitting\nbody: long hair")
     comfyui_api.post("/set_auto_mark", {"index": 0, "mark": {"section": "action", "key": "", "phrase": "*spread arms*"}})
-    res = comfyui_api.draft_fill(row, mode="overwrite")
+    res = overwrite(comfyui_api, row)
     assert res["success"], res
     texts = res["row"]["texts"]
     assert texts["picture"] == "place: hilltop\nview: from side"
     assert texts["action"] == "girl waves.\ngirl spread arms"
     assert texts["girl"] == "looks: standing\nclothes: red dress\nbody: long hair"
     assert res["filled"] == ["picture", "action", "girl"]
+    assert res["row"]["edited_at"]  # その行の書き換えとして数える（📍）
+
+
+@pytest.mark.parametrize("mode", ["mark_draft", "random_draft"])
+def test_draft_only_buttons_leave_the_fields_and_keep_the_answer_for_hint_by_qwen(comfyui_api, tool, mode):
+    # 📝・🃏: 答えをhint_by_qwen（data_work/<フォルダ名>/qwen/<画像名>.txt）に残すだけで、欄は変えない（書き換えた時刻も
+    # 付けず、前の下書きの記録もpreview_lstも作らない）。あとで←applyで上書きする
+    row = comfyui_api.row_index(ASK)
+    comfyui_api.write(row, "looks: sitting")
+    before = row_of(comfyui_api, ASK)
+    res = comfyui_api.draft_fill(row, mode=mode)
+    assert res["success"], res
+    assert res["filled"] == [] and res["row"]["texts"] == before["texts"] and res["row"]["edited_at"] == before["edited_at"]
+    assert res["row"]["draft_hint"] == ANSWER and res["row"]["last_caption"] is None  # preview_lstは残さない
+    stem = ASK.removesuffix(".png")
+    assert (tool.data_work_target / "qwen" / f"{stem}.txt").read_text(encoding="utf-8") == ANSWER
+    assert sorted(p.name for p in (tool.data_work_target / "qwen").iterdir()) == [f"{stem}.txt"]
+
+
+@pytest.mark.parametrize("overwrite", OVERWRITES)
+def test_overwrite_keeps_the_fields_before_it_for_preview_lst(comfyui_api, overwrite):
+    # 🔄🎲と←applyで欄が変われば、変わる前の入力をpreview_lstに残す（キャプションの形で見せる。開き直しても残る）
+    row = comfyui_api.row_index(ASK)
+    comfyui_api.write(row, "looks: sitting")
+    before = row_of(comfyui_api, ASK)
+    res = overwrite(comfyui_api, row)
+    assert res["success"], res
+    assert res["row"]["last_caption"] == before["caption"] != res["row"]["caption"]
+    comfyui_api.save()
+    comfyui_api.open_project("proj")
+    assert row_of(comfyui_api, ASK)["last_caption"] == before["caption"]
+
+
+def test_preview_lst_keeps_only_the_fields_before_the_last_change(comfyui_api, comfy):
+    # preview_lstは1つだけ: 2回上書きすれば、2回目の前の入力。欄の変わらない←applyでは、前のものを残す
+    row = comfyui_api.row_index(ASK)
+    comfyui_api.write(row, "looks: sitting")
+    first = comfyui_api.draft_fill(row)["row"]
+    comfy.answer = ANSWER2
+    second = comfyui_api.draft_fill(row)["row"]
+    assert second["last_caption"] == first["caption"]
+    res = comfyui_api.post("/apply_draft", {"row_index": row, "source": "answer"})  # 同じ答えを入れ直しても、欄は変わらない
+    assert res["success"], res
+    assert res["row"]["texts"] == second["texts"] and res["row"]["last_caption"] == first["caption"]
+
+
+def test_apply_preview_lst_swaps_the_fields_with_the_ones_before_the_change(comfyui_api):
+    # preview_lstの←apply: 残した入力にそのまま戻し、戻す前の入力をpreview_lstに残す（押すたびに入れ替わる）
+    row = comfyui_api.row_index(ASK)
+    comfyui_api.write(row, "looks: sitting")
+    before = row_of(comfyui_api, ASK)
+    after = comfyui_api.draft_fill(row)["row"]
+    res = comfyui_api.post("/apply_draft", {"row_index": row, "source": "last"})
+    assert res["success"], res
+    assert res["row"]["texts"] == before["texts"] and res["row"]["last_caption"] == after["caption"]
+    assert res["filled"] == ["picture", "action", "girl"]  # 変わった段落
+    again = comfyui_api.post("/apply_draft", {"row_index": row, "source": "last"})["row"]
+    assert again["texts"] == after["texts"] and again["last_caption"] == before["caption"]
+
+
+def test_preview_lst_of_an_empty_row_brings_the_row_back_to_empty(comfyui_api):
+    # 空の行を上書きしても、変わる前の入力（空）をpreview_lstに残す（キャプションは空の文字列。残していない行はNone）。←applyで空に戻せる
+    row = comfyui_api.row_index(SPARE)
+    before = row_of(comfyui_api, SPARE)
+    assert before["last_caption"] is None
+    res = comfyui_api.draft_fill(row)
+    assert res["filled"] and res["row"]["last_caption"] == ""
+    back = comfyui_api.post("/apply_draft", {"row_index": row, "source": "last"})["row"]
+    assert back["texts"] == before["texts"] and back["caption"] == "" and back["last_caption"] == res["row"]["caption"]
+
+
+def test_apply_preview_lst_brings_back_the_record_of_the_previous_draft(comfyui_api, comfy):
+    # preview_lstに戻すと、前の下書きの記録も戻す（戻した欄の、自分で書いた語句を、あとで前の下書きと見なして消さない）
+    row = comfyui_api.row_index(ASK)
+    comfyui_api.write(row, "looks: standing")  # 答えと同じ語句を、自分で書く
+    comfyui_api.draft_fill(row)  # 🔄（looks: standingも、下書きで入れたものとして記録に残る）
+    assert comfyui_api.post("/apply_draft", {"row_index": row, "source": "last"})["success"]
+    comfy.answer = ANSWER.replace("  - looks: standing\n", "")
+    texts = comfyui_api.draft_fill(row)["row"]["texts"]
+    assert texts["girl"] == "looks: standing\nclothes: red dress"  # 戻したlooksは自分で書いたものとして残る
+
+
+def test_apply_needs_an_answer_or_a_preview_lst(comfyui_api):
+    row = comfyui_api.row_index(SPARE)
+    assert comfyui_api.post("/apply_draft", {"row_index": row, "source": "answer"}) == {
+        "success": False, "message": f"{SPARE}には下書きの答えがありません"}
+    assert comfyui_api.post("/apply_draft", {"row_index": row, "source": "last"}) == {
+        "success": False, "message": f"{SPARE}にはpreview_lstがありません"}
+    assert comfyui_api.post("/apply_draft", {"row_index": row, "source": "zzz"})["success"] is False
+    assert comfyui_api.post("/apply_draft", {"row_index": 9999, "source": "answer"})["success"] is False
 
 
 def test_draft_answer_stays_for_hint_by_qwen_after_reopening(comfyui_api):
@@ -864,16 +976,20 @@ def test_public_samples_put_posture_gaze_and_movement_in_action():
     assert "girl A and girl B stare at viewer" in SCENES["shining.png"]["action"]  # 視線もactionの文に
 
 
-def test_draft_fill_fills_up_with_public_samples_when_short(comfyui_api, comfy):
+def test_draft_fill_fills_up_with_public_samples_when_short(comfyui_api, comfy, ordered):
     # 見本（8個）に足りなければ、足りない分を公開の例（映画の場面）から。公開の例は頼む文から遠い前の方。
     # 語句は、見本にしなかった残りの行からだけ（公開の例からは取らない。残りが無ければ、2段目は見出しを付けた思考と頼む文だけ）
-    res = comfyui_api.draft_fill(comfyui_api.row_index("r02.png"))  # 上は2行
+    for i in range(2, SAMPLE_COUNT):  # 見本にできる行をr00・r01の2行だけにする（actionの無い行は見本にしない）
+        comfyui_api.write(comfyui_api.row_index(f"r{i:02}.png"), "", section="action")
+    res = comfyui_api.draft_fill(comfyui_api.row_index(ASK))
     assert res["success"] and res["public"] == 6, res
     samples = sample_captions(comfy)
     assert len(samples) == 8 and "third-person POV" in samples[0]
     assert sample_numbers(comfy) == [0, 1]
     assert stage(comfy, step=2)["prompt"] == words_prompt(comfy.thinking, [])  # 語句の一覧は付けない
-    res = comfyui_api.draft_fill(comfyui_api.row_index("r10.png"))  # 上は10行
+    for i in range(2, 10):  # 見本にできる行を10行にする
+        comfyui_api.write(comfyui_api.row_index(f"r{i:02}.png"), SAMPLE_ACTION, section="action")
+    res = comfyui_api.draft_fill(comfyui_api.row_index(ASK))
     assert res["success"] and res["public"] == 0, res
     assert (sample_numbers(comfy, 1), word_numbers(comfy, 1)) == ([2, 3, 4, 5, 6, 7, 8, 9], [1, 0])
 
@@ -905,15 +1021,6 @@ def test_public_samples_follow_the_majority_verb_form(api, comfy, tmp_path, monk
     assert "girl and guy stand, girl spreads arms, guy holds girl's waist from behind" in stage(comfy, 2)["prompt"]
 
 
-def test_draft_fill_takes_the_nearest_rows_with_enough_action(comfyui_api, comfy):
-    # 🤖: 上にある行から近い順に選ぶとき、actionの行（空行を除く）が2行以下の行は飛ばす（情報が少ないので見本にしない）
-    for i in (29, 30):
-        comfyui_api.write(comfyui_api.row_index(f"r{i:02}.png"), "arms up.\nhead tilted.", section="action")
-    res = comfyui_api.draft_fill(comfyui_api.row_index(ASK))
-    assert res["success"], res
-    assert sample_numbers(comfy) == [22, 23, 24, 25, 26, 27, 28, 31]
-
-
 @pytest.mark.parametrize("mode", pictag.DRAFT_MODES)
 def test_draft_fill_never_takes_rows_with_two_action_lines_or_fewer(comfyui_api, comfy, mode):
     # 4つのボタンのどれでも、actionが2行以下の行（空も）は、見本にも語句を数える行にもしない
@@ -926,23 +1033,25 @@ def test_draft_fill_never_takes_rows_with_two_action_lines_or_fewer(comfyui_api,
     assert len(set(used)) == 18 and not sparse & set(used)
 
 
-def test_draft_fill_random_takes_samples_from_the_whole_project(comfyui_api, comfy, monkeypatch):
-    # 🎲: その行と削除済みを除く、キャプションのある行からランダムに32個（下の行も）。そのうち8個が見本、残りから語句
+@pytest.mark.parametrize("mode", ["random_overwrite", "random_draft"])
+def test_draft_fill_random_takes_samples_from_the_whole_project(comfyui_api, comfy, monkeypatch, mode):
+    # 🎲・🃏: その行と削除済みを除く、キャプションのある行からランダムに32個（下の行も）。そのうち8個が見本、残りから語句
     row = comfyui_api.row_index("r05.png")
-    res = comfyui_api.draft_fill(row, mode="random")  # ほかの行はr00〜r04・r06〜r31の31行だけ
+    res = comfyui_api.draft_fill(row, mode=mode)  # ほかの行はr00〜r04・r06〜r31の31行だけ
     assert res["success"] and res["public"] == 0, res
     used = sample_numbers(comfy) + word_numbers(comfy)  # 見本8個と、残り23行のうち10行の語句
     assert len(set(used)) == 18 and set(used) <= {*range(5), *range(6, 32)}
     write_sample(comfyui_api, SPARE, f"pose{SAMPLE_COUNT + 1}")
     monkeypatch.setattr(random, "sample", lambda population, k: list(population)[:k])  # 選ぶ順を表の並びにする
-    res = comfyui_api.draft_fill(row, mode="random")
+    res = comfyui_api.draft_fill(row, mode=mode)
     assert res["success"] and res["public"] == 0, res
     # ほかに32行なので全部選び、最後の8行が見本。その行（5）は入らない
     assert sample_numbers(comfy, 1) == [25, 26, 27, 28, 29, 30, 31, 33]
 
 
-def test_draft_fill_mark_takes_rows_with_the_same_marks_first(comfyui_api, comfy):
-    # 🔖: 複数のマーク（★●▲■…）を共有する行 → 排他のマーク（A〜L）が同じ行 → ほかの行からランダム、の順に32個
+@pytest.mark.parametrize("mode", ["mark_overwrite", "mark_draft"])
+def test_draft_fill_mark_takes_rows_with_the_same_marks_first(comfyui_api, comfy, mode):
+    # 🔄・📝: 複数のマーク（★●▲■…）を共有する行 → 排他のマーク（A〜L）が同じ行 → ほかの行からランダム、の順に32個
     # （複数のマークを共有する行が頼む文の直前）。マークは番号（0 = A・★、1 = B）
     write_sample(comfyui_api, SPARE, f"pose{SAMPLE_COUNT + 1}")  # その行のほかに33行
     index = {i: comfyui_api.row_index(f"r{i:02}.png") for i in range(SAMPLE_COUNT)}
@@ -950,16 +1059,16 @@ def test_draft_fill_mark_takes_rows_with_the_same_marks_first(comfyui_api, comfy
     comfyui_api.post("/set_mark", {"rows": [index[1], index[2], ask], "mark": 0})
     comfyui_api.post("/set_mark", {"rows": [index[4]], "mark": 1})
     comfyui_api.post("/set_marks", {"rows": [index[3], ask], "mark": 0, "on": True})
-    res = comfyui_api.draft_fill(ask, mode="mark")
+    res = comfyui_api.draft_fill(ask, mode=mode)
     assert res["success"], res
     used = sample_numbers(comfy)
     assert used[-1] == 3 and sorted(used[-3:-1]) == [1, 2]  # 見本の8個: ★の行が最後、その前にAの行
     assert len({*used, *word_numbers(comfy)}) == 18  # 見本8行と、残りの24行のうち10行の語句
 
 
-@pytest.mark.parametrize("mode", ["mark", "overwrite"])  # 🔄 も 🔖 と同じ見本
+@pytest.mark.parametrize("mode", ["mark_overwrite", "mark_draft"])  # 🔄・📝は同じ見本
 def test_draft_fill_mark_orders_word_and_many_marks_before_the_one_mark(comfyui_api, comfy, mode):
-    # 🔖: 単語のマーク（①〜㉔。設定した語句が入力にある）と複数のマーク（★●▲■…）の両方を共有する行 → 単語だけ・複数だけを
+    # 🔄・📝: 単語のマーク（①〜㉔。設定した語句が入力にある）と複数のマーク（★●▲■…）の両方を共有する行 → 単語だけ・複数だけを
     # 共有する行を同じ数ずつ → 単語の残り → 複数の残り → 排他のマーク（A〜L）が同じ行 → ほかの行（先の段ほど頼む文の近く）
     index = {i: comfyui_api.row_index(f"r{i:02}.png") for i in range(SAMPLE_COUNT)}
     ask = comfyui_api.row_index(ASK)
@@ -983,7 +1092,8 @@ def test_draft_fill_mark_orders_word_and_many_marks_before_the_one_mark(comfyui_
 
 
 def test_draft_fill_rejects_an_unknown_mode(comfyui_api, comfy):
-    assert comfyui_api.draft_fill(comfyui_api.row_index(ASK), mode="zzz")["success"] is False
+    for mode in ("zzz", "near", "overwrite"):  # 🤖（上の行から選ぶnear）と、前の名前のボタンも無い
+        assert comfyui_api.draft_fill(comfyui_api.row_index(ASK), mode=mode)["success"] is False
     assert comfy.prompts == []
 
 
@@ -1034,9 +1144,9 @@ def test_clear_rows_forgets_the_previous_draft_and_keeps_the_answer(comfyui_api,
     res = comfyui_api.post("/clear_rows", {"rows": [row]})
     assert res["rows"][0]["draft_hint"] == ANSWER
     comfyui_api.write(row, "looks: standing")  # 前の下書きと同じ語句を、自分で書く
-    comfy.answer = ANSWER.replace("looks: standing", "looks: sitting")
+    comfy.answer = ANSWER.replace("  - looks: standing\n", "")
     texts = comfyui_api.draft_fill(row)["row"]["texts"]
-    assert texts["girl"] == "looks: standing\nclothes: red dress"  # 自分で書いたものは残り、空のキーだけ入る
+    assert texts["girl"] == "looks: standing\nclothes: red dress"  # 自分で書いたもの（答えに無いlooks）は残る
 
 
 def test_clear_rows_needs_rows_of_the_table(comfyui_api):
@@ -1063,7 +1173,7 @@ def muse_api(api, muse, tmp_path, monkeypatch):
     return api
 
 
-def test_muse_fill_asks_once_with_everything_and_fills_empty_keys(muse_api, muse, tool):
+def test_muse_fill_asks_once_with_everything_and_overwrites(muse_api, muse, tool, ordered):
     # --museでは、同じボタンでmuseに頼む。Qwenのように2段に分けず、見本・よく使う語句・書いてあるもの・頼む文と画像を
     # 1回で送る（システムプロンプトはQwenと同じ）。答えの入れ方と置き場もQwenと同じ
     table = muse_api.table()
@@ -1075,14 +1185,14 @@ def test_muse_fill_asks_once_with_everything_and_fills_empty_keys(muse_api, muse
     texts = res["row"]["texts"]
     assert texts["picture"] == "place: hilltop\nview: from side"
     assert texts["action"] == "girl waves."
-    assert texts["girl"] == "looks: sitting\nclothes: red dress"
+    assert texts["girl"] == "looks: standing\nclothes: red dress"
     assert res["row"]["draft_hint"] == ANSWER
     [sent] = muse.requests  # 1回だけ頼む
     assert f"girl:\n{LOOKS_LINE}\n{HEAD_LINE}\n{CLOTHES_LINE}\n{BODY_LINE}" in sent["system"]
     image, text = sent["messages"][0]["content"]
     assert base64.b64decode(image["source"]["data"]).startswith(b"\xff\xd8\xff")  # 画像はJPEGで
     examples, rest = text["text"].rsplit("\n\n---\n\n", 1)
-    assert re.findall(r"looks: pose(\d+)", examples) == [str(i) for i in range(24, 32)]  # 近い8行が見本
+    assert re.findall(r"looks: pose(\d+)", examples) == [str(i) for i in range(24, 32)]  # 頼む文に近い8行が見本
     assert rest.startswith("Words often used in other captions of the same set:\n")  # 見本のあとに、よく使う語句
     assert re.search(r"^girl:\n  looks: pose23, pose22, ", rest, re.M)  # 残りの24行の語句（多い順）
     assert rest.index("Words often used") < rest.index("looks: sitting")  # 語句のあとに、書いてあるもの
@@ -1100,7 +1210,7 @@ def test_muse_overwrite_sends_what_is_written_as_a_reference(muse_api, muse):
     row = muse_api.row_index(ASK)
     muse_api.write(row, "looks: sitting")
     muse_api.write(row, "girl reads a book.", section="action")
-    assert muse_api.draft_fill(row, mode="overwrite")["success"]
+    assert muse_api.draft_fill(row, mode="mark_overwrite")["success"]
     [sent] = muse.requests
     text = sent["messages"][0]["content"][1]["text"]
     assert "Keep what is written as it is" not in text

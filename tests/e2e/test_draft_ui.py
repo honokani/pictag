@@ -1,4 +1,4 @@
-"""下書きの画面（Playwright）: 🤖 の列と、右端の列の hint_by_qwen（ComfyUI と muse は偽物）"""
+"""下書きの画面（Playwright）: 🔄🎲📝🃏と、右端の列のhint_by_qwen・preview_lst（ComfyUIとmuseは偽物）"""
 import random
 import re
 from itertools import pairwise
@@ -29,6 +29,18 @@ def write_sample(api, name, looks):
     row = api.row_index(name)
     api.write(row, f"looks: {looks}")
     api.write(row, SAMPLE_ACTION, section="action")
+
+
+def keep_samples(api, count):
+    """見本にできる行（actionが3行以上）を、r00からcount行だけにする（ほかの見本の行のactionを消して保存する）"""
+    for i in range(count, SAMPLE_COUNT):
+        api.write(api.row_index(f"r{i:02}.png"), "", section="action")
+    api.save()
+
+
+def row_of(api, name):
+    """画像名の行（画面に渡す1行）"""
+    return next(r for r in api.rows() if r["サムネイル"] == name)
 
 
 @pytest.fixture(autouse=True)
@@ -81,7 +93,7 @@ def open_project(page):
 
 
 def open_side(page):
-    """右端の列（preview・hint_by_qwen）を開く（最初は「hint ▶」の幅に畳んである）"""
+    """右端の列（hint_by_qwen・preview・preview_lst）を開く（最初は「hint ▶」の幅に畳んである）"""
     page.locator("#gridHead th.side-folded .fold-side").click()
     expect(page.locator("#gridHead th.side-folded")).to_have_count(0)
 
@@ -90,28 +102,43 @@ def row(page, name):
     return page.locator(f'#gridBody tr[data-name="{name}"]')
 
 
-def robot(page, name):
-    """🤖: 上の32行から見本に"""
-    return row(page, name).locator('.draft-btn[data-mode="near"]')
-
-
-def marker(page, name):
-    """🔖: 同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → 単語① → 複数★ → 排他A）を先に、
-    足りなければランダムに、合わせて32行から見本に"""
-    return row(page, name).locator('.draft-btn[data-mode="mark"]')
-
-
 def rewriter(page, name):
-    """🔄: 🔖 と同じ見本で、入力のある欄も上書き"""
-    return row(page, name).locator('.draft-btn[data-mode="overwrite"]')
+    """🔄: 同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → 単語① → 複数★ → 排他A）を先に、
+    足りなければランダムに、合わせて32行から見本にし、答えで欄を上書きする"""
+    return row(page, name).locator('.draft-btn[data-mode="mark_overwrite"]')
 
 
 def dice(page, name):
-    """🎲: ほかの行からランダムに32行を選んで見本に"""
-    return row(page, name).locator('.draft-btn[data-mode="random"]')
+    """🎲: ほかの行からランダムに32行を選んで見本にし、答えで欄を上書きする"""
+    return row(page, name).locator('.draft-btn[data-mode="random_overwrite"]')
 
 
-MODES = ["near", "mark", "overwrite", "random"]  # 🤖・🔖・🔄・🎲
+def memo(page, name):
+    """📝: 🔄と同じく見本を選び、答えをhint_by_qwenに入れるだけ（欄は変えない）"""
+    return row(page, name).locator('.draft-btn[data-mode="mark_draft"]')
+
+
+def joker(page, name):
+    """🃏: 🎲と同じく見本を選び、答えをhint_by_qwenに入れるだけ（欄は変えない）"""
+    return row(page, name).locator('.draft-btn[data-mode="random_draft"]')
+
+
+MODES = ["mark_overwrite", "random_overwrite", "mark_draft", "random_draft"]  # 🔄・🎲・📝・🃏
+
+
+def side_view(page, view):
+    """右端の列の見出しの、出すものを切り替えるボタン（hint_by_qwen・preview・preview_lst）"""
+    return page.locator(f'#gridHead .side-view[data-view="{view}"]')
+
+
+def side_field(page, name):
+    """その行の、右端の列の欄（読むだけ）"""
+    return row(page, name).locator("td.hint textarea")
+
+
+def apply_button(page, name):
+    """その行の、右端の列の欄の1行上の←apply（hint_by_qwen・preview_lst）"""
+    return row(page, name).locator("td.hint .apply-btn")
 
 
 def head_button(page, mode):
@@ -126,24 +153,25 @@ def select(page, *names):
 
 
 def test_draft_buttons_sit_right_of_the_tokens_above_the_thumbnail(page, project, comfyui_mode):
-    # tokenと🤖の列は無く、サムネイルの欄の上の1行に「トークン数/上限 | 🤖🔖🔄🎲」（ボタンは横に並べる）。空いた幅（tokenの56pxと
-    # 🤖の28px）は、girlからelseまでの畳んでいない列に等分する（1行がサムネイルより広い分は、サムネイルの欄が使う）
+    # tokenと下書きの列は無く、サムネイルの欄の上の1行に「トークン数/上限 | 🔄🎲📝🃏」（ボタンは横に並べる）。空いた幅（tokenの56pxと
+    # 下書きの列の28px）は、girlからelseまでの畳んでいない列に等分する（1行がサムネイルより広い分は、サムネイルの欄が使う）
     open_project(page)
     open_side(page)  # 右端の列を開く（畳んでいると、残りの幅も段落の列へ配るため）
     head = page.locator("#gridHead th")
     expect(head.nth(0)).to_contain_text("サムネイル")
     expect(head.nth(1)).to_have_text("マーク")
     expect(page.locator("td.meta, td.draft, th.draft-head")).to_have_count(0)
-    expect(robot(page, ASK)).to_have_text("🤖")
-    expect(marker(page, ASK)).to_have_text("🔖")
     expect(rewriter(page, ASK)).to_have_text("🔄")
     expect(dice(page, ASK)).to_have_text("🎲")
+    expect(memo(page, ASK)).to_have_text("📝")
+    expect(joker(page, ASK)).to_have_text("🃏")
+    expect(row(page, ASK).locator(".draft-btn")).to_have_count(4)
     line = row(page, ASK).locator("td.thumb .thumb-line")
     expect(line.locator(".tokens")).to_have_text(re.compile(r"^\d+/507$"))
     expect(line.locator(".thumb-sep")).to_have_text("|")
     boxes = [line.locator(".tokens").bounding_box(), line.locator(".thumb-sep").bounding_box(),
-             *(button(page, ASK).bounding_box() for button in (robot, marker, rewriter, dice))]
-    for left, right in pairwise(boxes):  # 左からトークン数・|・🤖・🔖・🔄・🎲を1行に
+             *(button(page, ASK).bounding_box() for button in (rewriter, dice, memo, joker))]
+    for left, right in pairwise(boxes):  # 左からトークン数・|・🔄・🎲・📝・🃏を1行に
         assert right["x"] >= left["x"] + left["width"] - 0.5
         assert abs(right["y"] + right["height"] / 2 - (left["y"] + left["height"] / 2)) <= 3
     img = row(page, ASK).locator("td.thumb img").bounding_box()
@@ -157,7 +185,7 @@ def test_draft_buttons_sit_right_of_the_tokens_above_the_thumbnail(page, project
 
 
 def test_a_line_wider_than_the_thumbnail_takes_its_overflow_from_the_spare(page, project, comfyui_mode):
-    # pictureを畳んだまま開くと、サムネイルは既定の96pxで、上の1行（トークン数/上限 | 🤖🔖🔄🎲）の方が広い。サムネイルの欄は
+    # pictureを畳んだまま開くと、サムネイルは既定の96pxで、上の1行（トークン数/上限 | 🔄🎲📝🃏）の方が広い。サムネイルの欄は
     # 1行の幅に広がり、空いた幅（56 + 28px）からその分を引いた残りを、girlからelseまでの畳んでいない列に等分する（actionは、
     # pictureが測れていないので220px）
     open_project(page)
@@ -177,90 +205,232 @@ def test_a_line_wider_than_the_thumbnail_takes_its_overflow_from_the_spare(page,
 
 def test_buttons_fill_up_with_public_samples_when_short(page, project, comfyui_mode):
     # 選んだ32行のうち8行を見本に、残りの行からよく使う語句を渡す。見本（8行）が足りなくても押せる。
-    # 足りない分は公開の例（映画の場面）で補う（title と、押したあとの知らせに出す）
+    # 足りない分は公開の例（映画の場面）で補う（titleと、押したあとの知らせに出す）
     open_project(page)
-    expect(robot(page, ASK)).to_have_attribute(
-        "title", re.compile("上の 32 行を選び、8 行を見本に、残りの行からよく使う語句を渡す"))
-    expect(robot(page, ASK)).not_to_have_attribute("title", re.compile("公開の例"))  # 上に32行
-    expect(robot(page, "r10.png")).not_to_have_attribute("title", re.compile("公開の例"))  # 上に10行あれば足りる
-    expect(robot(page, "r01.png")).to_be_enabled()  # 上は1行
-    expect(robot(page, "r01.png")).to_have_attribute("title", re.compile("公開の例（映画の場面）を 7 行足す"))
-    expect(marker(page, "r01.png")).to_have_attribute("title", re.compile("単語①と複数★の両方"))
-    robot(page, "r01.png").click()
-    expect(page.locator("#status")).to_contain_text("見本のうち 7 行は公開の例")
+    expect(rewriter(page, ASK)).to_have_attribute("title", re.compile("32行を選び、8行を見本に、残りの行からよく使う語句を渡す"))
+    expect(rewriter(page, ASK)).to_have_attribute("title", re.compile("単語①と複数★の両方"))
+    expect(dice(page, ASK)).to_have_attribute("title", re.compile("ほかの行からランダムに32行を選び"))
+    expect(rewriter(page, ASK)).not_to_have_attribute("title", re.compile("公開の例"))  # 見本にできるほかの行が32行
+    keep_samples(project, 1)  # 見本にできる行をr00だけにする
+    open_project(page)
+    expect(rewriter(page, ASK)).to_be_enabled()
+    expect(rewriter(page, ASK)).to_have_attribute("title", re.compile("が1行なので、公開の例（映画の場面）を7行足す"))
+    expect(joker(page, "r00.png")).to_have_attribute("title", re.compile("が0行なので、公開の例（映画の場面）を8行足す"))  # 自分の行は見本にしない
+    rewriter(page, ASK).click()
+    expect(page.locator("#status")).to_contain_text("見本のうち7行は公開の例")
 
 
-def test_draft_buttons_are_redrawn_when_a_caption_above_changes(page, project, comfyui_mode):
-    # 上の行のキャプションが変わると、下の行の見本の数も変わるので、上の1行の🤖🔖🔄🎲を描き直す（titleの、公開の例で補う行の数）
+def test_draft_buttons_are_redrawn_when_a_caption_changes(page, project, comfyui_mode):
+    # ほかの行のキャプションが変わると、見本にできる行の数も変わるので、上の1行の🔄🎲📝🃏を描き直す（titleの、公開の例で補う行の数）
+    keep_samples(project, 1)
     open_project(page)
-    expect(robot(page, "r01.png")).to_have_attribute("title", re.compile("公開の例（映画の場面）を 7 行足す"))  # 上はr00の1行
+    expect(rewriter(page, ASK)).to_have_attribute("title", re.compile("公開の例（映画の場面）を7行足す"))  # 見本にできるのはr00の1行
     action = row(page, "r00.png").locator('td.cell[data-section="action"]')
     action.click()
     action.locator('textarea[data-key=""]').fill("girl waves.")  # actionが2行以下の行は見本にしない
     page.evaluate("document.activeElement.blur()")
-    expect(robot(page, "r01.png")).to_have_attribute("title", re.compile("公開の例（映画の場面）を 8 行足す"))
+    for button in (rewriter, dice, memo, joker):
+        expect(button(page, ASK)).to_have_attribute("title", re.compile("公開の例（映画の場面）を8行足す"))
 
 
 def test_buttons_count_only_rows_with_enough_action(page, project, comfyui_mode):
-    # actionの行（空行を除く）が2行以下の行は見本にしないので、titleの数にも入れない（上の3行のうち1行が2行だけ）
+    # actionの行（空行を除く）が2行以下の行は見本にしないので、titleの数にも入れない（見本の行9行のうち、r01が2行だけ）
+    keep_samples(project, 9)
     project.write(project.row_index("r01.png"), "arms up.\nhead tilted.", section="action")
     project.save()
     open_project(page)
-    expect(robot(page, "r03.png")).to_have_attribute(
-        "title", re.compile(r"見本にできる行（actionが3行以上）が 2 行なので、公開の例（映画の場面）を 6 行足す"))
-    expect(robot(page, "r09.png")).not_to_have_attribute("title", re.compile("公開の例"))  # 上に見本にできる行が8行
+    expect(rewriter(page, ASK)).not_to_have_attribute("title", re.compile("公開の例"))  # 見本にできる行が8行
+    project.write(project.row_index("r02.png"), "", section="action")
+    project.save()
+    open_project(page)
+    expect(rewriter(page, ASK)).to_have_attribute(
+        "title", re.compile(r"見本にできる行（actionが3行以上）が7行なので、公開の例（映画の場面）を1行足す"))
 
 
-def test_dice_fills_with_samples_from_the_whole_project(page, project, comfyui_mode, comfy, monkeypatch):
+def test_dice_overwrites_with_samples_from_the_whole_project(page, project, comfyui_mode, comfy, monkeypatch):
     write_sample(project, SPARE, f"pose{SAMPLE_COUNT + 1}")
     project.save()
     monkeypatch.setattr(random, "sample", lambda population, k: list(population)[:k])  # 選ぶ順を表の並びにする
     open_project(page)
     dice(page, "r05.png").click()
-    # r05のactionは書いてあるので、答えは空の欄（girlのclothes）に入る
-    expect(row(page, "r05.png").locator('td.cell[data-section="girl"] .ln:not(.empty)')).to_have_text(
-        ["looks: pose5", "clothes: red dress"])
+    # 🎲も答えで欄を上書きする（書いてあったlooksとactionも、答えで置き換わる）
+    expect(girl_lines(page, "r05.png")).to_have_text(["looks: standing", "clothes: red dress"])
+    expect(row(page, "r05.png").locator('td.cell[data-section="action"] .ln')).to_have_text(["girl waves."])
     assert f"looks: pose{SAMPLE_COUNT + 1}" in comfy.prompts[0]["prompt"]["tg"]["inputs"]["prompt"]  # 下の行も選び、見本に入る
 
 
-def test_robot_fills_empty_keys_and_hint_by_qwen_shows_the_answer(page, project, comfyui_mode):
+@pytest.mark.parametrize("button", [memo, joker])
+def test_draft_only_buttons_keep_the_fields_and_apply_puts_the_answer_in(page, project, comfyui_mode, button):
+    # 📝・🃏: 答えを右端の列のhint_by_qwenに入れるだけで、欄は変えない。hint_by_qwenの欄の1行上の←applyを1秒長押しすると、
+    # 🔄と同じく答えで欄を上書きする（短く押すと説明だけ）。答えの無い行には出さない
+    project.write(project.row_index(ASK), "looks: sitting")
+    project.save()
     open_project(page)
-    robot(page, ASK).click()
-    girl = row(page, ASK).locator('td.cell[data-section="girl"] .ln:not(.empty)')
-    expect(girl).to_have_text(["looks: standing", "clothes: red dress"])
-    expect(row(page, ASK).locator('td.cell[data-section="action"] .ln')).to_have_text(["girl waves."])
+    button(page, ASK).click()
+    expect(page.locator("#status")).to_have_text(
+        f"{ASK}の答えをhint_by_qwenに入れました（欄は変えていません。hint_by_qwenの←applyで欄に入れます）")
     expect(page.locator("#status")).to_have_class("ok")
-    expect(page.locator("#status")).to_contain_text("Qwenの答えはhint_by_qwenで見られます")
+    expect(girl_lines(page, ASK)).to_have_text(["looks: sitting"])
+    expect(row(page, ASK).locator('td.cell[data-section="action"] .ln:not(.empty)')).to_have_count(0)
 
     open_side(page)
-    side = page.locator('#gridHead .side-view[data-view="hint_by_qwen"]')
-    expect(side).to_have_text("hint_by_qwen")
-    expect(side).to_have_attribute("title", re.compile("^Qwenが返した文面"))
-    side.click()  # hint が無いので preview / hint_by_qwen
-    expect(row(page, ASK).locator("td.hint textarea")).to_have_value(ANSWER)
-    expect(row(page, LAST).locator("td.hint textarea")).to_have_count(0)  # 答えの無い行は空
+    expect(side_view(page, "hint_by_qwen")).to_have_class(re.compile(r"\bon\b"))  # 右端の列は、最初はhint_by_qwen
+    expect(side_field(page, ASK)).to_have_value(ANSWER)
+    expect(row(page, LAST).locator("td.hint *")).to_have_count(0)  # 答えの無い行は空（←applyも出さない）
+    apply = apply_button(page, ASK)
+    expect(apply).to_have_text("←apply")
+    expect(apply).to_have_attribute("title", re.compile("^1秒長押しで、hint_by_qwenの答えで、この行の欄を上書きする"))
+    top, field = apply.bounding_box(), side_field(page, ASK).bounding_box()
+    assert top["y"] + top["height"] <= field["y"] + 0.5 and abs(top["x"] - field["x"]) <= 2  # 欄の1行上の左
+    apply.click()
+    expect(page.locator("#status")).to_have_text("1秒長押しすると、hint_by_qwenの答えで、この行の欄を上書きします")
+    expect(girl_lines(page, ASK)).to_have_text(["looks: sitting"])
+    hold(page, apply_button(page, ASK))
+    expect(girl_lines(page, ASK)).to_have_text(["looks: standing", "clothes: red dress"])
+    expect(row(page, ASK).locator('td.cell[data-section="action"] .ln')).to_have_text(["girl waves."])
+    expect(page.locator("#status")).to_have_text(
+        f"{ASK}のpicture・action・girlを、hint_by_qwenの答えで上書きしました（変わる前の入力はpreview_lstにあります）")
+    expect(page.locator("#saveButton")).to_have_text("保存 *")
+
+
+def test_preview_lst_keeps_the_fields_before_an_overwrite_and_apply_swaps_them(page, project, comfyui_mode):
+    # 🔄で欄が変わると、変わる前の入力をpreview_lstに残す（キャプションの形。1つだけ）。preview_lstの←applyを1秒長押しすると、
+    # その入力に戻し、戻す前の入力がpreview_lstに入る（押すたびに入れ替わる）
+    project.write(project.row_index(ASK), "looks: sitting")
+    project.save()
+    before = row_of(project, ASK)["caption"]
+    open_project(page)
+    open_side(page)
+    side_view(page, "preview_lst").click()
+    expect(side_view(page, "preview_lst")).to_have_attribute("title", re.compile("^🔄🎲か←applyで欄が変わる前の入力"))
+    expect(row(page, ASK).locator("td.hint *")).to_have_count(0)  # まだ上書きしていない
+    rewriter(page, ASK).click()
+    expect(girl_lines(page, ASK)).to_have_text(["looks: standing", "clothes: red dress"])
+    expect(side_field(page, ASK)).to_have_value(before)
+    after = row_of(project, ASK)["caption"]
+    expect(apply_button(page, ASK)).to_have_attribute("title", re.compile("^1秒長押しで、この行の欄をpreview_lstの入力に戻す"))
+    hold(page, apply_button(page, ASK))
+    expect(girl_lines(page, ASK)).to_have_text(["looks: sitting"])
+    expect(side_field(page, ASK)).to_have_value(after)
+    expect(page.locator("#status")).to_have_text(
+        f"{ASK}のpicture・action・girlを、preview_lstの入力に戻しました（変わる前の入力はpreview_lstにあります）")
+    hold(page, apply_button(page, ASK))
+    expect(girl_lines(page, ASK)).to_have_text(["looks: standing", "clothes: red dress"])
+    expect(side_field(page, ASK)).to_have_value(before)
+
+
+def test_preview_lst_of_an_empty_row_has_apply_to_bring_it_back(page, project, comfyui_mode):
+    # 空の行を🔄で上書きすると、preview_lstは空の欄と←apply（1秒長押しで空に戻す）
+    open_project(page)
+    open_side(page)
+    side_view(page, "preview_lst").click()
+    rewriter(page, SPARE).click()
+    expect(girl_lines(page, SPARE)).to_have_text(["looks: standing", "clothes: red dress"])
+    expect(side_field(page, SPARE)).to_have_value("")
+    hold(page, apply_button(page, SPARE))
+    expect(filled_lines(page, SPARE)).to_have_count(0)
+    expect(side_field(page, SPARE)).not_to_have_value("")  # 戻す前の入力がpreview_lstに入る
+
+
+def test_side_view_buttons_are_hint_by_qwen_preview_and_preview_lst(page, project, comfyui_mode):
+    # qwen版・muse版の右端の列: 見出しのhint_by_qwen・preview・preview_lstで中身を切り替える（hintは無い。どれを出すかは
+    # プロジェクトごとに覚える）。previewは書き出すキャプションで、←applyは無い
+    open_project(page)
+    open_side(page)
+    buttons = page.locator("#gridHead .side-view")
+    expect(buttons).to_have_text(["hint_by_qwen", "preview", "preview_lst"])
+    side_view(page, "preview").click()
+    expect(side_view(page, "preview")).to_have_class(re.compile(r"\bon\b"))
+    expect(side_field(page, "r00.png")).to_have_value(row_of(project, "r00.png")["caption"])
+    expect(row(page, "r00.png").locator("td.hint .apply-btn")).to_have_count(0)
+    open_project(page)  # 開き直してもpreviewのまま
+    expect(side_view(page, "preview")).to_have_class(re.compile(r"\bon\b"))
+
+
+def below_head(page, name):
+    """行の上端の、列の見出しの下端からの距離"""
+    head = page.evaluate("() => $('gridHead').querySelector('th').getBoundingClientRect().bottom")
+    return row(page, name).evaluate("tr => tr.getBoundingClientRect().top") - head
+
+
+def test_switching_side_views_keeps_the_first_whole_row_where_it_was(page, project, comfyui_mode, tool):
+    # hint_by_qwen・preview・preview_lstは行ごとに高さが違う。切り替えても、見えていた最初の行（上が切れていない行）を押す前と
+    # 同じ位置に見せる
+    answers = tool.data_work_target / "qwen"
+    answers.mkdir(exist_ok=True)
+    for i in range(8):  # 答えは長く（行が高い）、previewは短く、preview_lstはまだ無いので空（行が低い）
+        (answers / f"r{i:02}.txt").write_text("\n".join(f"line {j}" for j in range(60)), encoding="utf-8")
+    open_project(page)
+    open_side(page)
+    page.evaluate("y => { $('imagesView').scrollTop += y; }", below_head(page, "r03.png") - 30)  # r03を見出しの30px下に
+    assert abs(below_head(page, "r03.png") - 30) <= 1
+    for view in ["preview", "preview_lst", "hint_by_qwen"]:  # 行き来しても同じ
+        side_view(page, view).click()
+        expect(side_view(page, view)).to_have_class(re.compile(r"\bon\b"))
+        assert abs(below_head(page, "r03.png") - 30) <= 2, view  # 押す前と同じ、見出しの30px下
+
+
+LONG_LINE = "looks: " + ", ".join(f"long phrase number {i}" for i in range(40))
+
+
+def test_side_fields_do_not_wrap_and_scroll_sideways(page, project, comfyui_mode, comfy):
+    # 右端の列（hint_by_qwen・preview・preview_lst）の欄は折り返さない。長い行は横にスクロールして見る（列は広げない。縦は
+    # 全部の行が見える）
+    project.write(project.row_index(ASK), LONG_LINE)
+    project.save()
+    comfy.answer = f"girl:\n  - {LONG_LINE}\n  - clothes: red dress"
+    open_project(page)
+    open_side(page)
+    width = row(page, ASK).locator("td.hint").evaluate("el => el.getBoundingClientRect().width")
+    rewriter(page, ASK).click()  # 答え（hint_by_qwen）と、変わる前の入力（preview_lst）にも長い行
+    expect(girl_lines(page, ASK)).to_have_text([LONG_LINE, "clothes: red dress"])
+    for view in ["hint_by_qwen", "preview", "preview_lst"]:
+        side_view(page, view).click()
+        field = side_field(page, ASK)
+        expect(field).to_have_attribute("wrap", "off")
+        assert field.evaluate("el => el.scrollWidth > el.clientWidth + 100"), view  # 折り返さず、横にはみ出す
+        assert field.evaluate("el => el.scrollHeight <= el.clientHeight + 1"), view  # 縦は全部の行が見える
+        assert abs(row(page, ASK).locator("td.hint").evaluate("el => el.getBoundingClientRect().width") - width) <= 1, view
+
+
+def test_apply_waits_while_the_row_is_written(page, project, comfyui_mode):
+    # その行をQwen・museが書いている間は、←applyを押せない（答えが来たときに、入れたものを上書きしてしまうので）
+    held = []
+    open_project(page)
+    memo(page, ASK).click()
+    expect(page.locator("#status")).to_contain_text("hint_by_qwenに入れました")
+    open_side(page)
+    expect(apply_button(page, ASK)).to_be_enabled()
+    page.route("**/draft_fill", lambda route: held.append(route))  # 答えが返るまでを止めておく
+    rewriter(page, ASK).click()
+    expect(apply_button(page, ASK)).to_be_disabled()
+    held[0].continue_()
+    expect(girl_lines(page, ASK)).to_have_text(["looks: standing", "clothes: red dress"])
+    expect(apply_button(page, ASK)).to_be_enabled()
 
 
 def test_muse_uses_the_same_buttons_and_names_the_answer_hint_by_muse(page, project, muse_mode, muse):
-    # --museでは、同じ🤖🔖🔄🎲がmuseに頼む。見出し・ボタン・知らせはmuseと書き、答えの列の名前はhint_by_muse
+    # --museでは、同じ🔄🎲📝🃏がmuseに頼む。見出し・ボタン・知らせはmuseと書き、答えの列の名前はhint_by_muse
     open_project(page)
-    expect(page.locator("#gridHead th.thumb-head")).to_have_attribute("title", re.compile("🤖🔖🔄🎲: museで、その行の空の欄を下書きする"))
-    expect(robot(page, ASK)).to_have_attribute("title", re.compile("^museで、この行の"))
-    robot(page, ASK).click()
-    girl = row(page, ASK).locator('td.cell[data-section="girl"] .ln:not(.empty)')
-    expect(girl).to_have_text(["looks: standing", "clothes: red dress"])
+    expect(page.locator("#gridHead th.thumb-head")).to_have_attribute("title", re.compile("🔄🎲📝🃏: museに下書きを頼む"))
+    expect(rewriter(page, ASK)).to_have_attribute("title", re.compile("^museで、この行の"))
+    rewriter(page, ASK).click()
+    expect(girl_lines(page, ASK)).to_have_text(["looks: standing", "clothes: red dress"])
     expect(page.locator("#status")).to_contain_text("museの答えはhint_by_museで見られます")
     open_side(page)
-    side = page.locator('#gridHead .side-view[data-view="hint_by_qwen"]')
+    side = side_view(page, "hint_by_qwen")
     expect(side).to_have_text("hint_by_muse")
     expect(side).to_have_attribute("title", re.compile("^museが返した文面"))
-    side.click()
-    expect(row(page, ASK).locator("td.hint textarea")).to_have_value(ANSWER)
-    assert len(muse.requests) == 1
+    expect(side_field(page, ASK)).to_have_value(ANSWER)
+    expect(apply_button(page, ASK)).to_have_attribute("title", re.compile("^1秒長押しで、hint_by_museの答えで"))
+    memo(page, SPARE).click()
+    expect(page.locator("#status")).to_have_text(
+        f"{SPARE}の答えをhint_by_museに入れました（欄は変えていません。hint_by_museの←applyで欄に入れます）")
+    assert len(muse.requests) == 2
 
 
 def test_rewriter_overwrites_fields_that_have_input(page, project, comfyui_mode):
-    # 🔄 は入力のある欄も Qwen の答えで置き換える（🤖・🔖・🎲 は空の欄だけ）
+    # 🔄は入力のある欄もQwenの答えで置き換える
     project.write(project.row_index(ASK), "looks: sitting")
     project.write(project.row_index(ASK), "girl sits.", section="action")
     project.save()
@@ -274,9 +444,8 @@ def test_rewriter_overwrites_fields_that_have_input(page, project, comfyui_mode)
     expect(page.locator("#status")).to_contain_text("上書き")
 
 
-def test_without_the_qwen_option_there_is_no_robot(page, project):
+def test_without_the_qwen_option_there_are_no_draft_buttons(page, project):
     open_project(page)
-    expect(page.locator("#gridHead th", has_text="🤖")).to_have_count(0)
     expect(page.locator("#gridBody .draft-btn, #gridBody .thumb-sep")).to_have_count(0)  # 上の1行はトークン数だけ
     open_side(page)
     expect(page.locator("#gridHead .side-view")).to_have_count(0)  # 右端の列は preview の文字だけ（今と同じ）
@@ -289,7 +458,7 @@ def test_rename_waits_until_the_draft_is_written(page, project, comfyui_mode):
     held = []
     page.route("**/draft_fill", lambda route: held.append(route))  # 答えが返るまでを止めておく
     open_project(page)
-    robot(page, ASK).click()
+    rewriter(page, ASK).click()
     expect(page.locator("#status")).to_have_text(f"{ASK}をQwenが書いています…")
     page.click("#renameProjectButton")
     expect(page.locator("#status")).to_have_text("Qwenが書き終わってから改名してください")
@@ -304,10 +473,10 @@ ANSWER3 = ("picture:\n  - place: hilltop\n\naction:\n  - girl waves.\n  - girl s
 
 
 def test_head_buttons_sit_right_of_the_pin_with_stop_and_clear_at_the_right_end(page, project, comfyui_mode):
-    # 📍・💯の右に🤖・🔖・🔄・🎲を横に並べ、その右に⏹、右端に🧹。行を選んでいないときは押せない（⏹は頼んでいる間だけ押せる）
+    # 📍・💯の右に🔄・🎲・📝・🃏を横に並べ、その右に⏹、右端に🧹。行を選んでいないときは押せない（⏹は頼んでいる間だけ押せる）
     open_project(page)
     buttons = page.locator("#draftBatch button")
-    expect(buttons).to_have_text(["🤖", "🔖", "🔄", "🎲", "⏹", "🧹"])
+    expect(buttons).to_have_text(["🔄", "🎲", "📝", "🃏", "⏹", "🧹"])
     jump = page.locator("#tokenJumpButton").bounding_box()
     boxes = [buttons.nth(i).bounding_box() for i in range(6)]
     assert boxes[0]["x"] >= jump["x"] + jump["width"]
@@ -323,11 +492,14 @@ def test_head_buttons_sit_right_of_the_pin_with_stop_and_clear_at_the_right_end(
 
 def test_head_buttons_fill_the_selected_rows_one_by_one_from_the_top(page, project, comfyui_mode, comfy):
     # 選んだ行に上から1行ずつ、行のボタンと同じ処理で頼む。1行ごとに見本を選び直すので、2行目の見本には、
-    # 1行目に入れた行（actionが3行になった）も入る。ボタンの下に進み（終わると(終了：今/全部)）と、今選んでいる行（頼む行/選んだ行）
+    # 1行目に入れた行（actionが3行になった）も入る（同じ★の行なので、見本に先に選ぶ）。ボタンの下に進み（終わると
+    # (終了：今/全部)）と、今選んでいる行（頼む行/選んだ行）
     comfy.answer = ANSWER3
+    project.post("/set_marks", {"rows": [project.row_index(ASK), project.row_index(SPARE)], "mark": 0, "on": True})
+    project.save()
     open_project(page)
     select(page, SPARE, ASK)  # 選んだ順ではなく、表の上から
-    head_button(page, "near").click()
+    head_button(page, "mark_overwrite").click()
     expect(page.locator("#status")).to_have_text("Qwen: 選んだ2行を書き終えました")
     expect(page.locator("#draftProgress")).to_have_text("(終了：2/2) 2/2")
     expect(row(page, SPARE).locator('td.cell[data-section="action"] .ln')).to_have_text(
@@ -344,7 +516,7 @@ def test_stop_ends_after_the_current_row_and_an_error_stops_too(page, project, c
     page.route("**/draft_fill", lambda route: held.append(route))  # 答えが返るまでを止めておく
     open_project(page)
     select(page, "r03.png", "r05.png", ASK)
-    head_button(page, "random").click()
+    head_button(page, "random_overwrite").click()
     expect(page.locator("#draftProgress")).to_have_text("(実行中：1/3) 3/3")
     for mode in MODES:
         expect(head_button(page, mode)).to_be_disabled()  # 頼んでいる間は⏹だけ押せる
@@ -358,10 +530,10 @@ def test_stop_ends_after_the_current_row_and_an_error_stops_too(page, project, c
 
     # エラーが出たら、そこで止める（帯にエラー。進みはその行のまま）
     comfy.status = "error"
-    head_button(page, "mark").click()
+    head_button(page, "mark_draft").click()
     expect(page.locator("#status")).to_contain_text("out of memory")
     expect(page.locator("#draftProgress")).to_have_text("(終了：1/3) 3/3")
-    expect(head_button(page, "mark")).to_be_enabled()  # 終わった
+    expect(head_button(page, "mark_draft")).to_be_enabled()  # 終わった
     assert len(comfy.uploads) == 2  # 止めた1行と、エラーの1行
 
 
@@ -379,7 +551,7 @@ def test_progress_stays_beside_the_rows_selected_while_running(page, project, co
     expect(progress).to_have_text("")
     select(page, "r03.png", "r05.png")
     expect(progress).to_have_text("2/2")
-    head_button(page, "overwrite").click()
+    head_button(page, "mark_overwrite").click()
     expect(progress).to_have_text("(実行中：1/2) 2/2")
     select(page, "r06.png", "r07.png", "r08.png")
     expect(progress).to_have_text("(実行中：1/2) 2/3")  # 削除済みの r07 は頼まない
@@ -441,7 +613,7 @@ def test_clear_button_waits_until_the_draft_is_written(page, project, comfyui_mo
     held = []
     page.route("**/draft_fill", lambda route: held.append(route))  # 答えが返るまでを止めておく
     open_project(page)
-    robot(page, ASK).click()
+    rewriter(page, ASK).click()
     expect(page.locator("#status")).to_have_text(f"{ASK}をQwenが書いています…")
     select(page, "r03.png")
     hold(page, page.locator("#clearRowsButton"))

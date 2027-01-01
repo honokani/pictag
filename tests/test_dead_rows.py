@@ -80,8 +80,8 @@ def dead(tool):
     return tool.df.set_index("サムネイル")["is_dead"].map(bool).to_dict()
 
 
-def test_delete_images_sends_them_and_their_hints_to_the_trash_and_makes_the_rows_dead(api, tool, imgs, trash):
-    # 画像削除: 選んだ行の画像（と同じ名前の hint の txt）をごみ箱へ移し、その行を削除済みにする（入力は残し、キャプションは
+def test_delete_images_sends_them_and_their_txt_to_the_trash_and_makes_the_rows_dead(api, tool, imgs, trash):
+    # 画像削除: 選んだ行の画像（と同じ名前の .txt）をごみ箱へ移し、その行を削除済みにする（入力は残し、キャプションは
     # captions_dead へ）。サムネイルは data_work に残す（長辺 600px 以下の画像は元画像の写し）ので、削除済みの行にも画像が出て、
     # 読み込み直しても削除済みの行のまま
     (imgs / "a.txt").write_text("hint", encoding="utf-8")

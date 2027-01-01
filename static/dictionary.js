@@ -258,7 +258,7 @@ const shownRow = () => (dict.preview && dict.preview.project === state.projectNa
     ? state.rows.find(r => r['サムネイル'] === dict.preview.name) : null);
 
 // 右の真ん中（簡易表示）: 右上でクリックした画像の、画像の画面の行のサムネイルと段落の欄をそのまま（サムネイルの上の1行（トークン数と
-// 🤖🔖🔄🎲）と、マーク・hintの列は出さない。列の幅も画像の画面と同じ）。見るだけで、押せるのはサムネイル（左の表の場所に
+// 🔄🎲📝🃏）と、マーク・右端の列は出さない。列の幅も画像の画面と同じ）。見るだけで、押せるのはサムネイル（左の表の場所に
 // 大きい画像）と、その下のjump（画像の画面のその行へ）・閉じる。別の語句を選んでも残し、ほかのプロジェクトを開いたら出さない。
 // 出している間は説明を出さない
 function renderRowView() {
@@ -274,7 +274,7 @@ function renderRowView() {
     table.tBodies[0].innerHTML = rowHtml(shown);
     table.tHead.rows[0].innerHTML = headHtml();
     const tr = table.tBodies[0].rows[0];
-    // 見出しと行は同じ並び（サムネイル・マーク・段落…・hint）なので、行で残す列を決めて、見出しも同じ位置を残す
+    // 見出しと行は同じ並び（サムネイル・マーク・段落…・右端の列）なので、行で残す列を決めて、見出しも同じ位置を残す
     const keep = [...tr.cells].map(td => td.classList.contains('thumb') || td.classList.contains('cell'));
     [...table.tHead.rows[0].cells].forEach((th, i) => keep[i] || th.remove());
     [...tr.cells].forEach((td, i) => keep[i] || td.remove());
