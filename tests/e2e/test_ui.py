@@ -883,7 +883,59 @@ def test_phrase_op_suggests_action_sentences_without_the_period_and_adds_it_when
     page.select_option("#moveMode", "replace")
     page.select_option("#moveSection", "action")
     bulk.press_sequentially("gu")
-    expect_labels(page, ["guy is standing", "guy is looking at girl"])  # 置換の候補も「.」無し（サーバーが「.」を外して比べる）
+    expect_labels(page, ["guy is standing", "guy is looking at girl", "guy is standing, with bicycle"])  # 置換も「.」無し。文だけ
+
+
+def test_phrase_op_replace_on_action_suggests_whole_sentences_and_replaces_one(page, imgs):
+    # 帯の置換でactionを選んだときの候補は、文の全体とカンマの前まで（カンマの後ろだけの語句と単語は出さない）。選んだ文（カンマ入り）
+    # の全体を置き換える
+    load_dir(page, imgs)
+    write(page, "a.png", "guy is standing.", section="action")
+    write(page, "c.png", "guy is looking at girl.\nguy is standing, with bicycle.", section="action")
+    wait_for_word(page, "bicycle")
+    page.click("#selectAllButton")
+    page.select_option("#moveMode", "replace")
+    page.select_option("#moveSection", "action")
+    phrase = page.locator("#movePhrase")
+    phrase.press_sequentially("with")
+    expect_labels(page, ["guy is standing, with bicycle"])
+    phrase.fill("")
+    phrase.press_sequentially("guy is stan")
+    expect_labels(page, ["guy is standing", "guy is standing, with bicycle"])
+    phrase.press("ArrowDown")
+    phrase.press("Enter")
+    assert phrase.input_value() == "guy is standing, with bicycle"
+    to_phrase = page.locator("#moveNew")
+    to_phrase.fill("guy rides bicycle")
+    to_phrase.press("Enter")  # 置換
+    expect(page.locator("#status")).to_have_text(
+        "actionのguy is standing, with bicycleをguy rides bicycleに置き換えました（開いているプロジェクトの1行。保存はまだです）")
+    expect(filled(page, "c.png", "action")).to_have_text(["guy is looking at girl.", "guy rides bicycle."])
+    expect(filled(page, "a.png", "action")).to_have_text(["guy is standing."])
+
+
+def test_phrase_op_add_and_remove_on_action_keep_a_sentence_with_commas_whole(page, imgs):
+    # 帯の追加は、カンマのある文を1行のまま足す。削除は同じ文の行だけ消す（その文にカンマで続く文の行は残す）
+    load_dir(page, imgs)
+    write(page, "a.png", "guy is standing.", section="action")
+    expect(page.locator("#moveButton")).to_have_text("実行1行")  # 入力欄を開いた行は選択中
+    page.select_option("#moveMode", "add")
+    page.select_option("#moveSection", "action")
+    phrase = page.locator("#movePhrase")
+    for sentence in ["guy is standing, with dog", "guy is standing, with bicycle"]:
+        phrase.fill(sentence)
+        page.click("#moveButton")
+        expect(phrase).to_have_value("")
+    expect(page.locator("#status")).to_have_text("1行に追加しました")
+    expect(filled(page, "a.png", "action")).to_have_text(
+        ["guy is standing.", "guy is standing, with dog.", "guy is standing, with bicycle."])
+    page.select_option("#moveMode", "remove")
+    phrase.fill("guy is standing, with bicycle")
+    page.click("#moveButton")
+    expect(filled(page, "a.png", "action")).to_have_text(["guy is standing.", "guy is standing, with dog."])
+    phrase.fill("guy is standing")
+    page.click("#moveButton")
+    expect(filled(page, "a.png", "action")).to_have_text(["guy is standing, with dog."])
 
 
 def test_enter_after_a_period_breaks_the_line(page, imgs):
