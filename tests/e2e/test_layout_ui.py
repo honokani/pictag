@@ -46,7 +46,7 @@ def overflow(page):
 
 
 def open_side(page):
-    """右端の列（hint・preview）を開く（最初は「hint ▶」の幅に畳んである）"""
+    """右端の列（preview）を開く（最初は「hint ▶」の幅に畳んである）"""
     page.locator("#gridHead th.side-folded .fold-side").click()
     expect(page.locator("#gridHead th.side-folded")).to_have_count(0)
 
@@ -96,8 +96,7 @@ def test_picture_column_is_66_percent_of_one_camera_line_and_keeps_its_width_whi
     assert abs(width(cell) - picture) < 0.5
 
 
-def test_hint_takes_the_rest_of_the_width(page, imgs):
-    (imgs / "a.txt").write_text("1girl, solo, smile", encoding="utf-8")
+def test_side_column_takes_the_rest_of_the_width(page, imgs):
     load_dir(page, imgs)
     open_side(page)
     assert overflow(page) == 0
@@ -109,7 +108,7 @@ def test_hint_takes_the_rest_of_the_width(page, imgs):
     for section in ["girl", "guy"]:  # ほかの段落は、tokenの欄（56px）をサムネイルの欄にまとめて空いた幅を等分して受け取る
         assert abs(width(td(page, f'td.cell[data-section="{section}"]')) - (220 + 56 / 2)) <= 1.5, section
     assert abs(width(td(page, "td.thumb")) - (width(td(page, "td.thumb img")) + 13)) <= 0.5  # 上の1行はサムネイルの幅に収まる
-    assert width(td(page, "td.hint")) > 400  # 残りは hint（最小は 220）
+    assert width(td(page, "td.hint")) > 400  # 残りは右端の列（preview。最小は220）
 
 
 def test_tokens_sit_in_one_line_above_the_thumbnail(page, imgs):
@@ -164,29 +163,14 @@ def test_thumbnail_keeps_its_size_when_picture_values_are_written(page, imgs):
     assert abs(td(page, "td.thumb img").bounding_box()["height"] - size) < 0.5
 
 
-def test_without_hint_the_preview_takes_the_rest_of_the_width(page, imgs):
-    load_dir(page, imgs)  # hint が無くても、同じ列に preview を出す
-    open_side(page)
-    assert overflow(page) == 0
-    picture, line = picture_widths(page)
-    natural = 220 + line - picture
-    action = width(td(page, 'td.cell[data-section="action"]'))
-    assert abs(action - natural) <= 1.5  # hintがあるときと同じ
-    for section in ["girl", "guy"]:
-        assert abs(width(td(page, f'td.cell[data-section="{section}"]')) - (220 + 56 / 2)) <= 1.5, section
-    assert width(td(page, "td.hint")) > 400  # 残りは preview
-    assert abs(picture - line * 0.66) <= 1.5  # picture は広げない
-
-
 # 表が画面の幅いっぱいで（右に地の色を出さない）、はみ出していない
 FILLED = ("() => Math.abs($('grid').getBoundingClientRect().right - $('imagesView').clientWidth) <= 1 && "
           "$('imagesView').scrollWidth <= $('imagesView').clientWidth")
 
 
 def test_side_column_starts_folded_as_narrow_as_hint_and_gives_the_rest_to_columns_but_action(page, imgs):
-    # 右端の列（hint・preview）は最初は「hint ▶」の幅に畳む。表は画面の幅いっぱいのままで、空いた幅は picture から else までの
-    # 畳んでいない列（action を除く）に等分して渡す（端数は右端の列へ）。長い語句を書いても、段落の列は広げない
-    (imgs / "a.txt").write_text("1girl, solo, smile", encoding="utf-8")
+    # 右端の列（preview）は最初は「hint ▶」の幅に畳む。表は画面の幅いっぱいのままで、空いた幅はpictureからelseまでの
+    # 畳んでいない列（actionを除く）に等分して渡す（端数は右端の列へ）。長い語句を書いても、段落の列は広げない
     load_dir(page, imgs)
     head = page.locator("#gridHead th.hint-head")
     expect(head).to_have_text("hint ▶")

@@ -431,7 +431,7 @@ def test_dictionary_table_takes_the_left_40_percent_and_the_right_shows_images_a
 
 def test_choosing_a_phrase_shows_its_images_and_a_click_shows_the_row_of_the_image(page, movies):
     # 語句の行を選ぶと、開いているプロジェクトでその語句を使っている画像を右上に出す（最後に選んだ行の画像）。
-    # 画像をクリックすると、右上と右下の間に、画像の画面のその行のサムネイルと段落の欄をそのまま出す（token・🤖・マーク・hint の列は
+    # 画像をクリックすると、右上と右下の間に、画像の画面のその行のサムネイルと段落の欄をそのまま出す（トークン数・🔄🎲📝🃏・マーク・右端の列は
     # 出さない。別の語句を選んでも残す）。
     # 画像のダブルクリックか、出した行のサムネイルの下の jump で、画像の画面のその行へ
     open_movies(page)
@@ -456,7 +456,7 @@ def test_choosing_a_phrase_shows_its_images_and_a_click_shows_the_row_of_the_ima
     expect(view.locator("thead th")).to_have_count(5)  # サムネイルと、段落4つ
     expect(view.locator("thead th")).to_contain_text(["サムネイル", "picture", "action", "girl", "guy"])
     expect(shown.locator("td")).to_have_count(5)
-    expect(view.locator("td.marks, td.hint, th.hint-head, .thumb-line")).to_have_count(0)  # 上の1行（トークン数と🤖🔖🔄🎲）・マーク・hintは出さない
+    expect(view.locator("td.marks, td.hint, th.hint-head, .thumb-line")).to_have_count(0)  # 上の1行（トークン数と🔄🎲📝🃏）・マーク・右端の列は出さない
 
     dict_row(page, "looks", "dancing").locator(".dict-phrase").click()  # 別の語句を選んでも残す
     expect(thumbs).to_have_count(1)

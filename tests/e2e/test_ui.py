@@ -40,7 +40,8 @@ def load_dir(page, imgs):
 
 
 def open_side(page):
-    """右端の列（hint・preview・hint_by_qwen）を開く（最初は「hint ▶」の幅に畳んである。開いたかはプロジェクトごとに覚える）"""
+    """右端の列（preview。qwen版・muse版はhint_by_qwen・preview・preview_lst）を開く（最初は「hint ▶」の幅に畳んである。
+    開いたかはプロジェクトごとに覚える）"""
     page.locator("#gridHead th.side-folded .fold-side").click()
     expect(page.locator("#gridHead th.side-folded")).to_have_count(0)
 
@@ -1521,9 +1522,7 @@ def test_rename_button_renames_the_project_and_its_folders(page, imgs, tool):
 
 
 def test_loading_tells_which_images_got_their_extension_in_the_name(page, imgs):
-    # 拡張子だけ違う画像は、読み込むときに名前を変えて保存し、帯で知らせる。畳んだ hint も新しい名前へ移す
-    page.goto(page.base_url)
-    page.evaluate("() => localStorage.setItem('pictag:folded-hints:proj', JSON.stringify(['a.png']))")
+    # 拡張子だけ違う画像は、読み込むときに名前を変えて保存し、帯で知らせる
     make_images(imgs, {"a.jpg": (100, 100)})
     load_dir(page, imgs)
     status = page.locator("#status")
@@ -1531,7 +1530,6 @@ def test_loading_tells_which_images_got_their_extension_in_the_name(page, imgs):
     expect(status).to_have_class("warn")
     expect(row(page, "a_png.png")).to_be_visible()
     expect(row(page, "a.png")).to_have_count(0)
-    assert page.evaluate("() => JSON.parse(localStorage.getItem('pictag:folded-hints:proj'))") == ["a_png.png"]
 
     make_images(imgs, {"b.jpg": (100, 100)})  # 開いている間に増えたものは、保存（読み直す）で分ける
     page.click("#saveButton")
@@ -1863,76 +1861,59 @@ def test_clicking_beside_view_buttons_does_not_open_editor(page, imgs):
     expect(field(page, "a.png", "place", "picture")).to_have_count(1)
 
 
-def test_side_column_starts_folded_to_hint_and_remembers_opening(page, imgs):
-    # 右端の列（hint・preview・hint_by_qwen）は見ることが少ないので、最初は「hint ▶」の幅に畳む（欄は空）。「hint ▶」で開き、
-    # 開いた見出しの右端の ◀ で畳む。開いたか畳んだかは、プロジェクトごとにブラウザに覚える
-    (imgs / "a.txt").write_text("1girl, solo, smile", encoding="utf-8")
+def test_side_column_starts_folded_and_remembers_opening(page, imgs):
+    # 右端の列（preview。qwen版・muse版はhint_by_qwen・preview・preview_lst）は見ることが少ないので、最初は「hint ▶」の幅に
+    # 畳む（欄は空）。「hint ▶」で開き、開いた見出しの右端の◀で畳む。開いたか畳んだかは、プロジェクトごとにブラウザに覚える
     load_dir(page, imgs)
     head = page.locator("#gridHead th.hint-head")
     expect(head).to_have_text("hint ▶")
     expect(page.locator("#gridBody td.hint")).to_have_count(3)
-    expect(page.locator("#gridBody td.hint *")).to_have_count(0)  # 欄は空（＋ hint も出さない）
     open_side(page)
-    expect(page.locator("#gridHead .side-view.on")).to_have_text("hint")
+    expect(head.locator(".side-name")).to_have_text("preview")
     expect(head.locator(".fold-side")).to_have_text("◀")
-    expect(row(page, "a.png").locator("td.hint textarea")).to_have_value("1girl, solo, smile")
     load_dir(page, imgs)  # 読み込み直しても開いたまま
-    expect(row(page, "a.png").locator("td.hint textarea")).to_have_value("1girl, solo, smile")
-    head.locator(".fold-side").click()  # ◀ で畳む
+    expect(head.locator(".fold-side")).to_have_text("◀")
+    head.locator(".fold-side").click()  # ◀で畳む
     expect(head).to_have_text("hint ▶")
-    expect(page.locator("#gridBody td.hint textarea")).to_have_count(0)
     load_dir(page, imgs)  # 読み込み直しても畳んだまま
     expect(head).to_have_text("hint ▶")
-    expect(page.locator("#gridBody td.hint *")).to_have_count(0)
-
-
-def test_hint_column_shows_same_name_txt_read_only(page, imgs, tool):
-    (imgs / "a.txt").write_text("1girl, solo, smile", encoding="utf-8")
-    load_dir(page, imgs)
-    open_side(page)
-    expect(page.locator("#gridHead .side-view.on")).to_have_text("hint")  # hint があれば、最初は hint を出す
-    hint = row(page, "a.png").locator("td.hint textarea")
-    expect(hint).to_have_value("1girl, solo, smile")
-    expect(hint).to_have_attribute("readonly", "")
-    hint.click()
-    assert hint.evaluate("el => [el.selectionStart, el.selectionEnd]") == [0, len("1girl, solo, smile")]
-    expect(row(page, "a.png").locator("td.cell textarea")).to_have_count(0)  # 入力欄は開かない
-    expect(row(page, "b.png").locator("td.hint textarea")).to_have_count(0)  # hint の無い画像は空の欄を出さない
-
-
-def test_hint_shows_the_whole_text_and_can_be_folded(page, imgs):
-    long_hint = ", ".join(f"tag{i}" for i in range(150))
-    (imgs / "a.txt").write_text(long_hint, encoding="utf-8")
-    load_dir(page, imgs)
-    open_side(page)
-    hint = row(page, "a.png").locator("td.hint textarea")
-    expect(hint).to_have_value(long_hint)
-    assert hint.evaluate("el => el.scrollHeight <= el.clientHeight + 1")  # 全文が見える（中でスクロールしない）
-
-    row(page, "a.png").locator(".hint-toggle").click()  # 畳む
-    expect(row(page, "a.png").locator("td.hint textarea")).to_have_count(0)
-    expect(row(page, "a.png").locator(".hint-toggle")).to_have_text("＋ hint")
-
-    load_dir(page, imgs)  # 読み込み直しても畳んだまま
-    expect(row(page, "a.png").locator("td.hint textarea")).to_have_count(0)
-    row(page, "a.png").locator(".hint-toggle").click()  # 開く
-    expect(row(page, "a.png").locator("td.hint textarea")).to_have_value(long_hint)
+    expect(page.locator("#gridBody td.hint *")).to_have_count(0)  # 畳んだ列の欄は空
 
 
 CAPTION_A = "picture:\n  - characters: 1 girl\n\ngirl:\n  - looks: standing"
 
 
-def test_without_hint_files_the_column_shows_the_caption_preview(page, imgs):
-    # hint が無ければ、同じ列に preview（書き出すキャプション）を出す。欄を書き換えると、その行の preview もすぐ変わる
+def test_side_column_shows_the_caption_preview_but_not_the_same_name_txt(page, imgs):
+    # 右端の列はpreview（書き出すキャプション。読むだけ）。欄を書き換えると、その行のpreviewもすぐ変わる。押すと全部を選ぶ
+    # （入力欄は開かない）。画像と同じ名前の.txtは読まない
+    (imgs / "a.txt").write_text("1girl, solo, smile", encoding="utf-8")
     load_dir(page, imgs)
     open_side(page)
     expect(page.locator("#gridHead th.hint-head .side-name")).to_have_text("preview")
     expect(page.locator("#gridHead .side-view")).to_have_count(0)  # 切り替えるものが無いのでボタンにしない
-    preview = row(page, "a.png").locator("td.hint textarea")
-    expect(preview).to_have_count(0)  # 入力の無い行の preview は空
+    expect(page.locator("#gridBody td.hint *")).to_have_count(0)  # 入力の無い行のpreviewは空（.txtの中身も出さない）
     write(page, "a.png", "looks: standing")
+    preview = row(page, "a.png").locator("td.hint textarea")
     expect(preview).to_have_value(CAPTION_A)
     expect(preview).to_have_attribute("readonly", "")
+    preview.click()
+    assert preview.evaluate("el => [el.selectionStart, el.selectionEnd]") == [0, len(CAPTION_A)]
+    expect(row(page, "a.png").locator("td.cell textarea")).to_have_count(0)  # 入力欄は開かない
+
+
+def test_preview_does_not_wrap_and_shows_every_line(page, imgs):
+    # 右端の列の欄は折り返さない。長い行は横にスクロールして見る（列は広げない）。縦は全部の行が見える
+    load_dir(page, imgs)
+    open_side(page)
+    width = "el => el.getBoundingClientRect().width"
+    side = row(page, "a.png").locator("td.hint").evaluate(width)
+    write(page, "a.png", "looks: " + ", ".join(f"long phrase number {i}" for i in range(40)) + "\nclothes: red dress")
+    preview = row(page, "a.png").locator("td.hint textarea")
+    expect(preview).to_have_value(re.compile("clothes: red dress$"))
+    expect(preview).to_have_attribute("wrap", "off")
+    assert preview.evaluate("el => el.scrollWidth > el.clientWidth + 100")  # 折り返さず、横にはみ出す
+    assert preview.evaluate("el => el.scrollHeight <= el.clientHeight + 1")  # 縦は全部の行が見える
+    assert abs(row(page, "a.png").locator("td.hint").evaluate(width) - side) <= 1
 
 
 def test_folded_side_column_stays_empty_while_writing(page, imgs):
@@ -1945,55 +1926,22 @@ def test_folded_side_column_stays_empty_while_writing(page, imgs):
     expect(row(page, "a.png").locator("td.hint textarea")).to_have_value(CAPTION_A)
 
 
-def test_hint_and_preview_buttons_switch_the_column(page, imgs):
-    # hint があれば、見出しの hint / preview のボタンで列の中身を切り替える（どちらを出すかはプロジェクトごとに覚える）
-    (imgs / "a.txt").write_text("1girl, solo, smile", encoding="utf-8")
-    load_dir(page, imgs)
-    open_side(page)
-    side = row(page, "a.png").locator("td.hint textarea")
-    hint_button, preview_button = (page.locator(f'#gridHead .side-view[data-view="{view}"]') for view in ["hint", "preview"])
-    expect(hint_button).to_have_class(re.compile(r"\bon\b"))
-    expect(side).to_have_value("1girl, solo, smile")
-
-    preview_button.click()
-    expect(preview_button).to_have_class(re.compile(r"\bon\b"))
-    expect(side).to_have_count(0)  # 入力の無い行の preview は空
-    expect(row(page, "a.png").locator(".hint-toggle")).to_have_count(0)  # 畳むのは hint だけ
-    load_dir(page, imgs)  # 読み込み直しても preview のまま
-    expect(preview_button).to_have_class(re.compile(r"\bon\b"))
-    write(page, "a.png", "looks: standing")
-    expect(side).to_have_value(CAPTION_A)
-
-    hint_button.click()
-    expect(side).to_have_value("1girl, solo, smile")
-
-
-def test_switching_hint_and_preview_keeps_the_first_whole_row_where_it_was(page, tmp_path):
-    # hint と preview は行ごとに高さが違う。切り替えても、見えていた最初の行（上が切れていない行）を押す前と同じ位置に見せる
+def tall_rows(tmp_path, words):
+    """girlのlooksの長い8枚（保存してある）。行の高さはgirlの列の幅で変わる（右端の列を畳んでいると、ほかの列を畳む・開くと
+    girlの列の幅が変わる）"""
     tall = make_images(tmp_path / "imgs" / "tall", {f"r{i}.png": (100, 100) for i in range(8)})
-    for i in range(8):  # hint は長く（行が高い）、preview は入力が無いので空（行が低い）
-        (tall / f"r{i}.txt").write_text(", ".join(f"tag{j}" for j in range(200)), encoding="utf-8")
-    load_dir(page, tall)
-    open_side(page)
-    head_bottom = "() => $('gridHead').querySelector('th').getBoundingClientRect().bottom"
-
-    def below_head(name):
-        return row(page, name).evaluate("tr => tr.getBoundingClientRect().top") - page.evaluate(head_bottom)
-
-    page.evaluate("y => { $('imagesView').scrollTop += y; }", below_head("r3.png") - 30)  # r3 を見出しの 30px 下に
-    assert abs(below_head("r3.png") - 30) <= 1
-    for view in ["preview", "hint"]:  # 行き来しても同じ
-        page.locator(f'#gridHead .side-view[data-view="{view}"]').click()
-        expect(page.locator(f'#gridHead .side-view[data-view="{view}"]')).to_have_class(re.compile(r"\bon\b"))
-        assert abs(below_head("r3.png") - 30) <= 2, view  # 押す前と同じ、見出しの 30px 下
-
-
-def tall_rows(tmp_path, tags):
-    """hint の長い 8 枚（行の高さは hint の列の幅で変わる。ほかの列を畳む・開くと hint の列の幅が変わる）"""
-    tall = make_images(tmp_path / "imgs" / "tall", {f"r{i}.png": (100, 100) for i in range(8)})
+    api = Api(pictag.app.test_client())
+    api.load(tall)
     for i in range(8):
-        (tall / f"r{i}.txt").write_text(", ".join(f"tag{j}" for j in range(tags)), encoding="utf-8")
+        api.write(api.row_index(f"r{i}.png"), "looks: " + ", ".join(f"tag{j}" for j in range(words)))
+    api.save()
     return tall
+
+
+def scroll_rows(tmp_path):
+    """入力の無いr0〜r7の8枚と、その下の16枚（s00〜s15。どの行も、列の見出しのすぐ下まで送れる）"""
+    names = [f"r{i}.png" for i in range(8)] + [f"s{i:02}.png" for i in range(16)]
+    return make_images(tmp_path / "imgs" / "rows", {name: (100, 100) for name in names})
 
 
 def below_head(page, name):
@@ -2003,10 +1951,10 @@ def below_head(page, name):
 
 
 def test_folding_a_column_keeps_the_first_whole_row_where_it_was(page, tmp_path):
-    # 列を畳む・開くと hint の列の幅が変わり、行の高さが変わる。見えていた最初の行（上が切れていない行）を、押す前と同じ位置に見せる
+    # 列を畳む・開くとgirlの列の幅が変わり（右端の列を畳んでいると、空いた幅は段落の列へ）、行の高さが変わる。見えていた最初の行
+    # （上が切れていない行）を、押す前と同じ位置に見せる
     page.set_viewport_size({"width": 1800, "height": 900})
     load_dir(page, tall_rows(tmp_path, 200))
-    open_side(page)
     page.evaluate("y => { $('imagesView').scrollTop += y; }", below_head(page, "r3.png") - 30)  # r3 を見出しの 30px 下に
     assert abs(below_head(page, "r3.png") - 30) <= 1
     for expected in ["▶", "◀"]:  # 畳んで、開く
@@ -2016,7 +1964,8 @@ def test_folding_a_column_keeps_the_first_whole_row_where_it_was(page, tmp_path)
 
 
 def test_folding_the_side_column_keeps_the_first_whole_row_where_it_was(page, tmp_path):
-    # 右端の列を畳む・開くと行の高さが変わる（hint の長い行）。見えていた最初の行（上が切れていない行）を、押す前と同じ位置に見せる
+    # 右端の列を畳む・開くとgirlの列の幅が変わり、行の高さが変わる（girlのlooksの長い行）。見えていた最初の行（上が切れていない行）を、
+    # 押す前と同じ位置に見せる
     page.set_viewport_size({"width": 1800, "height": 900})
     load_dir(page, tall_rows(tmp_path, 200))
     open_side(page)
@@ -2032,7 +1981,7 @@ def test_pin_shows_the_row_written_last_right_below_the_head(page, tmp_path):
     # 2段目の右端の 📍（続きへ）: 最後に書き換えた行を、列の見出しのすぐ下に見せる。記録が無いうちは押せない。
     # その行が絞り込みで隠れていれば、絞り込みは変えずに知らせるだけ
     page.set_viewport_size({"width": 1440, "height": 800})
-    load_dir(page, tall_rows(tmp_path, 200))
+    load_dir(page, scroll_rows(tmp_path))
     open_side(page)
     pin = page.locator("#tools #resumeButton")
     expect(pin).to_have_text("📍")
@@ -2054,7 +2003,7 @@ def test_token_jump_shows_the_lowest_shown_row_with_100_tokens_or_more_right_bel
     # 📍のすぐ右の💯: 表に見えている行（絞り込みに合う行）のうち、トークン数が100以上の一番下の行を、列の見出しのすぐ下に見せる。
     # 当てはまる行が無ければ押せない。行先の画像の名前はボタンの説明に出す
     page.set_viewport_size({"width": 1440, "height": 800})
-    load_dir(page, tall_rows(tmp_path, 200))
+    load_dir(page, scroll_rows(tmp_path))
     open_side(page)
     jump = page.locator("#tools #tokenJumpButton")
     expect(jump).to_have_text("💯")
@@ -2095,7 +2044,7 @@ def test_token_jump_shows_the_lowest_shown_row_with_100_tokens_or_more_right_bel
 def test_token_jump_counts_deleted_rows_only_while_they_are_shown(page, tmp_path, trash):
     # 削除済みの行は、削除済み表示のときだけ💯の行先になる（削除済み表示を切り替えると、行先も変わる）
     page.set_viewport_size({"width": 1440, "height": 800})
-    load_dir(page, tall_rows(tmp_path, 10))
+    load_dir(page, scroll_rows(tmp_path))
     expect(page.locator("#showDead")).to_be_checked()
     many = "looks: " + ", ".join(f"w{i}" for i in range(60))
     write(page, "r2.png", many)
@@ -2120,7 +2069,7 @@ def test_token_jump_counts_deleted_rows_only_while_they_are_shown(page, tmp_path
 def test_token_jump_pressed_while_writing_waits_for_the_new_token_count(page, tmp_path):
     # 入力中にそのまま💯を押しても、送った入力のトークン数が戻ってから行先を決める（入力した行が100以上になれば、その行へ）
     page.set_viewport_size({"width": 1440, "height": 800})
-    load_dir(page, tall_rows(tmp_path, 200))
+    load_dir(page, scroll_rows(tmp_path))
     open_side(page)
     many = "looks: " + ", ".join(f"w{i}" for i in range(60))
     write(page, "r2.png", many)
@@ -2145,10 +2094,9 @@ def test_token_jump_pressed_while_writing_waits_for_the_new_token_count(page, tm
 
 
 def test_opening_a_folded_cell_keeps_that_row_where_it_was(page, tmp_path):
-    # 畳んだ列の欄をクリックすると、列が開いて編集が始まる。クリックした行を、押す前と同じ位置に見せる
+    # 畳んだ列の欄をクリックすると、列が開いて編集が始まる（girlの列の幅が変わる）。クリックした行を、押す前と同じ位置に見せる
     page.set_viewport_size({"width": 1800, "height": 900})
     load_dir(page, tall_rows(tmp_path, 120))
-    open_side(page)
     fold_button(page, "guy").click()
     page.evaluate("y => { $('imagesView').scrollTop += y; }", below_head(page, "r2.png") - 30)
     before = below_head(page, "r3.png")

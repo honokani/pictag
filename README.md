@@ -8,10 +8,10 @@
 - 入力欄で、辞書からあいまい検索の候補（語句・単語）を出す。共用辞書と kind（2階のタグ）を管理できる
 - 選んだ行への語句の操作（移動・置換・追加・削除）と、作業用のマーク（A〜L・★●▲■◆♥♣♠◇♡♧♤、決めた語句のある行に付く単語の①〜㉔）での絞り込み
 - view のボタン（🎥 向き・高さ・ショットの大きさ、👀 POV）
-- 右端の列に hint（画像と同じ名前の .txt）か、書き出す文面の preview を出す
+- 右端の列に、書き出す文面のpreviewを出す（qwen版・muse版では、下書きの答えのhint_by_qwenと、上書きで変わる前の入力のpreview_lstも）
 - 行ごとのトークン数と上限（507）
 - action の文の動詞の形（is doing / does）を、一覧で確かめてから動詞ごとに多い方にそろえる
-- qwen版（`--qwen`）ではQwen（ComfyUI）に、muse版（`--muse`）では動いているmuseに、空の欄を下書きさせられる
+- qwen版（`--qwen`）ではQwen（ComfyUI）に、muse版（`--muse`）では動いているmuseに、下書きを頼める（答えで欄を上書きするか、答えを残してあとで入れる）
 
 画面の操作と細かい動きは [docs/usage.md](docs/usage.md) にあります。
 
@@ -39,8 +39,9 @@ data_out/<フォルダ名>/captions_dead/<画像名>.caption  # 元フォルダ�
 data_out/<フォルダ名>/table.json                  # 画像 × 段落の入力（マーク・行ごとの書き換えた時刻も）
 data_out/<フォルダ名>/tgt_path.txt                # 画像ディレクトリの絶対パス
 data_work/<フォルダ名>/                           # サムネイル
-data_work/<フォルダ名>/qwen/<画像名>.txt           # Qwen・museの答え（🤖。右端の列のhint_by_qwen、muse版ではhint_by_museで見る）
+data_work/<フォルダ名>/qwen/<画像名>.txt           # Qwen・museの答え（🔄🎲📝🃏。右端の列のhint_by_qwen、muse版ではhint_by_museで見る）
 data_work/<フォルダ名>/qwen/<画像名>.json          # Qwen・museが欄に入れたもの（押し直したときに置き換える下書き）
+data_work/<フォルダ名>/qwen/<画像名>.last.json     # 🔄🎲・←applyで欄が変わる前の入力（右端の列のpreview_lst。1つだけ）
 data_work/shared.json                            # 共用辞書（語句・単語、確定タグ、kind。全プロジェクト共通）
 data_work/tokenizer/qwen3vl_tokenizer.json        # トークン数を数えるトークナイザー
 ```
@@ -77,9 +78,9 @@ groups.py          # kind（名前・前後の決まり・排他制限）
 subjects.py        # 人物などの段落の自動命名、characters、view の選択肢
 marks.py           # マーキング
 tokens.py          # トークン数（Qwen3-VL のトークナイザー）
-draft.py           # 🤖の、頼む先に依らない部分: 送る文面、見本の選び方、答えの分け方、空の欄への入れ方（qwen版・muse版で同じ）
-comfyui.py         # qwen版の🤖: ComfyUI（TextGenerate。Qwen3.5 9B）に2段で頼む
-muse.py            # muse版の🤖: 動いているmuse（llama-server）に、画像と文面を1回で送る
+draft.py           # 下書き（🔄🎲📝🃏）の、頼む先に依らない部分: 送る文面、見本の選び方、答えの分け方と入れ方（qwen版・muse版で同じ）
+comfyui.py         # qwen版の下書き: ComfyUI（TextGenerate。Qwen3.5 9B）に2段で頼む
+muse.py            # muse版の下書き: 動いているmuse（llama-server）に、画像と文面を1回で送る
 verbs.py           # action の文の動詞の形（is doing / does）を動詞ごとに数え、それぞれ多い方にそろえる（綴りは lemminflect）
 public_samples.py  # 公開の見本（映画の有名なシーン 10 場面）。下書きの見本が足りないときに補う。テストの入力例にも使う
 templates/         # index.html

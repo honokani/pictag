@@ -1,14 +1,14 @@
-"""空の欄の下書き（🤖🔖🔄🎲）の、頼む先に依らない部分: 送る文面・見本の選び方・答えの入れ方
+"""下書き（🔄🎲📝🃏）の、頼む先に依らない部分: 送る文面・見本の選び方・答えの入れ方
 
 - 頼む先は2つ: ComfyUI（comfyui.py。--qwen。2段で頼む）と、muse（muse.py。--muse。1回で頼む）。
   どちらにも、同じシステムプロンプト（指示文と、段落・確定タグの空のひな形）と、その行の画像（長辺1024pxのJPEG）を送る
-- 行の選び方: キャプションのある行を32行（🤖 は上にある行から近い順、🔖・🔄 は同じマークの行を先にランダム、
-  🎲 はほかの行からランダム）。そのうち頼む文にいちばん近い8行を見本に、残りの24行からよく使う語句を数える
+- 行の選び方: キャプションのある行を32行（🔄📝は同じマークの行を先にランダム、🎲🃏はほかの行からランダム）。
+  そのうち頼む文にいちばん近い8行を見本に、残りの24行からよく使う語句を数える
 - 頼む文に入れるもの: 見本（キャプション8個。足りなければ、足りない分を公開の例（public_samples.SCENES）で補う）と、
   その行に書いてあるもの（前に入れて、そのあと直していない下書きは除く）を入れたひな形（何か書いてあるときだけ）。
   残りの行でよく使う語句（picture・action・girl・guy ごとに多い順に 10 個まで）は、ComfyUIには2段目に、museには見本のあとに入れる
-- 答えのキャプションを段落と行に分け、値の無いキーと、文の無い段落にだけ入れる（書いてあるものは変えない）。
-  🔄 は答えにあるキーと文を、書いてあっても置き換える（外れる単語のマークの語句は残す）
+- 答えのキャプションを段落と行に分け、答えにあるキーと文を、書いてあっても置き換える（🔄🎲と←apply。外れる単語の
+  マークの語句は残す）
 """
 import io
 import random
@@ -58,7 +58,8 @@ WORDS_NOTE = ('Use these words when they fit the image. If they cannot express s
 # その行に書いてあるもの（written_skeleton）を送るときの頼み方
 WRITTEN_INTRO = ("Part of the caption for this image is already written. Keep what is written as it is, and fill in the empty "
                  "parts by looking at the image:")
-# 🔄（答えで置き換える）で書いてあるものを送るときの頼み方（そのまま残してとは頼まず、参考にして全部書き直させる）
+# 書いてあるものを送るときの、画面のボタンの頼み方（どのボタンも答えで置き換えるので、そのまま残してとは頼まず、参考にして
+# 全部書き直させる）
 REWRITE_INTRO = ("Part of the caption for this image is already written. Use what is written as a reference, and rewrite the "
                  "whole caption by looking at the image:")
 # 人物が分かるとき（その行に書いてあるとき）に頼む文の直前で伝える、誰がいるかと、その人物を指す語（縛らずに、事実と使う語を伝える）
@@ -205,7 +206,7 @@ def words_block(words):
 
 def user_prompt(samples, written='', note='', words=(), rule='', intro=WRITTEN_INTRO):
     """見本と頼む文。書いてあるもの（written_skeleton）と、誰がいるか（characters_note）があれば、頼む文の前に置く。
-    書いてあるものの前には intro（既定は、そのまま残して空いている所を埋めるよう頼む WRITTEN_INTRO。🔄 では REWRITE_INTRO）を置く。
+    書いてあるものの前にはintro（既定は、そのまま残して空いている所を埋めるよう頼むWRITTEN_INTRO。画面のボタンはどれもREWRITE_INTRO）を置く。
     よく使う語句（frequent_words）を渡せば、見本のあと（書いてあるものの前）に置く（museには1回で頼むので。ComfyUIには2段目に渡す）。
     rule（museでは、中身は画像からだけ書くという1文。muse.CONTENT_RULE）を渡せば、頼む文の直前に置く"""
     words_part = f'{words_block(words)}\n\n' if words else ''
@@ -245,11 +246,6 @@ def frequent_words(captions, keys=None, sections=WORD_SECTIONS, count=WORD_COUNT
 def is_sparse(action):
     """見本にしない行か: actionの入力の、空行を除いた行がSPARSE_ACTION_LINES以下（空も）"""
     return sum(1 for line in action.splitlines() if line.strip()) <= SPARSE_ACTION_LINES
-
-
-def pick_samples(captions_above, count=SAMPLE_COUNT):
-    """上にある行のキャプション（表の並び）から、空でないものを近い順に count 個（並びは表のまま。足りなければある分だけ）"""
-    return [caption for caption in reversed(captions_above) if caption][:count][::-1]
 
 
 def pick_random_samples(captions, count=SAMPLE_COUNT):
