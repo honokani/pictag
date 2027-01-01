@@ -690,6 +690,19 @@ function withWordTail(ctx) {
     return {...ctx, end: ctx.end + tail.length, after: ctx.after.slice(tail.length)};
 }
 
+// 正規表現の中で、文字をそのまま探す
+const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// 語句の候補を語句の途中（green| bracelet）で選んだとき: カーソルの後ろに続く語句の残り（bracelet。次のカンマ・改行まで）を、選んだ語句が
+// 語として含むなら（green jade bracelet。末尾でなくてもよい）、残りも置き換える（語句ごと選んだ語句にする）。含まなければ、残りは別の語句の
+// まま（green shirt → green shirt, bracelet）
+function withPhraseRest(ctx, item) {
+    const rest = ctx.after.split(/[,\n]/)[0];
+    const words = rest.trim();
+    if (item.kind !== 'phrase' || !words || !new RegExp(`(?<!\\w)${escapeRegExp(words)}(?!\\w)`, 'i').test(item.phrase)) return ctx;
+    return {...ctx, end: ctx.end + rest.length, after: ctx.after.slice(rest.length)};
+}
+
 function accept(item) {
     const {el} = state.suggest;
     if (item.kind === 'name') {
@@ -701,7 +714,7 @@ function accept(item) {
         item.chosen?.();
         return;
     }
-    const ctx = withWordTail(state.suggest.ctx);
+    const ctx = withPhraseRest(withWordTail(state.suggest.ctx), item);
     const field = item.key && el.dataset.key === '' ? state.editor.fields.find(f => f.dataset.key === item.key) : null;
     if (field && (item.kind === 'keyed' || item.kind === 'key')) {
         acceptIntoField(el, ctx, field, item);

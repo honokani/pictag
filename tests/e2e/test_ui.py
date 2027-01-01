@@ -422,6 +422,31 @@ def test_choosing_a_suggestion_in_the_middle_of_a_word_replaces_the_rest_of_the_
     expect(action).to_have_value("girl spread arms")
 
 
+def test_choosing_a_phrase_in_the_middle_of_a_phrase_takes_the_rest_only_if_the_phrase_has_it(page, imgs):
+    # カーソルが語句の途中（green| bracelet）で選んだ語句が、カーソルの後ろに続く語句の残り（bracelet。次のカンマまで）を語として
+    # 含むなら、残りも置き換える（語句ごと選んだ語句に）。含まなければ、残りは別の語句のまま（green shirt, bracelet）
+    load_dir(page, imgs)
+    write(page, "b.png", "clothes: green jade bracelet, green shirt, green bracelet with charm, green hairpin")
+    wait_for_phrase(page, "green hairpin")
+    open_editor(page, "a.png")
+    clothes = field(page, "a.png", "clothes")
+    for text, at, chosen, expected in [
+            ("green bracelet", 5, "green jade bracelet", "green jade bracelet, "),  # green| bracelet
+            ("green bracelet", 6, "green jade bracelet", "green jade bracelet, "),  # green |bracelet
+            ("green bracelet", 5, "green shirt", "green shirt, bracelet"),
+            ("green bracelet", 5, "green bracelet with charm", "green bracelet with charm, "),  # 残りが末尾でなくてもよい
+            ("green hair", 5, "green hairpin", "green hairpin, hair"),  # 語として含むときだけ（hairpinのhairは語ではない）
+            ("green Bracelet", 5, "green jade bracelet", "green jade bracelet, "),  # 大文字と小文字は問わない
+            ("green bracelet, red ring", 5, "green jade bracelet", "green jade bracelet, red ring")]:  # 置き換えるのは次のカンマまで
+        clothes.fill(text)
+        clothes.evaluate(f"el => {{ el.setSelectionRange({at}, {at}); el.dispatchEvent(new Event('input')); }}")
+        expect(page.locator("#suggestions li", has_text=chosen).first).to_be_visible()
+        for _ in range(suggestion_labels(page).index(chosen)):
+            clothes.press("ArrowDown")
+        clothes.press("Enter")
+        expect(clothes).to_have_value(expected)
+
+
 def test_suggestion_completes_phrase_of_the_line_key(page, imgs):
     load_dir(page, imgs)
     write(page, "b.png", "body: long hair")
