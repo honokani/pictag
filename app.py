@@ -71,7 +71,7 @@ HINT_EXT = '.txt'
 IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.bmp', '.gif', '.webp'}  # 画像フォルダで、画像として読むファイルの拡張子
 DRAFT_DIR = 'qwen'  # data_work/<フォルダ名>/ の下の、下書きの答え（Qwen・muse）の置き場（<画像名>.txt。右端の列の hint_by_qwen で見る。フォルダの名前は、今までの答えを読めるように qwen のまま）
 # 押したボタン: 見本の選び方（markは同じマークの行を先に、randomはほかの行からランダム）と、答えの入れ方（overwriteは答えで
-# 欄を上書きし、draftは答えをhint_by_qwenに残すだけ。あとで←applyで上書きする）。左から🔄🎲📝🃏
+# 欄を上書きし、draftは答えをhint_by_qwenに残すだけ。あとで←applyで上書きする）。左から🔄🎲📝🪙
 DRAFT_MODES = ('mark_overwrite', 'random_overwrite', 'mark_draft', 'random_draft')
 LAST_EXT = '.last.json'  # qwen/<画像名>.last.json: 上書きで変わる前の入力と、前の下書きの記録（preview_lst。1つだけ）
 FIXED_SECTIONS = ['picture', 'action']  # 固定の段落: どのプロジェクトにも必ずあり、外せない・改名できない
@@ -1521,11 +1521,11 @@ class CaptionTool:
 
     def draft_fill(self, row_index, url, mode='mark_overwrite', drafter='comfyui'):
         """ComfyUI（drafterがcomfyui。--qwen。2段で）かmuse（drafterがmuse。--muse。1回で）に下書きさせる。modeが
-        〜_overwrite（🔄🎲）なら答えで欄を上書きし（apply_answer）、〜_draft（📝🃏）なら答えをhint_by_qwenに残すだけ（あとで←apply）
+        〜_overwrite（🔄🎲）なら答えで欄を上書きし（apply_answer）、〜_draft（📝🪙）なら答えをhint_by_qwenに残すだけ（あとで←apply）
 
         空でないキャプションの行をSAMPLE_COUNT（32）行選ぶ（その行と削除済みの行と、actionの行が空行を除いて2行以下の行は除く）。
         modeがmark_〜（🔄📝）なら、単語と複数のマークの両方を共有する行 → 単語だけ・複数だけを共有する行を同じ数ずつ →
-        単語の残り → 複数の残り → 排他のマークが同じ行 → ほかの行の順にランダムに、random_〜（🎲🃏）ならほかの全部の行から
+        単語の残り → 複数の残り → 排他のマークが同じ行 → ほかの行の順にランダムに、random_〜（🎲🪙）ならほかの全部の行から
         ランダムに。選んだ行のうち、頼む文に近いEXAMPLE_COUNT（8）行を1段目の見本に、残りの行（WORD_ROW_COUNT（24）行）で
         よく使う語句を2段目に渡す。その行に書いてあるもの（前の下書きは除く）を入れたひな形も1段目に送る（どのボタンも答えで
         置き換えるので、そのまま残してとは頼まず、参考にして全部書き直すよう頼む）。museには、見本・よく使う語句・書いてある
@@ -1549,7 +1549,7 @@ class CaptionTool:
 
         others = [(i, r) for i, r in enumerate(records) if i != position and usable(r)]
         captions = [(i, self.caption_of(r, sections)) for i, r in others]
-        if mode.startswith('random_'):  # 🎲🃏
+        if mode.startswith('random_'):  # 🎲🪙
             picked = pick_random_samples([caption for _, caption in captions])
         else:  # 🔄📝（同じマークの行を先に）
             def marks_of(r):
@@ -1574,7 +1574,7 @@ class CaptionTool:
         examples = [*public, *examples]
         keys = {s: template_keys(s, self.shared['templates'], FIXED_SECTIONS) for s in sections}
         # 送るのは押したときに書いてあるもの。入れるときは答えが来てから読み直す（待つ間に書いたものも残す）。
-        # どのボタンも答えで置き換える（📝🃏はあとで←applyで）ので、「そのまま残して」とは頼まず、参考にして全部書き直すよう頼む
+        # どのボタンも答えで置き換える（📝🪙はあとで←applyで）ので、「そのまま残して」とは頼まず、参考にして全部書き直すよう頼む
         written, note = self.written_and_note(self.own_texts(row_index, sections, name), sections, keys)
         example = SENTENCE_EXAMPLES.get(target, SENTENCE_EXAMPLE)  # 文の例は、多い方の動詞の形
         # picture の view は、ボタンと同じ組（🎥 と、👀 はプロジェクトの人物の段落の POV）から1つずつ選ばせ、答えも整える
@@ -2053,7 +2053,7 @@ def drafter_of(config):
 
 @app.route('/draft_fill', methods=['POST'])
 def draft_fill():
-    """🔄🎲📝🃏: Qwen（--qwen）かmuse（--muse）に下書きさせ、🔄🎲は答えで欄を上書きし、📝🃏は答えをhint_by_qwenに残すだけ
+    """🔄🎲📝🪙: Qwen（--qwen）かmuse（--muse）に下書きさせ、🔄🎲は答えで欄を上書きし、📝🪙は答えをhint_by_qwenに残すだけ
     （{row_index, mode: mark_overwrite（既定）/ random_overwrite / mark_draft / random_draft}。qwen版・muse版のときだけ）
 
     入れた段落と、行と、補った公開の例の数（public）を返す
@@ -2258,9 +2258,9 @@ def drafter_urls(argv):
     --qwenと--museはどちらか1つ。ComfyUIの宛先は--comfyui-url（既定は127.0.0.1:8189）、museは127.0.0.1:8001"""
     parser = argparse.ArgumentParser(description='pictag（Krea 2 の LoRA 学習用キャプション）')
     drafters = parser.add_mutually_exclusive_group()
-    drafters.add_argument('--qwen', action='store_true', help='Qwen（ComfyUIのTextGenerate）に下書きを頼むボタン（🔄🎲📝🃏）を使う')
+    drafters.add_argument('--qwen', action='store_true', help='Qwen（ComfyUIのTextGenerate）に下書きを頼むボタン（🔄🎲📝🪙）を使う')
     drafters.add_argument('--muse', action='store_true',
-                          help=f'muse（{muse.DEFAULT_URL}で動いているllama-server）に下書きを頼むボタン（🔄🎲📝🃏）を使う')
+                          help=f'muse（{muse.DEFAULT_URL}で動いているllama-server）に下書きを頼むボタン（🔄🎲📝🪙）を使う')
     parser.add_argument('--comfyui-url', default=comfyui.DEFAULT_URL, help=f'ComfyUI の宛先（既定は {comfyui.DEFAULT_URL}）')
     args = parser.parse_args(argv)
     return {'COMFYUI_URL': args.comfyui_url.rstrip('/') if args.qwen else None,
