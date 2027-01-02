@@ -217,7 +217,8 @@ def test_buttons_fill_up_with_public_samples_when_short(page, project, comfyui_m
     expect(rewriter(page, ASK)).to_have_attribute("title", re.compile("が1行なので、公開の例（映画の場面）を7行足す"))
     expect(coin(page, "r00.png")).to_have_attribute("title", re.compile("が0行なので、公開の例（映画の場面）を8行足す"))  # 自分の行は見本にしない
     rewriter(page, ASK).click()
-    expect(page.locator("#status")).to_contain_text("見本のうち7行は公開の例")
+    # 知らせには公開の例の数だけを添える（答えの見える所・preview_lstの案内は出さない）
+    expect(page.locator("#status")).to_have_text(re.compile(r"を上書きしました（見本のうち7行は公開の例）$"))
 
 
 def test_draft_buttons_are_redrawn_when_a_caption_changes(page, project, comfyui_mode):
@@ -289,7 +290,7 @@ def test_draft_only_buttons_keep_the_fields_and_apply_puts_the_answer_in(page, p
     expect(girl_lines(page, ASK)).to_have_text(["looks: standing", "clothes: red dress"])
     expect(row(page, ASK).locator('td.cell[data-section="action"] .ln')).to_have_text(["girl waves."])
     expect(page.locator("#status")).to_have_text(
-        f"{ASK}のpicture・action・girlを、hint_by_qwenの答えで上書きしました（変わる前の入力はpreview_lstにあります）")
+        f"{ASK}のpicture・action・girlを、hint_by_qwenの答えで上書きしました")
     expect(page.locator("#saveButton")).to_have_text("保存 *")
 
 
@@ -313,7 +314,7 @@ def test_preview_lst_keeps_the_fields_before_an_overwrite_and_apply_swaps_them(p
     expect(girl_lines(page, ASK)).to_have_text(["looks: sitting"])
     expect(side_field(page, ASK)).to_have_value(after)
     expect(page.locator("#status")).to_have_text(
-        f"{ASK}のpicture・action・girlを、preview_lstの入力に戻しました（変わる前の入力はpreview_lstにあります）")
+        f"{ASK}のpicture・action・girlを、preview_lstの入力に戻しました")
     hold(page, apply_button(page, ASK))
     expect(girl_lines(page, ASK)).to_have_text(["looks: standing", "clothes: red dress"])
     expect(side_field(page, ASK)).to_have_value(before)
@@ -416,7 +417,7 @@ def test_muse_uses_the_same_buttons_and_names_the_answer_hint_by_muse(page, proj
     expect(rewriter(page, ASK)).to_have_attribute("title", re.compile("^museで、この行の"))
     rewriter(page, ASK).click()
     expect(girl_lines(page, ASK)).to_have_text(["looks: standing", "clothes: red dress"])
-    expect(page.locator("#status")).to_contain_text("museの答えはhint_by_museで見られます")
+    expect(page.locator("#status")).to_have_text(re.compile(rf"^{re.escape(ASK)}の[^（]+を上書きしました$"))  # 答えの見える所は添えない
     open_side(page)
     side = side_view(page, "hint_by_qwen")
     expect(side).to_have_text("hint_by_muse")
