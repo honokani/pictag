@@ -75,18 +75,22 @@ EXTRA = ('picture', 'extra')
 OVERLAY = ('picture', 'overlay')
 # ひな形のキーの行に添える、そのキーに書くもの（段落, キー）→ 説明。pictureのextraは名前だけだと「おまけ」と読まれ、
 # 人物の服や見た目（white socks・muscular warrior）まで入るので、placeに書かない場面の目に付く物で、人物のことは書かないと添える。
-# 吹き出し・文字・隠しと、記号のエフェクト（ハート・星・キラキラ。登場人物に見えていないものが多い）は、場面の物でなく画像の上に
+# 吹き出し・画像の上に足した文字・隠しと、記号のエフェクト（ハート・星・キラキラ。登場人物に見えていないものが多い）は、場面の物でなく画像の上に
 # 描いた物なのでoverlayへ（extraにも、overlayへと添える）。人物に描いた汗などは、その人物のlooks。extraは、人物のlooksに書いた
 # 汗（sweat dropping）をsweat dropsとくり返すことが多いので、人物の汗や涙はその人物の段落へと例を添える（答えの重なりも、
-# drop_overlapsで語の形の違いを問わずに外す）
+# drop_overlapsで語の形の違いを問わずに外す）。overlayの例に文字（text）とだけ書くと、場面の中の文字（額に書いた文字）や
+# 文字の付いた物（胸のIDバッジ）まで入るので、画像の上に足した文字（captions）に絞り、場面の中の文字や印の行き先を添える
+# （顔に書いた文字はheadのある段落ならhead、身に着けた物はclothes、文字のある看板はextra。0.6.14の、部位の今の状態はheadと同じ向き）
 KEY_NOTES = {EXTRA: ('(other notable things in the scene that place does not name, such as objects; '
-                     'speech bubbles, text, symbols such as floating hearts, and censoring go to overlay; '
+                     'speech bubbles, captions, symbols such as floating hearts, and censoring go to overlay; '
                      "nothing about the characters, such as sweat drops or tears, which go to that character's section)"),
-             OVERLAY: ('(what is drawn over the picture rather than in the scene, such as speech bubbles, text, '
+             OVERLAY: ('(only what is drawn over the picture, not part of the scene, such as speech bubbles, captions, '
                        'sound effects, symbols such as floating hearts, stars or sparkles, or censoring such as a mosaic; '
-                       "a mark drawn on a character, such as a sweat drop, goes to that character's looks)")}
+                       "text or marks in the scene are not overlay: a sweat drop on a character goes to that character's "
+                       "looks, text written on a character's face to head if there is a head key, a worn item such as "
+                       "an ID badge to clothes, and a sign with text to extra)")}
 # 人物の段落（pictureのほかで確定タグのある段落）のキーに添える、書くもの: looksは一時的なもの（表情）、clothes・bodyは
-# 普遍的なもの（smileはlooks、hair tieはclothes、dark skinはbody）。headはgirlだけで、顔と髪の、変わらないもの（eye color・
+# 普遍的なもの（smileはlooks、hair tieとID badgeはclothes、dark skinはbody）。headはgirlだけで、顔と髪の、変わらないもの（eye color・
 # long hair）と部位の今の状態（closed eyes・open mouth）を書く（head tiltはaction、hatやhair tieのような髪の飾りはclothes）。
 # 部位の状態をlooksに書くと、人物全体のもの（anxious face・wet in rain）と部位のものが混ざるので、headに部位と一緒に書く
 # （looksの添え書きにもheadへと書く。headには変わらないものだけと頼んでいたときは、何度頼んでもopen mouthがlooksに入った）。
@@ -100,7 +104,7 @@ CHARACTER_KEY_NOTES = {'looks': ('(temporary states only, such as expression; th
                                 'and the current state of a part such as closed eyes or open mouth; '
                                 'a smile goes to looks, a head tilt to action, '
                                 'and a hat or a hair accessory such as a hair tie to clothes)'),
-                       'clothes': '(what the character always wears, including accessories such as a hair tie)',
+                       'clothes': '(what the character always wears, including accessories such as a hair tie or an ID badge)',
                        'body': '(permanent features of the body, such as dark skin; also hair when the section has no head key)'}
 # 文の例は、プロジェクトの action の文で多い方の動詞の形に合わせる（形が分からない・同じ数なら進行形）
 SENTENCE_EXAMPLES = {PROGRESSIVE: '(e.g. girl is running.)', PRESENT: '(e.g. girl runs.)'}
