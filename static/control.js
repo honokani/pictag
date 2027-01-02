@@ -845,7 +845,7 @@ function headHtml() {
 
 const PREVIEW_TITLE = '書き出すキャプション（保存したときの文面。読むだけ）';
 const SIDE_TITLES = {preview: PREVIEW_TITLE,
-    preview_lst: '🔄🎲か←applyで欄が変わる前の入力（キャプションの形。読むだけ。1つだけ残す）。←applyを1秒長押しすると、その入力に戻す'};
+    preview_lst: '🔄🎲か←applyで欄が変わる前の入力（キャプションの形。読むだけ。1つだけ残す）。←applyを0.7秒長押しすると、その入力に戻す'};
 
 // 下書きを頼む先の名前（--museならmuse、--qwenならQwen）と、その答えを出す右端の列の名前（中の名前はどちらもhint_by_qwen）
 const drafterName = () => (state.drafter === 'muse' ? 'muse' : 'Qwen');
@@ -853,7 +853,7 @@ const answerLabel = () => (state.drafter === 'muse' ? 'hint_by_muse' : 'hint_by_
 // 右端の列の見出しのボタンの名前とtitle（hint_by_qwenは、--museならhint_by_muse・museが返した文面）
 const sideLabel = view => (view === 'hint_by_qwen' ? answerLabel() : view);
 const sideTitle = view => (view === 'hint_by_qwen'
-    ? `${drafterName()}が返した文面（読むだけ。🔄🎲📝🪙で作る）。←applyを1秒長押しすると、答えで欄を上書きする` : SIDE_TITLES[view]);
+    ? `${drafterName()}が返した文面（読むだけ。🔄🎲📝🪙で作る）。←applyを0.7秒長押しすると、答えで欄を上書きする` : SIDE_TITLES[view]);
 
 // 右端の列に出せるもの: preview。qwen版・muse版はhint_by_qwen・preview・preview_lst
 const sideViews = () => (state.canDraft ? ['hint_by_qwen', 'preview', 'preview_lst'] : ['preview']);
@@ -954,11 +954,11 @@ function previewHtml(row) {
 
 // ←apply（hint_by_qwen・preview_lstの欄の1行上）の説明と、短く押したときの知らせ。その行を書いている間は押せない
 const applyTitle = (row, source) => (state.draftBusy.has(row.index) ? `${drafterName()}が書いています` : source === 'answer'
-    ? `1秒長押しで、${answerLabel()}の答えで、この行の欄を上書きする（🔄と同じく、答えにあるキーと文は入力があっても置き換え、` +
+    ? `0.7秒長押しで、${answerLabel()}の答えで、この行の欄を上書きする（🔄と同じく、答えにあるキーと文は入力があっても置き換え、` +
       '外れる単語のマークの語句は残す。変わる前の入力はpreview_lstに残す）'
-    : '1秒長押しで、この行の欄をpreview_lstの入力に戻す（戻す前の入力がpreview_lstに入る）');
-const applyHint = source => (source === 'answer' ? `1秒長押しすると、${answerLabel()}の答えで、この行の欄を上書きします`
-    : '1秒長押しすると、この行の欄をpreview_lstの入力に戻します');
+    : '0.7秒長押しで、この行の欄をpreview_lstの入力に戻す（戻す前の入力がpreview_lstに入る）');
+const applyHint = source => (source === 'answer' ? `0.7秒長押しすると、${answerLabel()}の答えで、この行の欄を上書きします`
+    : '0.7秒長押しすると、この行の欄をpreview_lstの入力に戻します');
 
 function applyButtonHtml(row, source) {
     const busy = state.draftBusy.has(row.index);
@@ -1298,7 +1298,7 @@ async function draftFill(index, mode) {
     }
 }
 
-// ←apply（右端の列のhint_by_qwen・preview_lstの欄の1行上。1秒長押し）: hint_by_qwenなら答えで欄を上書きし（🔄と同じ）、
+// ←apply（右端の列のhint_by_qwen・preview_lstの欄の1行上。0.7秒長押し）: hint_by_qwenなら答えで欄を上書きし（🔄と同じ）、
 // preview_lstならその入力に戻す。どちらも、変わる前の入力をpreview_lstに残す（preview_lstの←applyは押すたびに入れ替わる）。
 // その行をQwen・museが書いている間は入れない（答えが来たときに、入れたものを上書きしてしまうので）
 async function applyDraft(index, source) {
@@ -1337,7 +1337,7 @@ function paintDraftBatch() {
     $('draftStopButton').disabled = !run || run.stop;
     $('draftStopButton').title = run?.stop ? '今の行が終わったら止めます' : '止める（頼んでいる行が終わったところで）';
     $('clearRowsButton').disabled = Boolean(run) || state.selected.size === 0;
-    $('clearRowsButton').title = '1秒長押しで、選んだ行（表示中）のキャプションを、全部の段落で消す（マークは残す）';
+    $('clearRowsButton').title = '0.7秒長押しで、選んだ行（表示中）のキャプションを、全部の段落で消す（マークは残す）';
     const shown = run || state.draftLastRun;
     const progress = shown ? `(${run ? '実行中' : '終了'}：${shown.cur}/${shown.all})` : '';
     const chosen = state.selected.size ? `${batchIndexes().length}/${state.selected.size}` : '';
@@ -1543,15 +1543,17 @@ function fitColumns() {
 
 const choiceGroup = group => (group === 'pov' ? state.viewChoices.pov.map(c => c.phrase) : state.viewChoices.camera[Number(group.slice(6))]);
 
-// copy all・paste if formatted の行（確定タグのある段落の欄の先頭。looks・place の上。開いた入力欄でも残す）
+// copy all・paste if formatted・del areaの行（確定タグのある段落の欄の先頭。looks・placeの上。開いた入力欄でも残す）
+const AREA_HINT = '0.7秒長押しすると、この欄の入力を全部消します';
 const CLIPS_HTML = '<div class="clips">' +
     '<button type="button" class="copy-all" title="この欄の入力を全部、クリップボードへコピーします">copy all</button>' +
     '<button type="button" class="paste-formatted" title="クリップボードの全部の行が「キー: 語句」のときだけ、この欄の入力を置き換えます">' +
-    'paste if formatted</button></div>';
+    'paste if formatted</button>' +
+    '<button type="button" class="del-area hold" title="0.7秒長押しで、この欄の入力を全部消します">del area</button></div>';
 
 // 欄の表示: 確定タグのキーを並びどおりに、入力欄と同じくキーの名前の下に値を出す。値の無いキーは名前だけ薄く、自動のキー（characters）は自動の値
 // ほかの行（キーの無い文・確定タグに無いキー）は、あれば「その他:」の下に（最後のキーの値の続きに見えないように）。確定タグの無い段落（action・else）は行をそのまま
-// 排他制限の kind の語句が2つ以上ある行には ⚠（CSS）。確定タグのある段落は、先頭に copy all・paste if formatted の行
+// 排他制限のkindの語句が2つ以上ある行には ⚠（CSS）。確定タグのある段落は、先頭にcopy all・paste if formatted・del areaの行
 function cellHtml(section, row) {
     const keys = templateKeys(section);
     const byKey = phrasesByKey(row.texts[section]);
@@ -1958,7 +1960,7 @@ async function choose(button) {
     refreshWords();
 }
 
-// ---- copy all・paste if formatted（確定タグのある段落の欄の先頭の行） ----
+// ---- copy all・paste if formatted・del area（確定タグのある段落の欄の先頭の行） ----
 
 // 押したボタンの行と段落。書いている欄があれば、先に確定する
 function clipTarget(button) {
@@ -2011,6 +2013,21 @@ async function pasteFormatted(button) {
     if (!changed) return;
     refreshAutoMarks(row);
     await track(sendText(row, section, text));
+}
+
+// del area（paste if formattedの右。0.7秒長押し。表の押下から）: 欄の入力を全部（「その他」の行も）消す。書いている欄があれば
+// 先に確定する（その欄なら、書いた分も消える）。空の欄は消さない。行と段落は押したときのもの（長押しの間に欄を描き直しても同じ欄）
+async function deleteArea(index, section) {
+    commitEdit();
+    const row = state.byIndex.get(index);
+    if (!(row.texts[section] || '').trim()) return setStatus(`${row['サムネイル']}の${section}に入力が無いので、消しませんでした`, 'warn');
+    await settled();  // 書いていた分を送り終えてから、消すのを送る
+    row.texts[section] = '';
+    const td = rowElement(row.index)?.querySelector(`td.cell[data-section="${CSS.escape(section)}"]`);
+    if (td) repaintCell(td, section, row);
+    setStatus(`${row['サムネイル']}の${section}を消しました`, 'ok');
+    refreshAutoMarks(row);
+    await track(sendText(row, section, ''));
 }
 
 // ---- 行の選択（クリック: その行だけ / Ctrl: 足し引き / Shift: 最後にクリックした行からの範囲） ----
@@ -2285,7 +2302,7 @@ async function removeDead() {
     setStatus(res.message, 'ok');
 }
 
-// 画像削除（2段目の左端。1秒長押し）: 選んだ行の画像をごみ箱へ移し、その行を削除済みにする（入力は残る）。
+// 画像削除（2段目の左端。0.7秒長押し）: 選んだ行の画像をごみ箱へ移し、その行を削除済みにする（入力は残る）。
 // 削除済みにした行は選択から外す。下書きを頼んでいる間は止める
 async function deleteImages() {
     if (!state.selected.size) return;
@@ -2316,7 +2333,7 @@ function fillMarkFilters(choices) {
     document.querySelectorAll('.clear-marks .hold').forEach(button => {
         const range = markRange(button.dataset.column === 'mark' ? choices.one : choices.many);
         button.textContent = `${range} をクリア`;
-        button.title = `1秒長押しで、全行の ${range} を消す`;
+        button.title = `0.7秒長押しで、全行の ${range} を消す`;
     });
 }
 
@@ -2472,10 +2489,10 @@ function handleMarkKey(event) {
     }
 }
 
-// 長押し（1秒）でマークの列を全行クリア。短く押しただけなら案内だけ出す
-const HOLD_MS = 1000;  // 長押しで実行するまでの時間（ボタンの中の帯もこの時間で満タンになる）
+// 長押し（0.7秒）でマークの列を全行クリア。短く押しただけなら案内だけ出す
+const HOLD_MS = 700;  // 長押しで実行するまでの時間（ボタンの中の帯もこの時間で満タンになる）
 
-// 長押しの1回（1秒でrunを行う）。押している間はボタンの中で帯が伸び、満タンで実行。短く押しただけならhintを出すだけ
+// 長押しの1回（0.7秒でrunを行う）。押している間はボタンの中で帯が伸び、満タンで実行。短く押しただけならhintを出すだけ
 function holdPress(button, run, hint) {
     const ends = ['pointerup', 'pointerleave', 'pointercancel'];
     button.style.setProperty('--hold-ms', `${HOLD_MS}ms`);
@@ -2496,7 +2513,7 @@ function holdPress(button, run, hint) {
     ends.forEach(name => button.addEventListener(name, cancel));
 }
 
-// 長押し（1秒）でrunを行うボタンにする（描き直すボタン（行の←apply）は、表の押下からholdPressへ渡す）
+// 長押し（0.7秒）でrunを行うボタンにする（描き直すボタン（行の←apply）は、表の押下からholdPressへ渡す）
 function holdToRun(button, run, hint) {
     button.addEventListener('pointerdown', () => holdPress(button, run, hint));
 }
@@ -2978,10 +2995,10 @@ function wire() {
     $('selectVisibleButton').addEventListener('click', selectVisible);
     $('selectAllButton').addEventListener('click', selectAll);
     document.querySelectorAll('.clear-marks .hold').forEach(button =>
-        holdToRun(button, () => clearMarks(button.dataset.column), '1秒長押しすると、全行のマークを消します'));
-    holdToRun($('deselectButton'), deselectAll, '1秒長押しすると、選択を解除します');
-    holdToRun($('deleteImagesButton'), deleteImages, '1秒長押しすると、選んだ行の画像をごみ箱へ移します（行は削除済みになり、入力は残ります）');
-    holdToRun($('clearRowsButton'), clearRows, '1秒長押しすると、選んだ行のキャプションを消します（マークは残ります）');
+        holdToRun(button, () => clearMarks(button.dataset.column), '0.7秒長押しすると、全行のマークを消します'));
+    holdToRun($('deselectButton'), deselectAll, '0.7秒長押しすると、選択を解除します');
+    holdToRun($('deleteImagesButton'), deleteImages, '0.7秒長押しすると、選んだ行の画像をごみ箱へ移します（行は削除済みになり、入力は残ります）');
+    holdToRun($('clearRowsButton'), clearRows, '0.7秒長押しすると、選んだ行のキャプションを消します（マークは残ります）');
     document.addEventListener('keydown', handleMarkKey);
 
     $('gridBody').addEventListener('click', event => {
@@ -3005,8 +3022,8 @@ function wire() {
             guarded(draftFill)(Number(draftButton.closest('tr').dataset.index), draftButton.dataset.mode);
             return;
         }
-        if (event.target.closest('.clips')) {  // copy all・paste if formatted の行は、ボタンの外を押しても欄を開かない
-            const clip = event.target.closest('.clips button');
+        if (event.target.closest('.clips')) {  // copy all・paste if formatted・del areaの行は、ボタンの外を押しても欄を開かない
+            const clip = event.target.closest('.clips button:not(.del-area)');  // del areaは長押し（表の押下から）
             if (clip) guarded(clip.classList.contains('copy-all') ? copyAll : pasteFormatted)(clip);
             return;
         }
@@ -3026,7 +3043,7 @@ function wire() {
             if (!event.target.closest('textarea')) startEdit(td);
         }
     });
-    // copy all・paste if formatted を押しても、書いている欄からフォーカスを外さない（押した後で確定してから使う）。
+    // copy all・paste if formatted・del areaを押しても、書いている欄からフォーカスを外さない（押した後で確定してから使う）。
     // 打っているpictureのボタンも同じ（外すと、確定で欄を描き直すので、押したボタンが消える）
     $('gridBody').addEventListener('mousedown', event => {
         const typing = event.target.closest('.choices') && event.target.closest('td') === state.editor?.td;
@@ -3046,8 +3063,16 @@ function wire() {
     $('gridBody').addEventListener('focusin', event => {
         if (event.target.matches('td.hint textarea')) event.target.select();
     });
-    // ←apply（右端の列の欄の1行上）: 1秒長押しで入れる（行を描き直すとボタンも新しくなるので、表の押下から渡す）
+    // ←apply（右端の列の欄の1行上）とdel area（copy allなどの行）: 0.7秒長押しで行う（行や欄を描き直すとボタンも新しくなるので、
+    // 表の押下から渡す。行と段落は押したときに決める）
     $('gridBody').addEventListener('pointerdown', event => {
+        const area = event.target.closest('.clips .del-area');
+        if (area) {
+            const index = Number(area.closest('tr').dataset.index);
+            const section = area.closest('td.cell').dataset.section;
+            holdPress(area, () => deleteArea(index, section), AREA_HINT);
+            return;
+        }
         const apply = event.target.closest('.apply-btn');
         if (!apply || apply.disabled) return;
         const index = Number(apply.closest('tr').dataset.index);

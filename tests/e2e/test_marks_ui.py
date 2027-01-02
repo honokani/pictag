@@ -251,7 +251,7 @@ def test_clear_needs_a_long_press(page, imgs):
     expect(clear_one).to_have_text("A〜L をクリア")
 
     clear_one.click()  # 短く押しただけでは消えない
-    expect(page.locator("#status")).to_have_text("1秒長押しすると、全行のマークを消します")
+    expect(page.locator("#status")).to_have_text("0.7秒長押しすると、全行のマークを消します")
     expect(mark(page, "a.png", "A")).to_have_class("mark-btn on")
 
     clear_one.hover()

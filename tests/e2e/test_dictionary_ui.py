@@ -190,7 +190,7 @@ def test_register_selected_rows_and_unregister_with_a_long_press(page, movies):
 
     unregister = page.locator("#dictUnregisterButton")
     unregister.click()  # 短く押しただけでは消えない
-    expect(page.locator("#status")).to_have_text("1秒長押しすると、選んだ語句を共用辞書から消します")
+    expect(page.locator("#status")).to_have_text("0.7秒長押しすると、選んだ語句を共用辞書から消します")
     expect(dict_row(page, "looks", "standing").locator(".shared-mark")).to_be_visible()
     hold(page, unregister)
     expect(page.locator("#status")).to_have_text("1 件を共用辞書から消しました（入力はそのまま）")
@@ -199,7 +199,7 @@ def test_register_selected_rows_and_unregister_with_a_long_press(page, movies):
 
 
 def test_reset_the_shared_dictionary_with_a_long_press(page, movies, tool, base_dir):
-    # 辞書を初期化（帯の右端。1秒長押し）: 共用辞書を既定に戻す（入力はそのまま。前の共用辞書は shared.json.bak）。girl の並びが
+    # 辞書を初期化（帯の右端。0.7秒長押し）: 共用辞書を既定に戻す（入力はそのまま。前の共用辞書はshared.json.bak）。girlの並びが
     # face だったころの共用辞書も、既定の並び（head）に戻り、表の空の欄にも出る
     assert movies.post("/register_entries", {"phrases": [{"key": "looks", "phrase": "standing"}], "words": []})["success"]
     tool.shared = {**tool.shared, "templates": {**tool.shared["templates"], "girl": ["looks", "face", "clothes", "body"]}}
@@ -213,7 +213,7 @@ def test_reset_the_shared_dictionary_with_a_long_press(page, movies, tool, base_
     reset = page.locator("#dictInitButton")
     expect(reset).to_have_text("辞書を初期化")
     reset.click()  # 短く押しただけでは消えない
-    expect(page.locator("#status")).to_have_text("1秒長押しすると、共用辞書を初期化します（入力はそのまま）")
+    expect(page.locator("#status")).to_have_text("0.7秒長押しすると、共用辞書を初期化します（入力はそのまま）")
     expect(dict_row(page, "looks", "standing").locator(".shared-mark")).to_be_visible()
     hold(page, reset)
     expect(page.locator("#status")).to_have_text(
@@ -644,13 +644,13 @@ def test_the_kind_list_turns_the_exclusive_restriction_on_and_off(page, movies):
 
 
 def test_the_kind_list_deletes_a_kind_with_a_long_press(page, movies):
-    # 右下の kind の「消す」: 短く押すと説明だけ、1秒長押しで kind を消す（語句は表と入力にそのまま）
+    # 右下のkindの「消す」: 短く押すと説明だけ、0.7秒長押しでkindを消す（語句は表と入力にそのまま）
     open_movies(page)
     group_postures(page)
     show_dictionary(page)
     delete = page.locator("#dictKindList .dict-kind").first.locator(".kind-delete")
     delete.click()
-    expect(page.locator("#status")).to_have_text("1秒長押しすると、この kind を消します（語句はそのまま）")
+    expect(page.locator("#status")).to_have_text("0.7秒長押しすると、このkindを消します（語句はそのまま）")
     expect(page.locator("#dictKindList .dict-kind")).to_have_count(1)
     hold(page, delete)
     expect(page.locator("#status")).to_have_text("kind .posture を消しました（語句はそのまま）")
@@ -758,7 +758,7 @@ def test_a_kind_row_or_its_tag_in_the_kind_list_searches_for_it(page, movies):
     kind.locator("input.kind-exclusive").check()
     expect(page.locator("#status")).to_have_text("kind .neckwear に排他制限を付けました")
     kind.locator(".kind-delete").click()
-    expect(page.locator("#status")).to_have_text("1秒長押しすると、この kind を消します（語句はそのまま）")
+    expect(page.locator("#status")).to_have_text("0.7秒長押しすると、このkindを消します（語句はそのまま）")
     kind.locator(".kind-edit").click()
     page.keyboard.press("Escape")
     expect(page.locator("#dictFilter")).to_have_value("")
