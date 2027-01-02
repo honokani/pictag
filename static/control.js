@@ -21,14 +21,14 @@ const state = {
     sideFolded: true,     // 右端の列を「hint ▶」の幅に畳んでいるか（見ることが少ないので最初は畳む。
                           // プロジェクトごとにブラウザに覚える）
     thumbZoomed: false,   // サムネイルを 1.5 倍に広げているか（プロジェクトごとにブラウザに覚える）
-    qwen: false,          // qwen版かmuse版で起動したか（下書きのボタン（🔄🎲📝🃏）とhint_by_qwen・preview_lstを出す）
+    qwen: false,          // qwen版かmuse版で起動したか（下書きのボタン（🔄🎲📝🪙）とhint_by_qwen・preview_lstを出す）
     drafter: 'comfyui',   // 下書きを頼む先（comfyui / muse。--qwenならcomfyui、--museならmuse。知らせの名前と、答えの列の名前を変える）
     draftSamples: 0,       // 下書きのために選ぶ行の数（サーバーの draft.py の SAMPLE_COUNT。表を読んだときに入れる）
     draftExamples: 0,      // 選んだ行のうち、見本にする行の数（draft.py の EXAMPLE_COUNT。残りの行からは、よく使う語句を渡す）
     draftPublic: 0,        // 見本が足りないときに補う、公開の例の数（サーバーの public_samples.SCENES）
     draftSparseLines: 0,   // actionの行（空行を除く）がこの数以下の行は見本にしない（draft.pyのSPARSE_ACTION_LINES）
     draftBusy: new Map(),  // 下書きを頼んでいる行のindex → 押したボタン（mark_overwrite / random_overwrite / mark_draft / random_draft）
-    draftRun: null,        // 選んだ行に1行ずつ頼んでいる間の {mode, cur, all, stop}（💯の右の🔄🎲📝🃏。終わればnull）
+    draftRun: null,        // 選んだ行に1行ずつ頼んでいる間の {mode, cur, all, stop}（💯の右の🔄🎲📝🪙。終わればnull）
     draftLastRun: null,    // 最後に終わったdraftRun（ボタンの下に(終了：今/全部)で、次に押すまで残す）
     thumbBase: null,      // 広げる前のサムネイルの大きさ（px。picture の欄の高さから測る）
     markChoices: {one: [], many: [], auto: []},  // マークの記号（番号の順。排他A〜L、複数★●▲■◆♥♣♠◇♡♧♤、単語①〜㉔）。行のマークは番号で持つ
@@ -821,17 +821,17 @@ function thumbHeadHtml() {
         `<button type="button" class="thumb-zoom" title="${title}" aria-label="${title}">${mark}</button></div></th>`;
 }
 
-// サムネイルの欄の上の1行の説明: トークン数/上限（押すと行を選ぶ）と、qwen版・muse版なら下書きのボタン（左から🔄🎲📝🃏）
+// サムネイルの欄の上の1行の説明: トークン数/上限（押すと行を選ぶ）と、qwen版・muse版なら下書きのボタン（左から🔄🎲📝🪙）
 function thumbLineTitle() {
     const tokens = '上の1行: キャプションのトークン数/上限（押すと行を選ぶ。サムネイルの下の空きも）';
     if (!state.canDraft) return tokens;
     const n = state.draftSamples;
-    return `${tokens} | 🔄🎲📝🃏: ${state.drafter === 'muse' ? 'muse' : 'Qwen（ComfyUI）'}に下書きを頼む。` +
+    return `${tokens} | 🔄🎲📝🪙: ${state.drafter === 'muse' ? 'muse' : 'Qwen（ComfyUI）'}に下書きを頼む。` +
         `選んだ${n}行のうち${state.draftExamples}行を見本に、残りの行からよく使う語句を渡す（見本が足りなければ、` +
         `公開の例（映画の場面）で補う）。🔄📝: 同じマークの行（単語①と複数★の両方 → 単語①だけ・複数★だけを同じ数ずつ → ` +
-        `単語① → 複数★ → 排他A）を先に、足りなければランダムに${n}行 / 🎲🃏: ほかの行からランダムに${n}行。` +
+        `単語① → 複数★ → 排他A）を先に、足りなければランダムに${n}行 / 🎲🪙: ほかの行からランダムに${n}行。` +
         `🔄🎲は答えで欄を上書きする（答えにあるキーと文は入力があっても置き換え、外れる単語のマークの語句は残す。` +
-        `変わる前の入力はpreview_lstに残す） / 📝🃏は答えを${answerLabel()}に入れるだけ（あとで${answerLabel()}の←applyで欄に入れる）`;
+        `変わる前の入力はpreview_lstに残す） / 📝🪙は答えを${answerLabel()}に入れるだけ（あとで${answerLabel()}の←applyで欄に入れる）`;
 }
 
 function headHtml() {
@@ -853,7 +853,7 @@ const answerLabel = () => (state.drafter === 'muse' ? 'hint_by_muse' : 'hint_by_
 // 右端の列の見出しのボタンの名前とtitle（hint_by_qwenは、--museならhint_by_muse・museが返した文面）
 const sideLabel = view => (view === 'hint_by_qwen' ? answerLabel() : view);
 const sideTitle = view => (view === 'hint_by_qwen'
-    ? `${drafterName()}が返した文面（読むだけ。🔄🎲📝🃏で作る）。←applyを1秒長押しすると、答えで欄を上書きする` : SIDE_TITLES[view]);
+    ? `${drafterName()}が返した文面（読むだけ。🔄🎲📝🪙で作る）。←applyを1秒長押しすると、答えで欄を上書きする` : SIDE_TITLES[view]);
 
 // 右端の列に出せるもの: preview。qwen版・muse版はhint_by_qwen・preview・preview_lst
 const sideViews = () => (state.canDraft ? ['hint_by_qwen', 'preview', 'preview_lst'] : ['preview']);
@@ -1203,7 +1203,7 @@ function toggleSide() {
 }
 
 // サムネイルの欄の上の1行: 「トークン数/上限」（超えれば赤。マウスを載せると書き出す文面。ファイル名はサムネイルのtitle）と、
-// qwen版・muse版なら「|」の右に下書きのボタン（🔄🎲📝🃏を横に並べる）。画像とボタンの外を押すと行を選ぶ
+// qwen版・muse版なら「|」の右に下書きのボタン（🔄🎲📝🪙を横に並べる）。画像とボタンの外を押すと行を選ぶ
 const thumbLineHtml = row => `<div class="thumb-line">${tokensHtml(row)}` +
     `${state.canDraft ? `<span class="thumb-sep">|</span>${draftButtonsHtml(row)}` : ''}</div>`;
 
@@ -1217,9 +1217,9 @@ function tokensHtml(row) {
 const isSample = row => !row.is_dead && Boolean(row.caption)
     && (row.texts.action || '').split('\n').filter(line => line.trim()).length > state.draftSparseLines;
 
-// 下書きのボタン（左から🔄🎲📝🃏）: 見本の選び方（mark_〜は同じマークの行を先に、random_〜はほかの行からランダムに）と、
+// 下書きのボタン（左から🔄🎲📝🪙）: 見本の選び方（mark_〜は同じマークの行を先に、random_〜はほかの行からランダムに）と、
 // 答えの入れ方（〜_overwriteは答えで欄を上書きし、〜_draftは答えをhint_by_qwenに入れるだけ。あとで←applyで上書きする）の2×2
-const DRAFT_BUTTONS = [['mark_overwrite', '🔄'], ['random_overwrite', '🎲'], ['mark_draft', '📝'], ['random_draft', '🃏']];
+const DRAFT_BUTTONS = [['mark_overwrite', '🔄'], ['random_overwrite', '🎲'], ['mark_draft', '📝'], ['random_draft', '🪙']];
 const DRAFT_MARKS = Object.fromEntries(DRAFT_BUTTONS);
 
 // 下書きのボタン（qwen版・muse版だけ。サムネイルの欄の上の1行）: 選ぶ行の数（state.draftSamples）だけ選び、そのうち
@@ -1247,7 +1247,7 @@ function draftButtonsHtml(row) {
     return `<span class="draft-buttons">${DRAFT_BUTTONS.map(button).join('')}</span>`;
 }
 
-// 下書きのボタン（🔄🎲📝🃏）と←applyだけを描き直す（キャプションが変わると、見本にできる行の数も変わる。書いている行の←applyは
+// 下書きのボタン（🔄🎲📝🪙）と←applyだけを描き直す（キャプションが変わると、見本にできる行の数も変わる。書いている行の←applyは
 // 押せない）
 function paintDraftButtons() {
     if (!state.canDraft) return;
@@ -1263,7 +1263,7 @@ function paintDraftButtons() {
     }
 }
 
-// 🔄🎲📝🃏: Qwen（ComfyUI）かmuseに下書きさせる。🔄🎲は答えで欄を上書きし、📝🃏は答えをhint_by_qwenに入れるだけ（数秒。
+// 🔄🎲📝🪙: Qwen（ComfyUI）かmuseに下書きさせる。🔄🎲は答えで欄を上書きし、📝🪙は答えをhint_by_qwenに入れるだけ（数秒。
 // ComfyUIが初めてQwenを読むときは数十秒）
 async function draftFill(index, mode) {
     commitEdit();
@@ -1321,7 +1321,7 @@ async function applyDraft(index, source) {
 const batchWay = mode => `${mode.startsWith('random_') ? 'ほかの行からランダムに' : '同じマークの行から'}見本を選んで下書きし、` +
     (mode.endsWith('_overwrite') ? '答えで欄を上書きする' : `答えを${answerLabel()}に入れる（欄は変えない）`);
 
-// 💯の右の🔄🎲📝🃏と⏹を描き直す: 🔄🎲📝🃏は、行を選んでいて頼んでいないときだけ押せる（押した方は⏳）。⏹は頼んでいる間だけ。
+// 💯の右の🔄🎲📝🪙と⏹を描き直す: 🔄🎲📝🪙は、行を選んでいて頼んでいないときだけ押せる（押した方は⏳）。⏹は頼んでいる間だけ。
 // ボタンの下に、頼んでいる間は(実行中：今/全部)、終われば(終了：今/全部)（次に押すまで残す）。その右に、今選んでいる行の
 // 頼む行（表示中で削除済みでない行）/選んだ行（選んでいないときは出さない）。頼んでいる間に行を選び直しても、進みは残る
 function paintDraftBatch() {
@@ -1349,7 +1349,7 @@ function paintDraftBatch() {
 // 💯の右のボタンで扱う行: 選んだ行のうち、表示中で削除済みでない行（表の上から）
 const batchIndexes = () => visibleIndexes().filter(i => state.selected.has(i) && !state.byIndex.get(i).is_dead);
 
-// 💯の右の🔄🎲📝🃏: 選んだ行（表示中。削除済みは除く）に、上から1行ずつ、行のボタンと同じ処理で頼む。1行ずつ答えを入れてから
+// 💯の右の🔄🎲📝🪙: 選んだ行（表示中。削除済みは除く）に、上から1行ずつ、行のボタンと同じ処理で頼む。1行ずつ答えを入れてから
 // 次の行を頼むので、次の行の見本は、入れた行も含めて選び直す。エラーならそこで止め、⏹なら頼んでいる行が終わったところで止める。
 // ボタンの下に進み（(実行中：今/全部)。終わると(終了：今/全部)で、次に押すまで残す。paintDraftBatch）
 async function draftBatch(mode) {

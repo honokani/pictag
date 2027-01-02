@@ -763,7 +763,7 @@ def test_draft_fill_sends_what_is_written_but_not_the_previous_draft(comfyui_api
 
 @pytest.mark.parametrize("mode", pictag.DRAFT_MODES)
 def test_every_draft_button_sends_what_is_written(comfyui_api, comfy, mode):
-    # 🔄・🎲・📝・🃏 のどれでも送る
+    # 🔄・🎲・📝・🪙 のどれでも送る
     row = comfyui_api.row_index(ASK)
     comfyui_api.write(row, "view: from side, guy POV", section="picture")
     assert comfyui_api.draft_fill(row, mode=mode)["success"]
@@ -772,7 +772,7 @@ def test_every_draft_button_sends_what_is_written(comfyui_api, comfy, mode):
 
 @pytest.mark.parametrize("mode", pictag.DRAFT_MODES)
 def test_every_draft_button_asks_to_rewrite_what_is_written(comfyui_api, comfy, mode):
-    # どのボタンも、書いてあるものを参考にして全部書き直すよう頼む（上書きは答えで置き換え、📝・🃏の下書きもあとで←applyで
+    # どのボタンも、書いてあるものを参考にして全部書き直すよう頼む（上書きは答えで置き換え、📝・🪙の下書きもあとで←applyで
     # 上書きするので、「そのまま残して」とは頼まない）
     row = comfyui_api.row_index(ASK)
     comfyui_api.write(row, "view: from side, guy POV", section="picture")
@@ -849,7 +849,7 @@ def test_overwrite_replaces_filled_fields_and_keeps_word_mark_words(comfyui_api,
 
 @pytest.mark.parametrize("mode", ["mark_draft", "random_draft"])
 def test_draft_only_buttons_leave_the_fields_and_keep_the_answer_for_hint_by_qwen(comfyui_api, tool, mode):
-    # 📝・🃏: 答えをhint_by_qwen（data_work/<フォルダ名>/qwen/<画像名>.txt）に残すだけで、欄は変えない（書き換えた時刻も
+    # 📝・🪙: 答えをhint_by_qwen（data_work/<フォルダ名>/qwen/<画像名>.txt）に残すだけで、欄は変えない（書き換えた時刻も
     # 付けず、前の下書きの記録もpreview_lstも作らない）。あとで←applyで上書きする
     row = comfyui_api.row_index(ASK)
     comfyui_api.write(row, "looks: sitting")
@@ -1035,7 +1035,7 @@ def test_draft_fill_never_takes_rows_with_two_action_lines_or_fewer(comfyui_api,
 
 @pytest.mark.parametrize("mode", ["random_overwrite", "random_draft"])
 def test_draft_fill_random_takes_samples_from_the_whole_project(comfyui_api, comfy, monkeypatch, mode):
-    # 🎲・🃏: その行と削除済みを除く、キャプションのある行からランダムに32個（下の行も）。そのうち8個が見本、残りから語句
+    # 🎲・🪙: その行と削除済みを除く、キャプションのある行からランダムに32個（下の行も）。そのうち8個が見本、残りから語句
     row = comfyui_api.row_index("r05.png")
     res = comfyui_api.draft_fill(row, mode=mode)  # ほかの行はr00〜r04・r06〜r31の31行だけ
     assert res["success"] and res["public"] == 0, res

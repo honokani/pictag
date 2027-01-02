@@ -39,7 +39,7 @@ data_out/<フォルダ名>/captions_dead/<画像名>.caption  # 元フォルダ�
 data_out/<フォルダ名>/table.json                  # 画像 × 段落の入力（マーク・行ごとの書き換えた時刻も）
 data_out/<フォルダ名>/tgt_path.txt                # 画像ディレクトリの絶対パス
 data_work/<フォルダ名>/                           # サムネイル
-data_work/<フォルダ名>/qwen/<画像名>.txt           # Qwen・museの答え（🔄🎲📝🃏。右端の列のhint_by_qwen、muse版ではhint_by_museで見る）
+data_work/<フォルダ名>/qwen/<画像名>.txt           # Qwen・museの答え（🔄🎲📝🪙。右端の列のhint_by_qwen、muse版ではhint_by_museで見る）
 data_work/<フォルダ名>/qwen/<画像名>.json          # Qwen・museが欄に入れたもの（押し直したときに置き換える下書き）
 data_work/<フォルダ名>/qwen/<画像名>.last.json     # 🔄🎲・←applyで欄が変わる前の入力（右端の列のpreview_lst。1つだけ）
 data_work/shared.json                            # 共用辞書（語句・単語、確定タグ、kind。全プロジェクト共通）
@@ -78,7 +78,7 @@ groups.py          # kind（名前・前後の決まり・排他制限）
 subjects.py        # 人物などの段落の自動命名、characters、view の選択肢
 marks.py           # マーキング
 tokens.py          # トークン数（Qwen3-VL のトークナイザー）
-draft.py           # 下書き（🔄🎲📝🃏）の、頼む先に依らない部分: 送る文面、見本の選び方、答えの分け方と入れ方（qwen版・muse版で同じ）
+draft.py           # 下書き（🔄🎲📝🪙）の、頼む先に依らない部分: 送る文面、見本の選び方、答えの分け方と入れ方（qwen版・muse版で同じ）
 comfyui.py         # qwen版の下書き: ComfyUI（TextGenerate。Qwen3.5 9B）に2段で頼む
 muse.py            # muse版の下書き: 動いているmuse（llama-server）に、画像と文面を1回で送る
 verbs.py           # action の文の動詞の形（is doing / does）を動詞ごとに数え、それぞれ多い方にそろえる（綴りは lemminflect）
