@@ -20,15 +20,18 @@ from subjects import base_name
 
 PICTURE = ["place", "characters", "vibes", "view", "extra", "overlay"]
 SUBJECT = ["looks", "clothes", "body"]
-# ひな形のpictureのextra・overlayとelseに添える、書くもの（extraは場面の物で、吹き出し・文字・記号（ハートなど）・隠しはoverlayへ。
-# 人物の汗や涙などは、その人物の段落へ。overlayは画像の上に描いた物（ハート・星・キラキラの記号も）で、人物に描いた汗などはその
-# 人物のlooksへ。elseの例には、actionの文に書く姿勢を入れない）
+# ひな形のpictureのextra・overlayとelseに添える、書くもの（extraは場面の物で、吹き出し・画像の上に足した文字（captions）・記号
+# （ハートなど）・隠しはoverlayへ。人物の汗や涙などは、その人物の段落へ。overlayは画像の上に描いた物だけ（ハート・星・キラキラの
+# 記号も）で、場面の中の文字や印はoverlayでない（人物の汗はlooks、顔に書いた文字はheadのある段落ならhead、身に着けたIDバッジは
+# clothes、文字のある看板はextra）。elseの例には、actionの文に書く姿勢を入れない）
 EXTRA_LINE = ("  - extra: (other notable things in the scene that place does not name, such as objects; "
-              "speech bubbles, text, symbols such as floating hearts, and censoring go to overlay; "
+              "speech bubbles, captions, symbols such as floating hearts, and censoring go to overlay; "
               "nothing about the characters, such as sweat drops or tears, which go to that character's section)")
-OVERLAY_LINE = ("  - overlay: (what is drawn over the picture rather than in the scene, such as speech bubbles, text, "
+OVERLAY_LINE = ("  - overlay: (only what is drawn over the picture, not part of the scene, such as speech bubbles, captions, "
                 "sound effects, symbols such as floating hearts, stars or sparkles, or censoring such as a mosaic; "
-                "a mark drawn on a character, such as a sweat drop, goes to that character's looks)")
+                "text or marks in the scene are not overlay: a sweat drop on a character goes to that character's looks, "
+                "text written on a character's face to head if there is a head key, a worn item such as an ID badge to "
+                "clothes, and a sign with text to extra)")
 ELSE_LINE = "  - (only main characters that are not people, such as an animal or a monster; e.g. dog: brown fur, long ears)"
 # ひな形の人物の段落のキーに添える、書くもの（looksは一時的なもの（視線はactionへ）。headは顔と髪で、変わらないものと部位の今の状態（closed eyesなど）。clothes・bodyは普遍的なもの。headの無い段落では、髪はbody、部位の状態はlooks）
 LOOKS_LINE = ("  - looks: (temporary states only, such as expression; the state of a part of the face or hair, such as open mouth, "
@@ -36,7 +39,7 @@ LOOKS_LINE = ("  - looks: (temporary states only, such as expression; the state 
 HEAD_LINE = ("  - head: (the face and hair: permanent features such as eye color and long hair, and the current state of a part "
              "such as closed eyes or open mouth; a smile goes to looks, a head tilt to action, and a hat or a hair accessory "
              "such as a hair tie to clothes)")
-CLOTHES_LINE = "  - clothes: (what the character always wears, including accessories such as a hair tie)"
+CLOTHES_LINE = "  - clothes: (what the character always wears, including accessories such as a hair tie or an ID badge)"
 BODY_LINE = "  - body: (permanent features of the body, such as dark skin; also hair when the section has no head key)"
 
 
