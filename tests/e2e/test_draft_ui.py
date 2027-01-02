@@ -261,7 +261,7 @@ def test_dice_overwrites_with_samples_from_the_whole_project(page, project, comf
 
 @pytest.mark.parametrize("button", [memo, coin])
 def test_draft_only_buttons_keep_the_fields_and_apply_puts_the_answer_in(page, project, comfyui_mode, button):
-    # 📝・🪙: 答えを右端の列のhint_by_qwenに入れるだけで、欄は変えない。hint_by_qwenの欄の1行上の←applyを1秒長押しすると、
+    # 📝・🪙: 答えを右端の列のhint_by_qwenに入れるだけで、欄は変えない。hint_by_qwenの欄の1行上の←applyを0.7秒長押しすると、
     # 🔄と同じく答えで欄を上書きする（短く押すと説明だけ）。答えの無い行には出さない
     project.write(project.row_index(ASK), "looks: sitting")
     project.save()
@@ -279,11 +279,11 @@ def test_draft_only_buttons_keep_the_fields_and_apply_puts_the_answer_in(page, p
     expect(row(page, LAST).locator("td.hint *")).to_have_count(0)  # 答えの無い行は空（←applyも出さない）
     apply = apply_button(page, ASK)
     expect(apply).to_have_text("←apply")
-    expect(apply).to_have_attribute("title", re.compile("^1秒長押しで、hint_by_qwenの答えで、この行の欄を上書きする"))
+    expect(apply).to_have_attribute("title", re.compile("^0.7秒長押しで、hint_by_qwenの答えで、この行の欄を上書きする"))
     top, field = apply.bounding_box(), side_field(page, ASK).bounding_box()
     assert top["y"] + top["height"] <= field["y"] + 0.5 and abs(top["x"] - field["x"]) <= 2  # 欄の1行上の左
     apply.click()
-    expect(page.locator("#status")).to_have_text("1秒長押しすると、hint_by_qwenの答えで、この行の欄を上書きします")
+    expect(page.locator("#status")).to_have_text("0.7秒長押しすると、hint_by_qwenの答えで、この行の欄を上書きします")
     expect(girl_lines(page, ASK)).to_have_text(["looks: sitting"])
     hold(page, apply_button(page, ASK))
     expect(girl_lines(page, ASK)).to_have_text(["looks: standing", "clothes: red dress"])
@@ -294,7 +294,7 @@ def test_draft_only_buttons_keep_the_fields_and_apply_puts_the_answer_in(page, p
 
 
 def test_preview_lst_keeps_the_fields_before_an_overwrite_and_apply_swaps_them(page, project, comfyui_mode):
-    # 🔄で欄が変わると、変わる前の入力をpreview_lstに残す（キャプションの形。1つだけ）。preview_lstの←applyを1秒長押しすると、
+    # 🔄で欄が変わると、変わる前の入力をpreview_lstに残す（キャプションの形。1つだけ）。preview_lstの←applyを0.7秒長押しすると、
     # その入力に戻し、戻す前の入力がpreview_lstに入る（押すたびに入れ替わる）
     project.write(project.row_index(ASK), "looks: sitting")
     project.save()
@@ -308,7 +308,7 @@ def test_preview_lst_keeps_the_fields_before_an_overwrite_and_apply_swaps_them(p
     expect(girl_lines(page, ASK)).to_have_text(["looks: standing", "clothes: red dress"])
     expect(side_field(page, ASK)).to_have_value(before)
     after = row_of(project, ASK)["caption"]
-    expect(apply_button(page, ASK)).to_have_attribute("title", re.compile("^1秒長押しで、この行の欄をpreview_lstの入力に戻す"))
+    expect(apply_button(page, ASK)).to_have_attribute("title", re.compile("^0.7秒長押しで、この行の欄をpreview_lstの入力に戻す"))
     hold(page, apply_button(page, ASK))
     expect(girl_lines(page, ASK)).to_have_text(["looks: sitting"])
     expect(side_field(page, ASK)).to_have_value(after)
@@ -320,7 +320,7 @@ def test_preview_lst_keeps_the_fields_before_an_overwrite_and_apply_swaps_them(p
 
 
 def test_preview_lst_of_an_empty_row_has_apply_to_bring_it_back(page, project, comfyui_mode):
-    # 空の行を🔄で上書きすると、preview_lstは空の欄と←apply（1秒長押しで空に戻す）
+    # 空の行を🔄で上書きすると、preview_lstは空の欄と←apply（0.7秒長押しで空に戻す）
     open_project(page)
     open_side(page)
     side_view(page, "preview_lst").click()
@@ -422,7 +422,7 @@ def test_muse_uses_the_same_buttons_and_names_the_answer_hint_by_muse(page, proj
     expect(side).to_have_text("hint_by_muse")
     expect(side).to_have_attribute("title", re.compile("^museが返した文面"))
     expect(side_field(page, ASK)).to_have_value(ANSWER)
-    expect(apply_button(page, ASK)).to_have_attribute("title", re.compile("^1秒長押しで、hint_by_museの答えで"))
+    expect(apply_button(page, ASK)).to_have_attribute("title", re.compile("^0.7秒長押しで、hint_by_museの答えで"))
     memo(page, SPARE).click()
     expect(page.locator("#status")).to_have_text(
         f"{SPARE}の答えをhint_by_museに入れました（欄は変えていません。hint_by_museの←applyで欄に入れます）")
@@ -568,7 +568,7 @@ def test_progress_stays_beside_the_rows_selected_while_running(page, project, co
 
 
 def hold(page, button):
-    """1秒長押し（押している間はボタンの中で帯が伸び、満タンで実行）"""
+    """0.7秒長押し（押している間はボタンの中で帯が伸び、満タンで実行）"""
     button.hover()
     page.mouse.down()
     page.wait_for_timeout(1300)
@@ -586,7 +586,7 @@ def girl_lines(page, name):
 
 
 def test_clear_button_clears_the_selected_rows_on_a_long_press_and_keeps_the_marks(page, project, comfyui_mode, trash):
-    # ⏹の右の🧹: 1秒長押しで、選んだ行（表示中。削除済みは除く）のキャプションを、全部の段落で消す。マークは残す。
+    # ⏹の右の🧹: 0.7秒長押しで、選んだ行（表示中。削除済みは除く）のキャプションを、全部の段落で消す。マークは残す。
     # 短く押すと説明だけ
     index = {r["サムネイル"]: r["index"] for r in project.rows()}
     project.post("/set_mark", {"rows": [index["r03.png"]], "mark": 0})
@@ -597,7 +597,7 @@ def test_clear_button_clears_the_selected_rows_on_a_long_press_and_keeps_the_mar
     select(page, "r03.png", "r05.png", "r07.png")
     button = page.locator("#clearRowsButton")
     button.click()
-    expect(page.locator("#status")).to_have_text("1秒長押しすると、選んだ行のキャプションを消します（マークは残ります）")
+    expect(page.locator("#status")).to_have_text("0.7秒長押しすると、選んだ行のキャプションを消します（マークは残ります）")
     expect(girl_lines(page, "r03.png")).to_have_text(["looks: pose3"])  # 短く押しただけでは消えない
     hold(page, button)
     expect(page.locator("#status")).to_have_text("選んだ2行のキャプションを消しました（マークは残しています）")

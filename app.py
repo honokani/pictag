@@ -1944,7 +1944,7 @@ def unregister_entries():
 
 @app.route('/reset_shared', methods=['POST'])
 def reset_shared():
-    """辞書を初期化（辞書画面の帯の右端。1秒長押し）: 共用辞書を既定に戻す（入力はそのまま。前の共用辞書は shared.json.bak）"""
+    """辞書を初期化（辞書画面の帯の右端。0.7秒長押し）: 共用辞書を既定に戻す（入力はそのまま。前の共用辞書はshared.json.bak）"""
     backed_up = caption_tool.reset_shared()
     kept = '。前の共用辞書は shared.json.bak に控えました' if backed_up else ''
     return dictionary_result(backed_up is not None, f'共用辞書を初期化しました（入力はそのまま{kept}）')
