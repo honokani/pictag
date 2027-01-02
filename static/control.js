@@ -1278,19 +1278,20 @@ async function draftFill(index, mode) {
             return false;
         }
         replaceRow(res.row);
-        const samples = res.public ? `見本のうち${res.public}行は公開の例。` : '';
+        // 公開の例で補ったときだけ、その数を添える（答えの見える所とpreview_lstは知っているので書かない）
+        const samples = res.public ? `見本のうち${res.public}行は公開の例` : '';
         if (mode.endsWith('_draft')) {  // 欄は変えない（答えはサーバーがすぐ書く。保存は要らない）
-            setStatus(`${name}の答えを${answerLabel()}に入れました（${samples}欄は変えていません。${answerLabel()}の←applyで欄に入れます）`, 'ok');
+            setStatus(`${name}の答えを${answerLabel()}に入れました（${samples ? `${samples}。` : ''}欄は変えていません。${answerLabel()}の←applyで欄に入れます）`, 'ok');
             return true;
         }
-        const note = `${samples}${drafterName()}の答えは${answerLabel()}で見られます`;
+        const note = samples ? `（${samples}）` : '';
         if (!res.filled.length) {
-            setStatus(`${name}: 入れられる答えがありませんでした（${note}）`, 'warn');
+            setStatus(`${name}: 入れられる答えがありませんでした${note}`, 'warn');
             return true;
         }
         setDirty(true);
         refreshWords();
-        setStatus(`${name}の${res.filled.join('・')}を上書きしました（${note}。変わる前の入力はpreview_lstにあります）`, 'ok');
+        setStatus(`${name}の${res.filled.join('・')}を上書きしました${note}`, 'ok');
         return true;
     } finally {
         state.draftBusy.delete(index);
@@ -1314,7 +1315,7 @@ async function applyDraft(index, source) {
     refreshWords();
     paintDraftButtons();  // キャプションが変わると、見本にできる行の数も変わる
     const how = source === 'answer' ? `${answerLabel()}の答えで上書きしました` : 'preview_lstの入力に戻しました';
-    setStatus(`${name}の${res.filled.join('・')}を、${how}（変わる前の入力はpreview_lstにあります）`, 'ok');
+    setStatus(`${name}の${res.filled.join('・')}を、${how}`, 'ok');
 }
 
 // 💯の右のボタンの説明の、見本の選び方と答えの入れ方（行のボタンと同じ）
