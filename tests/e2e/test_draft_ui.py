@@ -1,4 +1,4 @@
-"""下書きの画面（Playwright）: 🔄🎲📝🃏と、右端の列のhint_by_qwen・preview_lst（ComfyUIとmuseは偽物）"""
+"""下書きの画面（Playwright）: 🔄🎲📝🪙と、右端の列のhint_by_qwen・preview_lst（ComfyUIとmuseは偽物）"""
 import random
 import re
 from itertools import pairwise
@@ -118,12 +118,12 @@ def memo(page, name):
     return row(page, name).locator('.draft-btn[data-mode="mark_draft"]')
 
 
-def joker(page, name):
-    """🃏: 🎲と同じく見本を選び、答えをhint_by_qwenに入れるだけ（欄は変えない）"""
+def coin(page, name):
+    """🪙: 🎲と同じく見本を選び、答えをhint_by_qwenに入れるだけ（欄は変えない）"""
     return row(page, name).locator('.draft-btn[data-mode="random_draft"]')
 
 
-MODES = ["mark_overwrite", "random_overwrite", "mark_draft", "random_draft"]  # 🔄・🎲・📝・🃏
+MODES = ["mark_overwrite", "random_overwrite", "mark_draft", "random_draft"]  # 🔄・🎲・📝・🪙
 
 
 def side_view(page, view):
@@ -153,7 +153,7 @@ def select(page, *names):
 
 
 def test_draft_buttons_sit_right_of_the_tokens_above_the_thumbnail(page, project, comfyui_mode):
-    # tokenと下書きの列は無く、サムネイルの欄の上の1行に「トークン数/上限 | 🔄🎲📝🃏」（ボタンは横に並べる）。空いた幅（tokenの56pxと
+    # tokenと下書きの列は無く、サムネイルの欄の上の1行に「トークン数/上限 | 🔄🎲📝🪙」（ボタンは横に並べる）。空いた幅（tokenの56pxと
     # 下書きの列の28px）は、girlからelseまでの畳んでいない列に等分する（1行がサムネイルより広い分は、サムネイルの欄が使う）
     open_project(page)
     open_side(page)  # 右端の列を開く（畳んでいると、残りの幅も段落の列へ配るため）
@@ -164,14 +164,14 @@ def test_draft_buttons_sit_right_of_the_tokens_above_the_thumbnail(page, project
     expect(rewriter(page, ASK)).to_have_text("🔄")
     expect(dice(page, ASK)).to_have_text("🎲")
     expect(memo(page, ASK)).to_have_text("📝")
-    expect(joker(page, ASK)).to_have_text("🃏")
+    expect(coin(page, ASK)).to_have_text("🪙")
     expect(row(page, ASK).locator(".draft-btn")).to_have_count(4)
     line = row(page, ASK).locator("td.thumb .thumb-line")
     expect(line.locator(".tokens")).to_have_text(re.compile(r"^\d+/507$"))
     expect(line.locator(".thumb-sep")).to_have_text("|")
     boxes = [line.locator(".tokens").bounding_box(), line.locator(".thumb-sep").bounding_box(),
-             *(button(page, ASK).bounding_box() for button in (rewriter, dice, memo, joker))]
-    for left, right in pairwise(boxes):  # 左からトークン数・|・🔄・🎲・📝・🃏を1行に
+             *(button(page, ASK).bounding_box() for button in (rewriter, dice, memo, coin))]
+    for left, right in pairwise(boxes):  # 左からトークン数・|・🔄・🎲・📝・🪙を1行に
         assert right["x"] >= left["x"] + left["width"] - 0.5
         assert abs(right["y"] + right["height"] / 2 - (left["y"] + left["height"] / 2)) <= 3
     img = row(page, ASK).locator("td.thumb img").bounding_box()
@@ -185,7 +185,7 @@ def test_draft_buttons_sit_right_of_the_tokens_above_the_thumbnail(page, project
 
 
 def test_a_line_wider_than_the_thumbnail_takes_its_overflow_from_the_spare(page, project, comfyui_mode):
-    # pictureを畳んだまま開くと、サムネイルは既定の96pxで、上の1行（トークン数/上限 | 🔄🎲📝🃏）の方が広い。サムネイルの欄は
+    # pictureを畳んだまま開くと、サムネイルは既定の96pxで、上の1行（トークン数/上限 | 🔄🎲📝🪙）の方が広い。サムネイルの欄は
     # 1行の幅に広がり、空いた幅（56 + 28px）からその分を引いた残りを、girlからelseまでの畳んでいない列に等分する（actionは、
     # pictureが測れていないので220px）
     open_project(page)
@@ -215,13 +215,13 @@ def test_buttons_fill_up_with_public_samples_when_short(page, project, comfyui_m
     open_project(page)
     expect(rewriter(page, ASK)).to_be_enabled()
     expect(rewriter(page, ASK)).to_have_attribute("title", re.compile("が1行なので、公開の例（映画の場面）を7行足す"))
-    expect(joker(page, "r00.png")).to_have_attribute("title", re.compile("が0行なので、公開の例（映画の場面）を8行足す"))  # 自分の行は見本にしない
+    expect(coin(page, "r00.png")).to_have_attribute("title", re.compile("が0行なので、公開の例（映画の場面）を8行足す"))  # 自分の行は見本にしない
     rewriter(page, ASK).click()
     expect(page.locator("#status")).to_contain_text("見本のうち7行は公開の例")
 
 
 def test_draft_buttons_are_redrawn_when_a_caption_changes(page, project, comfyui_mode):
-    # ほかの行のキャプションが変わると、見本にできる行の数も変わるので、上の1行の🔄🎲📝🃏を描き直す（titleの、公開の例で補う行の数）
+    # ほかの行のキャプションが変わると、見本にできる行の数も変わるので、上の1行の🔄🎲📝🪙を描き直す（titleの、公開の例で補う行の数）
     keep_samples(project, 1)
     open_project(page)
     expect(rewriter(page, ASK)).to_have_attribute("title", re.compile("公開の例（映画の場面）を7行足す"))  # 見本にできるのはr00の1行
@@ -229,7 +229,7 @@ def test_draft_buttons_are_redrawn_when_a_caption_changes(page, project, comfyui
     action.click()
     action.locator('textarea[data-key=""]').fill("girl waves.")  # actionが2行以下の行は見本にしない
     page.evaluate("document.activeElement.blur()")
-    for button in (rewriter, dice, memo, joker):
+    for button in (rewriter, dice, memo, coin):
         expect(button(page, ASK)).to_have_attribute("title", re.compile("公開の例（映画の場面）を8行足す"))
 
 
@@ -259,9 +259,9 @@ def test_dice_overwrites_with_samples_from_the_whole_project(page, project, comf
     assert f"looks: pose{SAMPLE_COUNT + 1}" in comfy.prompts[0]["prompt"]["tg"]["inputs"]["prompt"]  # 下の行も選び、見本に入る
 
 
-@pytest.mark.parametrize("button", [memo, joker])
+@pytest.mark.parametrize("button", [memo, coin])
 def test_draft_only_buttons_keep_the_fields_and_apply_puts_the_answer_in(page, project, comfyui_mode, button):
-    # 📝・🃏: 答えを右端の列のhint_by_qwenに入れるだけで、欄は変えない。hint_by_qwenの欄の1行上の←applyを1秒長押しすると、
+    # 📝・🪙: 答えを右端の列のhint_by_qwenに入れるだけで、欄は変えない。hint_by_qwenの欄の1行上の←applyを1秒長押しすると、
     # 🔄と同じく答えで欄を上書きする（短く押すと説明だけ）。答えの無い行には出さない
     project.write(project.row_index(ASK), "looks: sitting")
     project.save()
@@ -410,9 +410,9 @@ def test_apply_waits_while_the_row_is_written(page, project, comfyui_mode):
 
 
 def test_muse_uses_the_same_buttons_and_names_the_answer_hint_by_muse(page, project, muse_mode, muse):
-    # --museでは、同じ🔄🎲📝🃏がmuseに頼む。見出し・ボタン・知らせはmuseと書き、答えの列の名前はhint_by_muse
+    # --museでは、同じ🔄🎲📝🪙がmuseに頼む。見出し・ボタン・知らせはmuseと書き、答えの列の名前はhint_by_muse
     open_project(page)
-    expect(page.locator("#gridHead th.thumb-head")).to_have_attribute("title", re.compile("🔄🎲📝🃏: museに下書きを頼む"))
+    expect(page.locator("#gridHead th.thumb-head")).to_have_attribute("title", re.compile("🔄🎲📝🪙: museに下書きを頼む"))
     expect(rewriter(page, ASK)).to_have_attribute("title", re.compile("^museで、この行の"))
     rewriter(page, ASK).click()
     expect(girl_lines(page, ASK)).to_have_text(["looks: standing", "clothes: red dress"])
@@ -473,10 +473,10 @@ ANSWER3 = ("picture:\n  - place: hilltop\n\naction:\n  - girl waves.\n  - girl s
 
 
 def test_head_buttons_sit_right_of_the_pin_with_stop_and_clear_at_the_right_end(page, project, comfyui_mode):
-    # 📍・💯の右に🔄・🎲・📝・🃏を横に並べ、その右に⏹、右端に🧹。行を選んでいないときは押せない（⏹は頼んでいる間だけ押せる）
+    # 📍・💯の右に🔄・🎲・📝・🪙を横に並べ、その右に⏹、右端に🧹。行を選んでいないときは押せない（⏹は頼んでいる間だけ押せる）
     open_project(page)
     buttons = page.locator("#draftBatch button")
-    expect(buttons).to_have_text(["🔄", "🎲", "📝", "🃏", "⏹", "🧹"])
+    expect(buttons).to_have_text(["🔄", "🎲", "📝", "🪙", "⏹", "🧹"])
     jump = page.locator("#tokenJumpButton").bounding_box()
     boxes = [buttons.nth(i).bounding_box() for i in range(6)]
     assert boxes[0]["x"] >= jump["x"] + jump["width"]
