@@ -156,13 +156,13 @@ td.cell .ln.conflict:not(:has(> .key))::before, td.cell .ln.conflict .val::befor
 /* キーの名前（表示中の欄も入力欄も同じ見た目。高さは表の1行 14px × 1.5 と同じ）。値はその下の行。ほかの行の前の「その他:」も同じ */
 td.cell .ln .key, td.cell .others, td.cell .field-key { font-size: 12px; line-height: 21px; color: #666; }
 td.cell .ln.empty .key { color: #b8b8b8; }
-/* copy all・paste if formatted（確定タグのある段落の欄の先頭。looks・place の上の1行。開いた入力欄でも同じ所） */
+/* copy all・paste if formatted・del area（確定タグのある段落の欄の先頭。looks・placeの上の1行。開いた入力欄でも同じ所） */
 td.cell .clips { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-bottom: 2px; cursor: default; }  /* 細い欄（サムネイルを広げたとき）は2段 */
 td.cell .clips button { padding: 0 5px; border-radius: 3px; border-color: #ccc; color: #444; font-size: 12px; line-height: 1.6; }
 
 /* picture の列は、🎥 の行を1行に並べた幅（最後のボタンの右端 + 10px）の 66%（幅は JS が測って --picture-width に入れる。🎥 のボタンは2段に折り返す）。
-   actionの列は、220pxにpictureの空けた幅を足した幅（--action-extra = pictureの空けた幅。JSが入れる）。残りの幅はhintの列
-   （hintが無いときはpreview）。右端の列を畳んでいるときは、pictureも、残りの幅を
+   actionの列は、220pxにpictureの空けた幅を足した幅（--action-extra = pictureの空けた幅。JSが入れる）。残りの幅は右端の列。
+   右端の列を畳んでいるときは、pictureも、残りの幅を
    actionのほかの列と同じだけもらう（--give） */
 td.cell[data-section="picture"] { width: calc(var(--picture-width, 420px) + var(--give, 0px)); min-width: calc(var(--picture-width, 420px) + var(--give, 0px)); }
 td.cell[data-section="action"] { width: calc(220px + var(--action-extra, 0px) - var(--lend, 0px)); min-width: calc(220px + var(--action-extra, 0px) - var(--lend, 0px)); max-width: calc(380px + var(--action-extra, 0px) - var(--lend, 0px)); }
@@ -302,7 +302,7 @@ button.hold::before {
     background: rgba(198, 40, 40, .3);
     pointer-events: none;
 }
-button.hold.holding::before { animation: hold-fill var(--hold-ms, 1s) linear forwards; }
+button.hold.holding::before { animation: hold-fill var(--hold-ms, 0.7s) linear forwards; }
 @keyframes hold-fill { from { width: 0; } to { width: 100%; } }
 
 /* 共用辞書の画面 */

@@ -331,7 +331,7 @@ const kindMembers = g => [...new Set([...g.phrases,
     ...state.phrases.filter(p => p.key === g.key && followsRule(g, p.phrase) && inGroup(g, p.key, p.phrase)).map(p => p.phrase)])];
 
 // 右下: 全部の kind の表（キー・名称（印）・排他制限・改名と消す・タグ（仲間の語句））。行を押すとその kind の印で、タグを押すと
-// そのタグで、左上を検索する。消すは1秒長押し。kind が無いときだけ説明を出す
+// そのタグで、左上を検索する。消すは0.7秒長押し。kindが無いときだけ説明を出す
 function renderDictKinds() {
     const note = $('dictKindsNote');
     note.textContent = state.groups.length ? '' : 'kind はまだありません（左の表で語句を選び、「kindを付与する」）';
@@ -340,12 +340,12 @@ function renderDictKinds() {
         `<td>${groupBadge(i, false)}</td>` +
         `<td><input type="checkbox" class="kind-exclusive" aria-label="排他制限"${exclusiveKind(g) ? ' checked' : ''}></td>` +
         `<td class="kind-actions"><button type="button" class="kind-edit">改名</button> ` +
-        `<button type="button" class="kind-delete hold" title="1秒長押しで、この kind を消す（語句はそのまま）">消す</button></td>` +
+        `<button type="button" class="kind-delete hold" title="0.7秒長押しで、このkindを消す（語句はそのまま）">消す</button></td>` +
         `<td class="kind-tags"><div class="kind-members">${kindMembers(g).map(p => kindMemberHtml(g, p)).join('')}</div></td></tr>`);
     $('dictKindList').innerHTML = state.groups.length ? '<table class="kind-table"><thead><tr><th>キー</th><th>名称</th><th>排他制限</th>' +
         `<th></th><th>タグ</th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '';
     $('dictKindList').querySelectorAll('.kind-delete').forEach(button => holdToRun(button,
-        () => deleteKind(Number(button.closest('.dict-kind').dataset.i)), '1秒長押しすると、この kind を消します（語句はそのまま）'));
+        () => deleteKind(Number(button.closest('.dict-kind').dataset.i)), '0.7秒長押しすると、このkindを消します（語句はそのまま）'));
 }
 
 // kind の仲間の語句のボタン。suffix・prefix の決まりに合う語句は色を付ける（合わないが付与した語句は白のまま）
@@ -387,7 +387,7 @@ async function unregisterSelected() {
         `${rows.length} 件を共用辞書から消しました（入力はそのまま）`);
 }
 
-// 辞書を初期化（帯の右端。1秒長押し）: 共用辞書を既定に戻す（入力はそのまま）。確定タグの並びも戻るので、開いている表も読み直す
+// 辞書を初期化（帯の右端。0.7秒長押し）: 共用辞書を既定に戻す（入力はそのまま）。確定タグの並びも戻るので、開いている表も読み直す
 async function resetShared() {
     const res = await postJson('/reset_shared', {});
     if (!res.success) return setStatus(res.message, 'error');
@@ -449,7 +449,7 @@ async function toggleExclusive(i, on) {
     if (!done) renderDictKinds();
 }
 
-// 右下の kind の「消す」（1秒長押し）: その kind を消す（キー・名前・前後の決まりで決めるので、仲間の語句が無い kind も消せる。
+// 右下のkindの「消す」（0.7秒長押し）: そのkindを消す（キー・名前・前後の決まりで決めるので、仲間の語句が無いkindも消せる。
 // 語句は辞書と入力にそのまま）
 async function deleteKind(i) {
     const g = state.groups[i];
@@ -731,8 +731,8 @@ function wireDictionary() {
     $('dictRegisterButton').addEventListener('click', guarded(registerSelected));
     $('dictGroupButton').addEventListener('click', guarded(groupSelected));
     $('dictUngroupButton').addEventListener('click', guarded(ungroupSelected));
-    holdToRun($('dictUnregisterButton'), unregisterSelected, '1秒長押しすると、選んだ語句を共用辞書から消します');
-    holdToRun($('dictInitButton'), resetShared, '1秒長押しすると、共用辞書を初期化します（入力はそのまま）');
+    holdToRun($('dictUnregisterButton'), unregisterSelected, '0.7秒長押しすると、選んだ語句を共用辞書から消します');
+    holdToRun($('dictInitButton'), resetShared, '0.7秒長押しすると、共用辞書を初期化します（入力はそのまま）');
     $('dictDeselectButton').addEventListener('click', () => {
         dict.selected = new Set();
         paintDictSelection();

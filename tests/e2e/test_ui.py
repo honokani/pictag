@@ -1581,7 +1581,7 @@ def test_dead_rows_toggle_and_remove(page, imgs):
 
 def test_delete_images_at_the_left_end_of_the_second_row_sends_the_selected_images_to_the_trash(page, imgs, trash):
     # 2段目は左から 画像削除・削除済み表示・削除済みを消す、その右に 段落を追加の欄・追加・共用辞書へ・語句の操作・
-    # 📍・💯（窓の幅1440pxで1段）。画像削除は行を選んでいないときは押せず、1秒長押しで選んだ行の画像をごみ箱へ移して、
+    # 📍・💯（窓の幅1440pxで1段）。画像削除は行を選んでいないときは押せず、0.7秒長押しで選んだ行の画像をごみ箱へ移して、
     # その行を削除済みにする（短く押すと説明だけ）。削除済みにした行は選択から外す
     page.set_viewport_size({"width": 1440, "height": 800})
     load_dir(page, imgs)
@@ -1597,7 +1597,7 @@ def test_delete_images_at_the_left_end_of_the_second_row_sends_the_selected_imag
     row(page, "c.png").locator("td.thumb .tokens").click(modifiers=["Control"])
     expect(button).to_be_enabled()
     button.click()
-    expect(page.locator("#status")).to_have_text("1秒長押しすると、選んだ行の画像をごみ箱へ移します（行は削除済みになり、入力は残ります）")
+    expect(page.locator("#status")).to_have_text("0.7秒長押しすると、選んだ行の画像をごみ箱へ移します（行は削除済みになり、入力は残ります）")
     button.hover()
     page.mouse.down()
     page.wait_for_timeout(1300)
@@ -2201,7 +2201,7 @@ def test_deselect_needs_a_long_press(page, imgs):
     row(page, "a.png").locator("td.thumb .tokens").click()
     row(page, "c.png").locator("td.thumb .tokens").click(modifiers=["Shift"])
     page.click("#deselectButton")
-    expect(page.locator("#status")).to_have_text("1秒長押しすると、選択を解除します")
+    expect(page.locator("#status")).to_have_text("0.7秒長押しすると、選択を解除します")
     expect(page.locator("#moveButton")).to_have_text("実行3行")
 
     page.locator("#deselectButton").hover()
@@ -2282,9 +2282,24 @@ def test_hold_button_fills_while_pressed_and_resets_when_released_early(page, im
     button.hover()
     page.mouse.down()
     expect(button).to_have_class("hold holding")
-    page.wait_for_timeout(500)
+    page.wait_for_timeout(300)
     width = button.evaluate("el => parseFloat(getComputedStyle(el, '::before').width)")
     assert 0 < width < button.evaluate("el => el.getBoundingClientRect().width")  # 途中まで伸びている
     page.mouse.up()
     expect(button).to_have_class("hold")
-    expect(page.locator("#moveButton")).to_have_text("実行1行")  # 1秒未満で離したので解除しない
+    expect(page.locator("#moveButton")).to_have_text("実行1行")  # 0.7秒未満で離したので解除しない
+
+
+def test_long_press_runs_after_0_7_seconds(page, imgs):
+    # 長押しは0.7秒で実行する（ボタンの中の帯も0.7秒で満タン）。長押しのボタンはどれも同じ時間（HOLD_MS）
+    load_dir(page, imgs)
+    row(page, "a.png").locator("td.thumb .tokens").click()
+    button = page.locator("#deselectButton")
+    button.hover()
+    page.mouse.down()
+    expect(button).to_have_class("hold holding")
+    assert button.evaluate("el => getComputedStyle(el, '::before').animationDuration") == "0.7s"
+    page.wait_for_timeout(900)  # 0.7秒より前に離しても、0.7秒を過ぎていれば実行する
+    page.mouse.up()
+    expect(page.locator("#status")).to_have_text("選択を解除しました")
+    expect(page.locator("#gridBody tr.selected")).to_have_count(0)

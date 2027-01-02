@@ -1,5 +1,9 @@
-"""段落の欄の copy all・paste if formatted（Playwright）: 確定タグのある段落の欄の先頭（looks・place の上）に1行。
-copy all は欄の入力を全部クリップボードへ、paste if formatted はクリップボードの全部の行が「キー: 語句」なら欄の入力を置き換える"""
+"""段落の欄のcopy all・paste if formatted・del area（Playwright）: 確定タグのある段落の欄の先頭（looks・placeの上）に1行。
+copy allは欄の入力を全部クリップボードへ、paste if formattedはクリップボードの全部の行が「キー: 語句」なら欄の入力を置き換え、
+del areaは0.7秒長押しで欄の入力を全部消す"""
+import json
+import re
+
 import pytest
 
 import app as pictag
@@ -71,6 +75,20 @@ def paste(page, name, section="girl"):
     cell(page, name, section).locator(".clips .paste-formatted").click()
 
 
+def del_area(page, name, section="girl"):
+    return cell(page, name, section).locator(".clips .del-area")
+
+
+def hold(page, button):
+    """長押し（0.7秒より長く押す）。押している間は、ほかの長押しのボタンと同じく、ボタンの中で帯が0.7秒で伸びる"""
+    button.hover()
+    page.mouse.down()
+    expect(button).to_have_class(re.compile(r"\bholding\b"))
+    assert button.evaluate("el => getComputedStyle(el, '::before').animationDuration") == "0.7s"
+    page.wait_for_timeout(1000)
+    page.mouse.up()
+
+
 def clipboard(page):
     return page.evaluate("navigator.clipboard.readText()")
 
@@ -82,6 +100,11 @@ def set_clipboard(page, text):
 def update_of(phrase):
     """phrase を送る update_text の応答（貼った入力が届いたのを待つ）"""
     return lambda r: r.url.endswith("/update_text") and phrase in (r.request.post_data or "")
+
+
+def update_to_empty(response):
+    """欄を空にするupdate_textの応答（消したのが届いたのを待つ）"""
+    return response.url.endswith("/update_text") and json.loads(response.request.post_data or "{}").get("text") == ""
 
 
 def stored(project, name, section="girl"):
@@ -96,7 +119,7 @@ def test_buttons_are_one_line_above_the_first_key(page, project):
     open_project(page)
     for section, first in (("girl", "looks:"), ("picture", "place:")):
         clips = cell(page, "a.png", section).locator(".clips")
-        expect(clips.locator("button")).to_have_text(["copy all", "paste if formatted"])
+        expect(clips.locator("button")).to_have_text(["copy all", "paste if formatted", "del area"])
         key = cell(page, "a.png", section).locator(".ln").first
         expect(key.locator(".key")).to_have_text(first)
         assert clips.bounding_box()["y"] + clips.bounding_box()["height"] <= key.bounding_box()["y"] + 0.5
@@ -184,3 +207,38 @@ def test_buttons_take_the_text_being_written_first(page, project):
         paste(page, "b.png")
     expect(filled(page, "b.png")).to_have_text(["looks: standing"])
     assert stored(project, "b.png") == "looks: standing"
+
+
+def test_del_area_empties_the_whole_cell_with_a_long_press(page, project):
+    # del area（paste if formattedの右）: 短く押すと説明だけ。0.7秒長押しすると、欄の入力を全部（「その他」の行も）消す。
+    # ほかの段落と行はそのまま。空の欄は消さない
+    open_project(page)
+    button = del_area(page, "a.png")
+    expect(button).to_have_attribute("title", "0.7秒長押しで、この欄の入力を全部消します")
+    button.click()
+    expect(page.locator("#status")).to_have_text("0.7秒長押しすると、この欄の入力を全部消します")
+    expect(filled(page, "a.png")).to_have_text(["looks: standing, smile", "body: long hair", "girl is waving"])
+    with page.expect_response(update_to_empty):
+        hold(page, button)
+    expect(filled(page, "a.png")).to_have_count(0)
+    expect(cell(page, "a.png").locator(".clips button")).to_have_text(["copy all", "paste if formatted", "del area"])
+    expect(page.locator("#status")).to_have_text("a.pngのgirlを消しました")
+    expect(page.locator("#saveButton")).to_have_text("保存 *")
+    assert stored(project, "a.png") == ""
+    assert stored(project, "a.png", "picture") == "place: hilltop\nview: from side"
+    assert stored(project, "b.png") == B_GIRL
+
+    hold(page, del_area(page, "c.png"))
+    expect(page.locator("#status")).to_have_text("c.pngのgirlに入力が無いので、消しませんでした")
+
+
+def test_del_area_deletes_the_text_being_written_too(page, project):
+    # 書いている途中で長押しすると、書いた分を確定してから、欄の入力を全部消す（打っていた入力欄も閉じる）
+    open_project(page)
+    cell(page, "b.png").locator(".text").click()
+    cell(page, "b.png").locator('textarea[data-key="looks"]').fill("kneeling")
+    with page.expect_response(update_to_empty):
+        hold(page, del_area(page, "b.png"))
+    expect(cell(page, "b.png").locator("textarea")).to_have_count(0)
+    expect(filled(page, "b.png")).to_have_count(0)
+    assert stored(project, "b.png") == ""
